@@ -132,8 +132,18 @@ jobs = Table(
     Column("state", String(16), nullable=False, server_default="queued"),
     Column("attempts", Integer, nullable=False, server_default="0"),
     Column("lease_until", DateTime(timezone=True)),
+    Column("lease_owner", String(128)),
+    Column("run_after", DateTime(timezone=True)),
     Column("last_error", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+lane_controls = Table(
+    "lane_controls",
+    metadata,
+    Column("lane", String(16), primary_key=True),
+    Column("paused", Boolean, nullable=False, server_default="false"),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 

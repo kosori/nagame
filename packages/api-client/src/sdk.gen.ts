@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses } from './types.gen';
+import type { CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetErrors, ItemAiStateJobsItemsItemIdAiStateGetResponses, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -73,3 +73,17 @@ export const createTokenAuthTokensPost = <ThrowOnError extends boolean = false>(
  * Revoke a token. Owner session + CSRF only.
  */
 export const revokeTokenAuthTokensTokenIdDelete = <ThrowOnError extends boolean = false>(options: Options<RevokeTokenAuthTokensTokenIdDeleteData, ThrowOnError>): RequestResult<RevokeTokenAuthTokensTokenIdDeleteResponses, RevokeTokenAuthTokensTokenIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<RevokeTokenAuthTokensTokenIdDeleteResponses, RevokeTokenAuthTokensTokenIdDeleteErrors, ThrowOnError>({ url: '/auth/tokens/{token_id}', ...options });
+
+/**
+ * Jobs Status
+ *
+ * Per-lane queued/running/done/failed/cancelled counts + pause flags.
+ */
+export const jobsStatusJobsStatusGet = <ThrowOnError extends boolean = false>(options?: Options<JobsStatusJobsStatusGetData, ThrowOnError>): RequestResult<JobsStatusJobsStatusGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<JobsStatusJobsStatusGetResponses, unknown, ThrowOnError>({ url: '/jobs/status', ...options });
+
+/**
+ * Item Ai State
+ *
+ * AI state rows for one Item (empty list when none exist).
+ */
+export const itemAiStateJobsItemsItemIdAiStateGet = <ThrowOnError extends boolean = false>(options: Options<ItemAiStateJobsItemsItemIdAiStateGetData, ThrowOnError>): RequestResult<ItemAiStateJobsItemsItemIdAiStateGetResponses, ItemAiStateJobsItemsItemIdAiStateGetErrors, ThrowOnError> => (options.client ?? client).get<ItemAiStateJobsItemsItemIdAiStateGetResponses, ItemAiStateJobsItemsItemIdAiStateGetErrors, ThrowOnError>({ url: '/jobs/items/{item_id}/ai-state', ...options });
