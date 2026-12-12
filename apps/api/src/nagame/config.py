@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     job_lease_seconds: float = 300.0
     job_backoff_base_seconds: float = 1.0
     job_max_attempts: int = 3
+    # Preview child caps (defaults mirror nagame.preview.PreviewCaps).
+    preview_timeout_seconds: float = 60.0
+    preview_memory_bytes: int = 1024 * 1024 * 1024
     # worker-ai load gate: pause AI claiming above this load average
     # (None = one runnable per CPU core); disabled entirely when False.
     ai_gate_enabled: bool = True
