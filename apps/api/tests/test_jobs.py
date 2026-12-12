@@ -2,7 +2,7 @@
 
 Real Postgres only (see conftest). Covers the ticket #7 criteria: light lane
 never claims AI kinds (and vice versa), race-safe concurrent claiming, lease
-expiry/reap + heartbeat, attempts/last_error with the preview stub handler,
+expiry/reap + heartbeat, attempts/last_error with unhandled kinds,
 load-gated AI claiming, retry/clear, lane pause, and the status surface.
 """
 
@@ -196,15 +196,17 @@ def test_fail_records_attempts_error_and_backs_off(migrated_engine: Engine) -> N
     assert again is not None and again.id == job.id
 
 
-def test_preview_stub_handler_fails_job_without_silent_success(
+def test_unhandled_kind_fails_job_without_silent_success(
     migrated_engine: Engine,
 ) -> None:
-    """The stub preview handler records a clear #8 error and respects attempts."""
+    """No registered handler (preview before #8 registration) fails loudly."""
     enqueue_job(migrated_engine, "preview")
     now = T0
     record = None
     for _ in range(3):
-        record = process_next(migrated_engine, "light", "w1", now=now, backoff_base_seconds=1.0)
+        record = process_next(
+            migrated_engine, "light", "w1", handlers={}, now=now, backoff_base_seconds=1.0
+        )
         assert record is not None
         if record.run_after is not None:
             now = record.run_after
@@ -212,7 +214,7 @@ def test_preview_stub_handler_fails_job_without_silent_success(
     assert record.state == "failed"
     assert record.attempts == 3
     assert record.last_error is not None
-    assert "preview handler lands in ticket #8" in record.last_error
+    assert "no handler registered for kind 'preview'" in record.last_error
 
 
 def test_registered_handler_completes_job(migrated_engine: Engine) -> None:
@@ -314,7 +316,7 @@ def test_item_ai_states_queryable(migrated_engine: Engine) -> None:
 
 
 def test_worker_loop_respects_gate_and_stub_backoff(migrated_engine: Engine) -> None:
-    """Loop iterations with a closed gate claim nothing; stub jobs don't spin."""
+    """Loop iterations with a closed gate claim nothing; unhandled jobs don't spin."""
     embed = enqueue_job(migrated_engine, "embed")
     run_loop(
         migrated_engine,

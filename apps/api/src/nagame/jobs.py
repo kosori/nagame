@@ -500,17 +500,7 @@ def item_ai_states(engine: Engine, item_id: str) -> list[ItemAIStateRecord]:
     ]
 
 
-def preview_stub_handler(job: JobRecord) -> None:
-    """Placeholder preview handler replaced by ticket #8's preview pipeline.
-
-    Always raises so claimed preview jobs fail loudly (recorded in
-    `last_error`, bounded by attempts/backoff) instead of silently
-    succeeding or spin-looping.
-    """
-    raise RuntimeError("preview handler lands in ticket #8: preview job not executed")
-
-
-HANDLERS: dict[str, JobHandler] = {"preview": preview_stub_handler}
+HANDLERS: dict[str, JobHandler] = {}
 
 
 def register_handler(kind: str, handler: JobHandler) -> None:
@@ -566,7 +556,7 @@ def process_next(
     """Claim and execute one job: handler success completes, failure records.
 
     Claim commits before the handler runs (outside any transaction). A
-    handler exception — including the preview stub's — is recorded via
+    handler exception — including a missing-handler error — is recorded via
     `fail_job`, so attempts/backoff bound every kind. A kind with no
     registered handler fails the same way rather than silently succeeding.
     """

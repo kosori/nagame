@@ -93,10 +93,16 @@ def sniff(header: bytes, filename: str = "") -> SniffedType:
         return SniffedType("webp", "image/webp", "image", True, w, h)
     if header.startswith(b"%PDF-"):
         return SniffedType("pdf", "application/pdf", "pdf", True)
+    if header.startswith(b"\xff\x0a"):  # JPEG XL codestream signature
+        return SniffedType("jxl", "image/jpegxl", "image", True)
     if len(header) >= 12 and header[4:8] == b"ftyp":
         brand = header[8:12]
         if brand in {b"avif", b"avis"}:
             return SniffedType("avif", "image/avif", "image", True)
+        if brand in {b"heic", b"heix", b"mif1", b"mif2", b"msf1"}:
+            return SniffedType("heic", "image/heic", "image", True)
+        if brand in {b"jxl ", b"jxlc", b"jxls"}:
+            return SniffedType("jxl", "image/jpegxl", "image", True)
         if brand == b"qt  ":
             return SniffedType("mov", "video/quicktime", "video", True)
         return SniffedType("mp4", "video/mp4", "video", True)
