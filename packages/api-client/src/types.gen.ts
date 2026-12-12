@@ -15,6 +15,72 @@ export type HttpValidationError = {
 };
 
 /**
+ * ItemAIStateResponse
+ *
+ * One per-Item AI state row (the partial-index inputs, queryable).
+ */
+export type ItemAiStateResponse = {
+    /**
+     * Item Id
+     */
+    item_id: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Model Rev
+     */
+    model_rev?: string | null;
+    /**
+     * Reason
+     */
+    reason?: string | null;
+};
+
+/**
+ * JobsStatusResponse
+ *
+ * Status for every lane (light + ai), stable shape even when empty.
+ */
+export type JobsStatusResponse = {
+    /**
+     * Lanes
+     */
+    lanes: Array<LaneStatusResponse>;
+};
+
+/**
+ * LaneStatusResponse
+ *
+ * One lane's counts by state plus its pause flag.
+ */
+export type LaneStatusResponse = {
+    /**
+     * Lane
+     */
+    lane: string;
+    /**
+     * Paused
+     */
+    paused: boolean;
+    /**
+     * Counts
+     */
+    counts: {
+        [key: string]: number;
+    };
+};
+
+/**
  * LoginRequest
  *
  * Login credentials (username is the CLI-provisioned Owner name).
@@ -297,3 +363,51 @@ export type RevokeTokenAuthTokensTokenIdDeleteResponses = {
 };
 
 export type RevokeTokenAuthTokensTokenIdDeleteResponse = RevokeTokenAuthTokensTokenIdDeleteResponses[keyof RevokeTokenAuthTokensTokenIdDeleteResponses];
+
+export type JobsStatusJobsStatusGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/jobs/status';
+};
+
+export type JobsStatusJobsStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobsStatusResponse;
+};
+
+export type JobsStatusJobsStatusGetResponse = JobsStatusJobsStatusGetResponses[keyof JobsStatusJobsStatusGetResponses];
+
+export type ItemAiStateJobsItemsItemIdAiStateGetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/jobs/items/{item_id}/ai-state';
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetError = ItemAiStateJobsItemsItemIdAiStateGetErrors[keyof ItemAiStateJobsItemsItemIdAiStateGetErrors];
+
+export type ItemAiStateJobsItemsItemIdAiStateGetResponses = {
+    /**
+     * Response Item Ai State Jobs Items  Item Id  Ai State Get
+     *
+     * Successful Response
+     */
+    200: Array<ItemAiStateResponse>;
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetResponse = ItemAiStateJobsItemsItemIdAiStateGetResponses[keyof ItemAiStateJobsItemsItemIdAiStateGetResponses];

@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createTokenAuthTokensPost, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, revokeTokenAuthTokensTokenIdDelete } from '../sdk.gen';
-import type { CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse } from '../types.gen';
+import { createTokenAuthTokensPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, revokeTokenAuthTokensTokenIdDelete } from '../sdk.gen';
+import type { CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse } from '../types.gen';
 
 /**
  * Login
@@ -154,3 +154,43 @@ export const revokeTokenAuthTokensTokenIdDeleteMutation = (options?: Partial<Opt
     };
     return mutationOptions;
 };
+
+export const jobsStatusJobsStatusGetQueryKey = (options?: Options<JobsStatusJobsStatusGetData>) => createQueryKey('jobsStatusJobsStatusGet', options);
+
+/**
+ * Jobs Status
+ *
+ * Per-lane queued/running/done/failed/cancelled counts + pause flags.
+ */
+export const jobsStatusJobsStatusGetOptions = (options?: Options<JobsStatusJobsStatusGetData>) => queryOptions<JobsStatusJobsStatusGetResponse, DefaultError, JobsStatusJobsStatusGetResponse, ReturnType<typeof jobsStatusJobsStatusGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await jobsStatusJobsStatusGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: jobsStatusJobsStatusGetQueryKey(options)
+});
+
+export const itemAiStateJobsItemsItemIdAiStateGetQueryKey = (options: Options<ItemAiStateJobsItemsItemIdAiStateGetData>) => createQueryKey('itemAiStateJobsItemsItemIdAiStateGet', options);
+
+/**
+ * Item Ai State
+ *
+ * AI state rows for one Item (empty list when none exist).
+ */
+export const itemAiStateJobsItemsItemIdAiStateGetOptions = (options: Options<ItemAiStateJobsItemsItemIdAiStateGetData>) => queryOptions<ItemAiStateJobsItemsItemIdAiStateGetResponse, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, ReturnType<typeof itemAiStateJobsItemsItemIdAiStateGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await itemAiStateJobsItemsItemIdAiStateGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: itemAiStateJobsItemsItemIdAiStateGetQueryKey(options)
+});
