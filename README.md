@@ -15,8 +15,9 @@ language and `docs/adr/` for decisions.
   OpenAPI document by `@hey-api/openapi-ts`; committed, drift-gated in CI.
 - `infra/` — Compose topology, Dockerfiles, Caddyfiles.
 - Toolchain pins live in `mise.toml` (Node 26, Bun, uv). Python is owned by
-  uv (`apps/api/.python-version`, currently 3.12 — the 3.13 decision is
-  ticket #3's Phase-0 gate). Turbo requires a `devEngines.packageManager`
+  uv (`apps/api/.python-version`, currently 3.13 — ticket #3's Phase-0
+  gate passed the full RapidOCR stack on 3.13; see
+  `docs/evidence-phase0.md`). Turbo requires a `devEngines.packageManager`
   declaration to discover Bun workspaces, so root `package.json` mirrors the
   Bun version there; `scripts/check-pins.sh` (in `mise run check` and CI)
   fails if it drifts from `mise.toml`.

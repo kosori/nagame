@@ -2,8 +2,10 @@
 name = "nagame-api"
 version = "0.0.0"
 description = "nagame API, workers and service layer"
-# 3.12 until ticket #3's Phase-0 gate: rapidocr-onnxruntime 1.4.4 requires <3.13.
-requires-python = ">=3.12,<3.13"
+# 3.13 since ticket #3's Phase-0 gate: rapidocr-onnxruntime 1.4.4 installs,
+# resolves (uv lock/sync), and OCR-smokes on CPython 3.13.18/aarch64 despite
+# its declared <3.13 metadata. See docs/evidence-phase0.md.
+requires-python = ">=3.13,<3.14"
 dependencies = [
     "fastapi>=0.168",
     "pydantic>=2.14",
@@ -34,7 +36,7 @@ package = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -42,7 +44,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.pyright]
 include = ["src", "tests"]
 typeCheckingMode = "standard"
-pythonVersion = "3.12"
+pythonVersion = "3.13"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
