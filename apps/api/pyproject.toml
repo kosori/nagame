@@ -50,3 +50,6 @@ pythonVersion = "3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: manual scale measurement gate (RUN_SEARCH_SCALE=1; not in default CI path)",
+]
