@@ -20,7 +20,10 @@ import os
 import shutil
 import socket
 import ssl
+import stat
 import tempfile
+import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -446,9 +449,202 @@ def _pinned_transport(
     )
 
 
-def import_zip(*args: object, **kwargs: object) -> ImportOutcome:
-    """Placeholder replaced by the zip slice."""
-    raise NotImplementedError
+_ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+
+
+class _EntryRejected(Exception):
+    """Internal: per-entry refusal carrying the public reason code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _safe_zip_relpath(name: str) -> PurePosixPath | None:
+    """Member relpath, or None for traversal/absolute/drive/backslash shapes."""
+    if not name or "\\" in name or "\x00" in name:
+        return None
+    if name.startswith("/") or (len(name) > 1 and name[1] == ":" and name[0].isalpha()):
+        return None
+    parts = [p for p in name.split("/") if p not in {"", "."}]
+    if not parts or any(p == ".." for p in parts):
+        return None
+    return PurePosixPath(*parts)
+
+
+def _is_symlink_entry(info: zipfile.ZipInfo) -> bool:
+    """True for Unix symlink members (mode in the high external-attr words)."""
+    if info.create_system != 3:
+        return False
+    return stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF)
+
+
+def _is_other_special_entry(info: zipfile.ZipInfo) -> bool:
+    """True for non-regular, non-dir Unix members (fifo/device/socket)."""
+    if info.create_system != 3:
+        return False
+    mode = (info.external_attr >> 16) & 0xFFFF
+    type_bits = stat.S_IFMT(mode)
+    return bool(type_bits) and type_bits not in {stat.S_IFREG, stat.S_IFDIR}
+
+
+def extract_zip(
+    zip_path: Path,
+    dest_dir: Path,
+    *,
+    limits: ZipLimits | None = None,
+) -> ZipExtraction:
+    """Streaming quota extraction into dest_dir; per-entry failure isolation.
+
+    Whole-archive refusals (not a zip, entry-count quota) raise
+    ZipImportError before anything is written. Per-entry refusals (traversal,
+    symlink/special, nested zip by name or magic, >ratio, cumulative quota,
+    CRC/unreadable) delete the partial member and are recorded in
+    `errors`; successfully extracted members survive for the pipeline, so a
+    partial extraction never leaves an orphan Item behind.
+    """
+    limits = limits or ZipLimits()
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        archive = zipfile.ZipFile(zip_path)
+    except (OSError, zipfile.BadZipFile, EOFError):
+        raise ZipImportError("not a readable zip archive") from None
+    extraction = ZipExtraction()
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > limits.max_entries:
+            raise ZipImportError("zip entry count exceeds the quota")
+        for info in infos:
+            name = info.filename
+            rel = _safe_zip_relpath(name)
+            if rel is None:
+                extraction.errors.append({"path": name, "reason": "traversal_rejected"})
+                continue
+            if _is_symlink_entry(info):
+                extraction.errors.append({"path": name, "reason": "symlink_rejected"})
+                continue
+            if _is_other_special_entry(info):
+                extraction.errors.append({"path": name, "reason": "unsupported_entry"})
+                continue
+            dest = dest_dir.joinpath(*rel.parts)
+            if info.is_dir() or name.endswith("/"):
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            if name.lower().endswith(".zip"):
+                extraction.errors.append({"path": name, "reason": "nested_zip_rejected"})
+                continue
+            if info.compress_size == 0 and info.file_size > 0:
+                extraction.errors.append({"path": name, "reason": "ratio_exceeded"})
+                continue
+            if (
+                info.compress_size > 0
+                and info.file_size / info.compress_size > limits.max_ratio
+            ):
+                extraction.errors.append({"path": name, "reason": "ratio_exceeded"})
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            written = 0
+            try:
+                with archive.open(info, "r") as src, dest.open("wb") as out:
+                    first = True
+                    while chunk := src.read(64 * 1024):
+                        if first and chunk[:4] in _ZIP_MAGICS:
+                            raise _EntryRejected("nested_zip_rejected")
+                        first = False
+                        written += len(chunk)
+                        if extraction.total_uncompressed_bytes + written > (
+                            limits.max_uncompressed_bytes
+                        ):
+                            raise _EntryRejected("quota_exceeded")
+                        out.write(chunk)
+                    out.flush()
+                    os.fsync(out.fileno())
+                if info.compress_size == 0 and written > 0:
+                    raise _EntryRejected("ratio_exceeded")
+                if info.compress_size > 0 and written / info.compress_size > limits.max_ratio:
+                    raise _EntryRejected("ratio_exceeded")
+            except _EntryRejected as rejected:
+                dest.unlink(missing_ok=True)
+                extraction.errors.append({"path": name, "reason": rejected.reason})
+                continue
+            except (
+                zipfile.BadZipFile,
+                RuntimeError,
+                NotImplementedError,
+                EOFError,
+                OSError,
+                zlib.error,
+            ):
+                dest.unlink(missing_ok=True)
+                extraction.errors.append({"path": name, "reason": "unreadable_entry"})
+                continue
+            extraction.total_uncompressed_bytes += written
+            extraction.extracted.append(rel.as_posix())
+    return extraction
+
+
+def import_zip(
+    zip_path: Path,
+    library: Path,
+    engine: Engine,
+    *,
+    limits: ZipLimits | None = None,
+    batch_id: str | None = None,
+    folder: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
+    max_compressed_bytes: int | None = None,
+    zip_name: str | None = None,
+) -> ImportOutcome:
+    """Zip import: quota-extract to staging, then land via execute_import.
+
+    Member provenance is `zip_import` with origin `<archive>!<member>`.
+    Whole-archive quota/shape refusals raise ZipImportError before any
+    write; per-entry failures are reported in result.errors alongside the
+    members that did land.
+    """
+    library = Path(library)
+    zip_path = Path(zip_path)
+    if not zip_path.is_file():
+        raise ZipImportError("zip archive not found")
+    if max_compressed_bytes is not None and zip_path.stat().st_size > max_compressed_bytes:
+        raise UploadTooLargeError("zip archive exceeds the size cap")
+    folder_path = sanitize_folder(folder)
+    status = ensure_disk_capacity(library, 0, usage=disk_usage)
+    (library / "staging").mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(dir=library / "staging", prefix="zip-"))
+    try:
+        tree = work / "tree"
+        extract_dir = tree.joinpath(*folder_path.split("/")) if folder_path else tree
+        extraction = extract_zip(zip_path, extract_dir, limits=limits)
+        status = ensure_disk_capacity(
+            library, extraction.total_uncompressed_bytes, usage=disk_usage
+        )
+        batch = batch_id or new_ulid()
+        if extraction.extracted:
+            archive_name = zip_name or zip_path.name
+            prefix = f"{folder_path}/" if folder_path else ""
+            result = execute_import(
+                tree,
+                library=library,
+                engine=engine,
+                batch_id=batch,
+                source_kind="zip_import",
+                provenance_by_path={
+                    f"{prefix}{rel}": {"origin_path_override": f"{archive_name}!{rel}"}
+                    for rel in extraction.extracted
+                },
+            )
+        else:
+            result = ImportResult(batch_id=batch)
+        result.errors = [*extraction.errors, *result.errors]
+        return ImportOutcome(
+            result=result,
+            disk_level=status.level,
+            size_bytes=extraction.total_uncompressed_bytes,
+        )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def fetch_url_to_staging(

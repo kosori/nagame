@@ -573,3 +573,218 @@ def test_url_empty_body_rejected(migrated_engine: Engine, library_path: Path) ->
         )
     assert item_count(migrated_engine) == 0
     assert staging_children(library_path) == []
+
+
+# --- Zip import: quotas + per-entry isolation ----------------------------------
+
+
+def make_zip(path: Path, entries: dict[str, bytes], compression: int = zipfile.ZIP_DEFLATED) -> Path:
+    """Write a zip archive with the given entry bytes."""
+    with zipfile.ZipFile(path, "w", compression=compression) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return path
+
+
+def zip_import_sha_present(engine: Engine, data: bytes) -> bool:
+    """True when an Item with data's sha256 exists in the projection."""
+    sha = hashlib.sha256(data).hexdigest()
+    with engine.connect() as conn:
+        return conn.execute(select(items).where(items.c.sha256 == sha)).first() is not None
+
+
+def test_zip_import_preserves_structure_and_stamps_provenance(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Zip members land like a folder import; provenance is zip_import + member path."""
+    archive = make_zip(
+        tmp_path / "archive.zip",
+        {"photos/one.png": png_bytes(1, 1), "photos/two.png": png_bytes(2, 2), "empty/": b""},
+    )
+    outcome = import_zip(archive, library_path, migrated_engine, batch_id="zip-1")
+    assert outcome.result.new_items == 2
+    assert outcome.result.errors == []
+    item = only_item_meta(migrated_engine, library_path) if outcome.result.new_items == 1 else None
+    from nagame.tables import folders
+
+    with migrated_engine.connect() as conn:
+        folder_paths = set(conn.execute(select(folders.c.path)).scalars())
+    assert folder_paths == {"photos", "empty"}
+    # Every item carries zip provenance naming its member.
+    with migrated_engine.connect() as conn:
+        rows = conn.execute(select(items.c.provenance)).scalars().all()
+    origins = sorted(p[0]["origin_path"] for p in rows)
+    assert origins == ["archive.zip!photos/one.png", "archive.zip!photos/two.png"]
+    assert all(p[0]["source"] == "zip_import" for p in rows)
+    assert staging_children(library_path) == []
+
+
+def test_zip_traversal_and_absolute_entries_rejected_good_entry_lands(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """`..`/absolute members are rejected per-entry; they never touch disk outside staging."""
+    archive = make_zip(
+        tmp_path / "evil.zip",
+        {
+            "../evil.png": png_bytes(9, 9),
+            "/abs.png": png_bytes(8, 8),
+            "a/../../evil2.png": png_bytes(7, 7),
+            "ok/good.png": png_bytes(1, 1),
+        },
+    )
+    outcome = import_zip(archive, library_path, migrated_engine)
+    assert outcome.result.new_items == 1
+    reasons = {(e["path"], e["reason"]) for e in outcome.result.errors}
+    assert ("../evil.png", "traversal_rejected") in reasons
+    assert ("/abs.png", "traversal_rejected") in reasons
+    assert ("a/../../evil2.png", "traversal_rejected") in reasons
+    assert not (tmp_path / "evil.png").exists()
+    assert not zip_import_sha_present(migrated_engine, png_bytes(9, 9))
+    assert zip_import_sha_present(migrated_engine, png_bytes(1, 1))
+    assert staging_children(library_path) == []
+
+
+def test_zip_symlink_and_nested_zip_rejected_per_entry(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Symlink members and nested zips (by name or magic) are rejected; siblings land."""
+    inner = tmp_path / "inner.zip"
+    make_zip(inner, {"x.png": png_bytes(5, 5)})
+    archive = tmp_path / "outer.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("good.png", png_bytes(1, 1))
+        zf.writestr("inner.zip", inner.read_bytes())
+        zf.writestr("sneaky.bin", inner.read_bytes())  # zip magic, innocent name
+        link = zipfile.ZipInfo("link.png")
+        link.create_system = 3
+        link.external_attr = 0o120777 << 16
+        zf.writestr(link, b"/etc/passwd")
+    outcome = import_zip(archive, library_path, migrated_engine)
+    assert outcome.result.new_items == 1
+    reasons = {e["path"]: e["reason"] for e in outcome.result.errors}
+    assert reasons["link.png"] == "symlink_rejected"
+    assert reasons["inner.zip"] == "nested_zip_rejected"
+    assert reasons["sneaky.bin"] == "nested_zip_rejected"
+    assert not zip_import_sha_present(migrated_engine, png_bytes(5, 5))
+    assert staging_children(library_path) == []
+
+
+def test_zip_ratio_bomb_entry_rejected_sibling_lands_no_orphan(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """A >100:1 entry is refused without extracting; the good sibling still lands."""
+    bomb = b"\x00" * 300_000
+    archive = make_zip(
+        tmp_path / "bomb.zip",
+        {"good.png": png_bytes(1, 1), "bomb.bin": bomb},
+        compression=zipfile.ZIP_DEFLATED,
+    )
+    outcome = import_zip(archive, library_path, migrated_engine)
+    assert outcome.result.new_items == 1
+    reasons = {e["path"]: e["reason"] for e in outcome.result.errors}
+    assert reasons["bomb.bin"] == "ratio_exceeded"
+    assert not zip_import_sha_present(migrated_engine, bomb)
+    assert len(list_item_dirs(library_path)) == 1
+    assert staging_children(library_path) == []
+
+
+def test_zip_cumulative_quota_rejects_later_entries_partial_file_removed(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Cumulative uncompressed quota: first entry lands, over-quota entries rejected."""
+    one, two, three = png_bytes(1, 1), png_bytes(2, 2), png_bytes(3, 3)
+    archive = make_zip(
+        tmp_path / "quota.zip", {"one.png": one, "two.png": two, "three.png": three}
+    )
+    limits = ZipLimits(max_uncompressed_bytes=len(one) + len(two))
+    outcome = import_zip(archive, library_path, migrated_engine, limits=limits)
+    assert outcome.result.new_items == 2
+    reasons = {e["path"]: e["reason"] for e in outcome.result.errors}
+    assert reasons == {"three.png": "quota_exceeded"}
+    assert not zip_import_sha_present(migrated_engine, three)
+    assert staging_children(library_path) == []
+
+
+def test_zip_entry_count_quota_rejects_whole_archive(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Entry-count over quota is a whole-archive refusal: nothing lands."""
+    archive = make_zip(
+        tmp_path / "many.zip",
+        {"a.png": png_bytes(1, 1), "b.png": png_bytes(2, 2), "c.png": png_bytes(3, 3)},
+    )
+    with pytest.raises(ZipImportError):
+        import_zip(archive, library_path, migrated_engine, limits=ZipLimits(max_entries=2))
+    assert item_count(migrated_engine) == 0
+    assert staging_children(library_path) == []
+
+
+def test_zip_corrupt_entry_isolated_sibling_lands(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """CRC-corrupt member fails per-entry; its partial bytes never become an Item."""
+    good, bad = png_bytes(1, 1), png_bytes(2, 2)
+    archive = make_zip(
+        tmp_path / "corrupt.zip",
+        {"bad.png": bad, "good.png": good},
+        compression=zipfile.ZIP_STORED,
+    )
+    raw = bytearray(archive.read_bytes())
+    offset = raw.find(bad[:20])
+    assert offset > 0
+    raw[offset] ^= 0xFF
+    archive.write_bytes(bytes(raw))
+    outcome = import_zip(archive, library_path, migrated_engine)
+    assert outcome.result.new_items == 1
+    reasons = {e["path"]: e["reason"] for e in outcome.result.errors}
+    assert reasons == {"bad.png": "unreadable_entry"}
+    assert not zip_import_sha_present(migrated_engine, bad)
+    assert staging_children(library_path) == []
+
+
+def test_zip_not_an_archive_rejected_whole(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """A non-zip file is a whole-archive refusal with no Items."""
+    fake = tmp_path / "fake.zip"
+    fake.write_bytes(png_bytes())
+    with pytest.raises(ZipImportError):
+        import_zip(fake, library_path, migrated_engine)
+    assert item_count(migrated_engine) == 0
+    assert staging_children(library_path) == []
+
+
+def test_zip_duplicate_member_appends_provenance(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Zip member identical to an existing Item appends zip provenance to it."""
+    body = png_bytes(4, 4)
+    import_upload(iter([body]), "first.png", library_path, migrated_engine)
+    archive = make_zip(tmp_path / "dup.zip", {"again.png": body})
+    outcome = import_zip(archive, library_path, migrated_engine)
+    assert outcome.result.new_items == 0
+    assert outcome.result.duplicate_sources == ["again.png"]
+    item = only_item_meta(migrated_engine, library_path)
+    assert item["provenance"][-1]["source"] == "zip_import"
+    assert item["provenance"][-1]["origin_path"] == "dup.zip!again.png"
+    assert item_count(migrated_engine) == 1
+
+
+def test_zip_folder_prefix_and_disk_critical_refusal(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Folder prefix nests members; disk-critical refuses before extraction."""
+    archive = make_zip(tmp_path / "a.zip", {"one.png": png_bytes(1, 1)})
+    with pytest.raises(DiskCriticalError):
+        import_zip(archive, library_path, migrated_engine, disk_usage=(1000, 950, 50))
+    assert item_count(migrated_engine) == 0
+    outcome = import_zip(archive, library_path, migrated_engine, folder="drops/batch")
+    assert outcome.result.new_items == 1
+    item = only_item_meta(migrated_engine, library_path)
+    from nagame.tables import folders
+
+    with migrated_engine.connect() as conn:
+        got = set(
+            conn.execute(select(folders.c.path).where(folders.c.id.in_(item["folder_ids"]))).scalars()
+        )
+    assert got == {"drops/batch"}
