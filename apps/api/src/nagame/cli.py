@@ -1,17 +1,23 @@
-"""`nagame` CLI: thin adapter over the ingest service layer.
+"""`nagame` CLI: thin adapter over service layers (ingest + auth).
 
 Commands: import [--dry-run] [path], rebuild-index, verify [--repair],
-rewrite-meta, watch [--once]. Exit code 1 when the operation reports errors.
+rewrite-meta, watch [--once], create-owner, reset-password. Exit code 1 when
+the operation reports errors. Auth passwords are only ever prompted for
+(getpass, typed twice) — never accepted from argv or environment, and there
+is no web setup route in any state.
 """
 
 import argparse
+import getpass
 import json
 import sys
 import time
 from pathlib import Path
 
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
+from nagame import auth_service
 from nagame.config import Settings
 from nagame.ingest import (
     InboxWatcher,
@@ -26,6 +32,60 @@ from nagame.ingest import (
 def _engine():
     """Engine from environment settings (no connection until first query)."""
     return create_engine(Settings().database_url)
+
+
+def _auth_session_factory() -> sessionmaker[Session]:
+    """Sessionmaker for auth commands, from configured settings."""
+    return sessionmaker(bind=_engine(), expire_on_commit=False)
+
+
+def _prompt_new_password() -> str:
+    """Prompt twice for a new password; raise ValueError on mismatch/short input."""
+    first = getpass.getpass("Password: ")
+    second = getpass.getpass("Confirm password: ")
+    if first != second:
+        raise ValueError("passwords do not match")
+    auth_service.validate_password(first)
+    return first
+
+
+def _create_owner(factory: sessionmaker[Session]) -> int:
+    """`create-owner`: exactly once; refuses when an Owner exists."""
+    username = input("Owner username: ").strip()
+    if not username:
+        print("error: username must not be empty", file=sys.stderr)
+        return 1
+    try:
+        password = _prompt_new_password()
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    try:
+        with factory() as db:
+            auth_service.create_owner(db, username, password)
+    except auth_service.OwnerExistsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Owner '{username}' created.")
+    return 0
+
+
+def _reset_password(factory: sessionmaker[Session]) -> int:
+    """`reset-password`: set a new password; all sessions are invalidated."""
+    username = input("Username: ").strip()
+    try:
+        password = _prompt_new_password()
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    try:
+        with factory() as db:
+            auth_service.reset_password(db, username, password)
+    except LookupError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Password for '{username}' reset; all sessions invalidated.")
+    return 0
 
 
 def _print(payload: dict) -> None:
@@ -53,7 +113,14 @@ def main(argv: list[str] | None = None) -> int:
     p_watch.add_argument("--interval", type=float, default=5.0)
     p_watch.add_argument("--once", action="store_true", help="single pass then exit")
 
+    sub.add_parser("create-owner", help="provision the single Owner (interactive)")
+    sub.add_parser("reset-password", help="reset a password (interactive, shell-only)")
+
     args = parser.parse_args(argv)
+    if args.command == "create-owner":
+        return _create_owner(_auth_session_factory())
+    if args.command == "reset-password":
+        return _reset_password(_auth_session_factory())
     settings = Settings()
     library = Path(settings.library_path)
     engine = _engine()

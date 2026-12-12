@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
 
@@ -44,3 +45,18 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
     engine = create_engine(database_url)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture()
+def db_session_factory(migrated_engine: Engine) -> sessionmaker[Session]:
+    """Bound sessionmaker for the migrated test database."""
+    return sessionmaker(bind=migrated_engine, expire_on_commit=False)
+
+
+@pytest.fixture()
+def clean_auth_db(db_session_factory: sessionmaker[Session]) -> sessionmaker[Session]:
+    """Empty users/sessions/api_tokens for one auth test."""
+    with db_session_factory() as session:
+        session.execute(text("TRUNCATE users, sessions, api_tokens CASCADE"))
+        session.commit()
+    return db_session_factory
