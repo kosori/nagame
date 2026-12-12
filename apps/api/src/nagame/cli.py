@@ -1,0 +1,115 @@
+"""`nagame` CLI: thin adapter over the ingest service layer.
+
+Commands: import [--dry-run] [path], rebuild-index, verify [--repair],
+rewrite-meta, watch [--once]. Exit code 1 when the operation reports errors.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from sqlalchemy import create_engine
+
+from nagame.config import Settings
+from nagame.ingest import (
+    InboxWatcher,
+    build_plan,
+    execute_import,
+    rebuild_index,
+    rewrite_meta,
+    verify_library,
+)
+
+
+def _engine():
+    """Engine from environment settings (no connection until first query)."""
+    return create_engine(Settings().database_url)
+
+
+def _print(payload: dict) -> None:
+    """Emit one JSON document to stdout."""
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint (`nagame` script). Returns a process exit code."""
+    parser = argparse.ArgumentParser(prog="nagame", description="nagame library CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_import = sub.add_parser("import", help="import a file or folder tree (default: inbox)")
+    p_import.add_argument("path", nargs="?", default=None)
+    p_import.add_argument("--dry-run", action="store_true", help="pure plan, no writes")
+    p_import.add_argument("--no-hash", action="store_true", help="fast plan without hashing")
+    p_import.add_argument("--batch-id", default=None)
+
+    sub.add_parser("rebuild-index", help="rebuild the DB projection from library files")
+    p_verify = sub.add_parser("verify", help="verify library files against the projection")
+    p_verify.add_argument("--repair", action="store_true", help="adopt/rewrite/clean drift")
+    sub.add_parser("rewrite-meta", help="rewrite stale/corrupt meta.json from the DB")
+
+    p_watch = sub.add_parser("watch", help="poll the inbox and import stable files")
+    p_watch.add_argument("--interval", type=float, default=5.0)
+    p_watch.add_argument("--once", action="store_true", help="single pass then exit")
+
+    args = parser.parse_args(argv)
+    settings = Settings()
+    library = Path(settings.library_path)
+    engine = _engine()
+
+    if args.command == "import":
+        source = Path(args.path) if args.path else Path(settings.inbox_path)
+        if args.dry_run:
+            plan = build_plan(source, engine=engine, hash_files=not args.no_hash)
+            _print(plan.to_dict())
+            return 1 if plan.errors else 0
+        result = execute_import(source, library=library, engine=engine, batch_id=args.batch_id)
+        _print(result.to_dict())
+        return 1 if result.errors else 0
+
+    if args.command == "rebuild-index":
+        result = rebuild_index(library, engine=engine)
+        _print(result.to_dict())
+        return 1 if result.errors else 0
+
+    if args.command == "verify":
+        report = verify_library(library, engine=engine, repair=args.repair)
+        _print(report.to_dict())
+        return 0 if report.ok else 1
+
+    if args.command == "rewrite-meta":
+        fixed = rewrite_meta(library, engine)
+        _print({"rewritten": fixed})
+        return 0
+
+    if args.command == "watch":
+        watcher = InboxWatcher(Path(settings.inbox_path), library)
+        while True:
+            moved = watcher.drain_ready()
+            if moved:
+                result = execute_import(
+                    library / "staging" / "inbox", library=library, engine=engine
+                )
+                _print(result.to_dict())
+                for path in moved:
+                    path.unlink(missing_ok=True)
+                _prune(library / "staging" / "inbox")
+            if args.once:
+                return 0
+            time.sleep(args.interval)
+
+    return 2
+
+
+def _prune(root: Path) -> None:
+    """Remove empty directories under root, deepest first."""
+    if not root.is_dir():
+        return
+    for path in sorted(root.rglob("*"), reverse=True):
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
