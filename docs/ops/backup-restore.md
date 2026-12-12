@@ -88,10 +88,10 @@ Seed: 4 Items (3 generated PNGs + 1 txt) imported through the real ingest
 CLI into a scratch library/DB; backup taken with `scripts/backup.sh`
 (DB_CONTAINER mode); seed container then deleted before restoring.
 
-| mode | total | phases (s) | items meta=db | sample SHA-256 |
-| --- | --- | --- | --- | --- |
-| dump | 8s | files 1, pg 3, restore 1, alembic 2, verify 1 | 4 = 4 | ok (`1790c45b…b83550`) |
-| rebuild | 19s | files 1, pg 4, alembic 7, rebuild-index 6, verify 1 | 4 = 4 | ok (same) |
+| mode    | total | phases (s)                                          | items meta=db | sample SHA-256         |
+| ------- | ----- | --------------------------------------------------- | ------------- | ---------------------- |
+| dump    | 8s    | files 1, pg 3, restore 1, alembic 2, verify 1       | 4 = 4         | ok (`1790c45b…b83550`) |
+| rebuild | 19s   | files 1, pg 4, alembic 7, rebuild-index 6, verify 1 | 4 = 4         | ok (same)              |
 
 Within RTO 2h by two orders of magnitude — at seed scale. A full-corpus
 timed drill is still required before the gate lifts (restic throughput over
