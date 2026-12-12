@@ -507,6 +507,49 @@
         }
       }
     },
+    "/items/{item_id}": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Get Item Endpoint",
+        "description": "One live (non-trashed) Item by id with canonical tag names (read scope).",
+        "operationId": "get_item_endpoint_items__item_id__get",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/folders": {
       "get": {
         "tags": [

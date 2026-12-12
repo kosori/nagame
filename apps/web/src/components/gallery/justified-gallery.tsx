@@ -1,0 +1,360 @@
+import type { ItemResponse } from '@nagame/api-client';
+import { IconPlayerPlay, IconStarFilled } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DerivativeName } from '@/lib/api';
+import {
+	isSvgItem,
+	isVideoItem,
+	mediaUrl,
+	thumbTierForHeight,
+} from '@/lib/api';
+import { en } from '@/lib/en';
+import type { FocusKey, PackedRow } from '@/lib/justified';
+import {
+	anchorAt,
+	aspectRatioOf,
+	moveFocus,
+	packRows,
+	scrollTopForAnchor,
+} from '@/lib/justified';
+import { thumbhashDataUrl } from '@/lib/thumbhash';
+import { cn } from '@/lib/utils';
+
+const GAP = 8;
+const H_PADDING = 32;
+
+const FOCUS_KEYS: ReadonlySet<string> = new Set([
+	'ArrowLeft',
+	'ArrowRight',
+	'ArrowUp',
+	'ArrowDown',
+	'Home',
+	'End',
+	'PageUp',
+	'PageDown',
+]);
+
+type GalleryProps = {
+	items: ItemResponse[];
+	targetRowHeight: number;
+	hasNextPage?: boolean;
+	isFetchingNextPage?: boolean;
+	onLoadMore?: () => void;
+};
+
+/**
+ * Justified virtualized gallery: custom row-packing (lib/justified)
+ * rendered through a 1-D row virtualizer — never masonry lanes.
+ * Anchor-by-Item-id compensation keeps the viewport stable when the
+ * container resizes or the density (target row height) changes.
+ */
+function JustifiedGallery({
+	items,
+	targetRowHeight,
+	hasNextPage,
+	isFetchingNextPage,
+	onLoadMore,
+}: GalleryProps) {
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const [containerWidth, setContainerWidth] = useState(0);
+	const [activeIndex, setActiveIndex] = useState(0);
+
+	useEffect(() => {
+		const element = scrollRef.current;
+		if (!element) {
+			return;
+		}
+		const observer = new ResizeObserver((entries) => {
+			const width = entries[0]?.contentRect.width ?? 0;
+			setContainerWidth(Math.max(0, width - H_PADDING));
+		});
+		observer.observe(element);
+		return () => {
+			observer.disconnect();
+		};
+	}, []);
+
+	const rows = useMemo<PackedRow[]>(
+		() =>
+			containerWidth > 0
+				? packRows(
+						items.map((item) => ({
+							id: item.id,
+							aspectRatio: aspectRatioOf(item.width, item.height),
+						})),
+						{ containerWidth, targetRowHeight, gap: GAP }
+					)
+				: [],
+		[containerWidth, items, targetRowHeight]
+	);
+
+	// Anchor compensation: capture the anchor Item from the previous
+	// layout at the (unchanged) scroll position, then restore it in the
+	// repacked rows. See lib/justified.ts for the strategy.
+	const previousLayoutRef = useRef<{
+		width: number;
+		target: number;
+		rows: PackedRow[];
+	} | null>(null);
+	useEffect(() => {
+		const previous = previousLayoutRef.current;
+		const scroller = scrollRef.current;
+		if (
+			previous &&
+			scroller &&
+			(previous.width !== containerWidth || previous.target !== targetRowHeight)
+		) {
+			const anchor = anchorAt(previous.rows, scroller.scrollTop);
+			const restored = scrollTopForAnchor(rows, anchor);
+			if (restored !== null) {
+				scroller.scrollTop = restored;
+			}
+		}
+		previousLayoutRef.current = {
+			width: containerWidth,
+			target: targetRowHeight,
+			rows,
+		};
+	}, [containerWidth, rows, targetRowHeight]);
+
+	const virtualizer = useVirtualizer({
+		count: rows.length,
+		getScrollElement: () => scrollRef.current,
+		estimateSize: (index) => (rows[index]?.height ?? targetRowHeight) + GAP,
+		overscan: 3,
+		getItemKey: (index) => rows[index]?.tiles[0]?.id ?? index,
+	});
+
+	const virtualItems = virtualizer.getVirtualItems();
+	const lastVirtual = virtualItems.at(-1);
+
+	useEffect(() => {
+		if (
+			lastVirtual &&
+			lastVirtual.index >= rows.length - 3 &&
+			hasNextPage &&
+			!isFetchingNextPage
+		) {
+			onLoadMore?.();
+		}
+	}, [hasNextPage, isFetchingNextPage, lastVirtual, onLoadMore, rows.length]);
+
+	// Roving focus: native listeners on the scroll element (focusin
+	// tracks the active tile; arrows/Home/End/Page move by grid steps).
+	useEffect(() => {
+		const scroller = scrollRef.current;
+		if (!scroller) {
+			return;
+		}
+
+		/** Focus a tile by flat index, scrolling its row into view first. */
+		function focusTile(index: number): void {
+			const rowIndex = rows.findIndex(
+				(row) =>
+					index >= row.startIndex && index < row.startIndex + row.tiles.length
+			);
+			if (rowIndex >= 0) {
+				virtualizer.scrollToIndex(rowIndex, { align: 'auto' });
+			}
+			const attempt = (remaining: number): void => {
+				const element = scrollRef.current?.querySelector<HTMLElement>(
+					`[data-item-index="${index}"]`
+				);
+				if (element) {
+					element.focus();
+					return;
+				}
+				if (remaining > 0) {
+					requestAnimationFrame(() => {
+						attempt(remaining - 1);
+					});
+				}
+			};
+			requestAnimationFrame(() => {
+				attempt(4);
+			});
+		}
+
+		function onFocusIn(event: FocusEvent): void {
+			const tile = (event.target as HTMLElement).closest<HTMLElement>(
+				'[data-item-index]'
+			);
+			if (tile) {
+				setActiveIndex(Number(tile.dataset.itemIndex));
+			}
+		}
+
+		function onKeyDown(event: KeyboardEvent): void {
+			if (!FOCUS_KEYS.has(event.key)) {
+				return;
+			}
+			const tile = (event.target as HTMLElement).closest<HTMLElement>(
+				'[data-item-index]'
+			);
+			if (!tile) {
+				return;
+			}
+			event.preventDefault();
+			const next = moveFocus(
+				Number(tile.dataset.itemIndex),
+				event.key as FocusKey,
+				rows
+			);
+			setActiveIndex(next);
+			focusTile(next);
+		}
+
+		scroller.addEventListener('focusin', onFocusIn);
+		scroller.addEventListener('keydown', onKeyDown);
+		return () => {
+			scroller.removeEventListener('focusin', onFocusIn);
+			scroller.removeEventListener('keydown', onKeyDown);
+		};
+	}, [rows, virtualizer]);
+
+	const tier = thumbTierForHeight(targetRowHeight);
+
+	return (
+		<div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4' ref={scrollRef}>
+			<div
+				className='relative w-full'
+				style={{
+					height: rows.length > 0 ? virtualizer.getTotalSize() - GAP : 0,
+				}}
+			>
+				{virtualItems.map((virtualRow) => {
+					const row = rows[virtualRow.index];
+					if (!row) {
+						return null;
+					}
+					return (
+						<div
+							className='absolute top-0 left-0 flex gap-2'
+							key={virtualRow.key}
+							style={{
+								height: row.height,
+								transform: `translateY(${virtualRow.start}px)`,
+							}}
+						>
+							{row.tiles.map((tile, tileIndex) => {
+								const flatIndex = row.startIndex + tileIndex;
+								const item = items[flatIndex];
+								if (!item) {
+									return null;
+								}
+								return (
+									<GalleryTile
+										active={flatIndex === activeIndex}
+										height={tile.height}
+										index={flatIndex}
+										item={item}
+										key={tile.id}
+										scrub={tier}
+										width={tile.width}
+									/>
+								);
+							})}
+						</div>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
+
+type TileProps = {
+	item: ItemResponse;
+	index: number;
+	width: number;
+	height: number;
+	scrub: DerivativeName;
+	active: boolean;
+};
+
+/** One gallery tile: aspect-ratio box, ThumbHash placeholder, derivative. */
+function GalleryTile({ item, index, width, height, scrub, active }: TileProps) {
+	const [loaded, setLoaded] = useState(false);
+	const imgRef = useRef<HTMLImageElement>(null);
+	useEffect(() => {
+		const image = imgRef.current;
+		if (!image) {
+			return;
+		}
+		if (image.complete) {
+			setLoaded(true);
+			return;
+		}
+		const onLoad = () => {
+			setLoaded(true);
+		};
+		image.addEventListener('load', onLoad);
+		return () => {
+			image.removeEventListener('load', onLoad);
+		};
+	}, []);
+	const placeholder = useMemo(
+		() => thumbhashDataUrl(item.thumbhash),
+		[item.thumbhash]
+	);
+	const svg = isSvgItem(item);
+	const derivative: DerivativeName = svg ? 'svg' : scrub;
+	const video = isVideoItem(item);
+
+	return (
+		<Link
+			aria-label={item.title || en.gallery.itemTitleFallback}
+			className='rounded-tile block shrink-0'
+			data-item-index={index}
+			params={{ itemId: item.id }}
+			style={{ width, height }}
+			tabIndex={active ? 0 : -1}
+			title={item.title}
+			to='/items/$itemId'
+		>
+			<span
+				className='rounded-tile bg-muted relative block overflow-hidden'
+				style={{ width, height }}
+			>
+				{placeholder && !svg ? (
+					<img
+						alt=''
+						aria-hidden='true'
+						className='absolute inset-0 h-full w-full object-cover'
+						height={Math.round(height)}
+						src={placeholder}
+						width={Math.round(width)}
+					/>
+				) : null}
+				<img
+					alt=''
+					className={cn(
+						'absolute inset-0 h-full w-full transition-opacity',
+						svg ? 'bg-stage object-contain' : 'object-cover',
+						loaded ? 'opacity-100' : 'opacity-0'
+					)}
+					decoding='async'
+					height={Math.round(height)}
+					loading='lazy'
+					ref={imgRef}
+					src={mediaUrl(item.id, derivative)}
+					width={Math.round(width)}
+				/>
+				{video ? (
+					<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
+						<IconPlayerPlay aria-hidden='true' className='size-3' />
+						{en.gallery.videoBadge}
+					</span>
+				) : null}
+				{item.favorite ? (
+					<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
+						<IconStarFilled aria-label='Favorite' className='size-3.5' />
+					</span>
+				) : null}
+			</span>
+		</Link>
+	);
+}
+
+export { JustifiedGallery };

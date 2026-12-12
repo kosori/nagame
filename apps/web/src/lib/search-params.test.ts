@@ -4,6 +4,7 @@ import {
 	hasActiveFilters,
 	itemsQueryKey,
 	parseLibrarySearch,
+	rawLibrarySearch,
 	toggleTag,
 } from './search-params';
 
@@ -40,13 +41,23 @@ describe('parseLibrarySearch', () => {
 		});
 	});
 
-	it('drops the whole invalid search to defaults instead of crashing', () => {
-		expect(parseLibrarySearch({ type: 'masonry-later', sort: 'nope' })).toEqual({
-			q: '',
-			tags: [],
-			sort: 'created_desc',
-			view: 'gallery',
+	it('rawLibrarySearch keeps valid params and drops invalid ones to {}', () => {
+		expect(rawLibrarySearch({ q: 'lake', type: 'image' })).toEqual({
+			q: 'lake',
+			type: 'image',
 		});
+		expect(rawLibrarySearch({ type: 'bogus' })).toEqual({});
+	});
+
+	it('drops the whole invalid search to defaults instead of crashing', () => {
+		expect(parseLibrarySearch({ type: 'masonry-later', sort: 'nope' })).toEqual(
+			{
+				q: '',
+				tags: [],
+				sort: 'created_desc',
+				view: 'gallery',
+			}
+		);
 		expect(parseLibrarySearch({ after: '31/01/2026' }).after).toBeUndefined();
 		expect(parseLibrarySearch({ view: 'masonry' }).view).toBe('gallery');
 	});
@@ -95,7 +106,9 @@ describe('query keys and filters', () => {
 	});
 
 	it('sort distinguishes keys but view does not change filters', () => {
-		expect(hasActiveFilters(parseLibrarySearch({ sort: 'title_asc' }))).toBe(false);
+		expect(hasActiveFilters(parseLibrarySearch({ sort: 'title_asc' }))).toBe(
+			false
+		);
 		expect(hasActiveFilters(parseLibrarySearch({ q: 'x' }))).toBe(true);
 		expect(hasActiveFilters(parseLibrarySearch({ tags: 'a' }))).toBe(true);
 		expect(hasActiveFilters(parseLibrarySearch({ folder: 'f1' }))).toBe(true);

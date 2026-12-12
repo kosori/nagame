@@ -28,11 +28,22 @@ const rawSearchSchema = z.object({
 	folder: z.string().trim().min(1).max(64).optional(),
 	after: z
 		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.regex(/^\d{4}-\d{2}-\d{2}$/u)
 		.optional(),
 	sort: z.enum(LIBRARY_SORTS).optional(),
 	view: z.literal('gallery').optional(),
 });
+
+/** Raw URL shape (all optional) — the router's search type for `/`. */
+export type RawLibrarySearch = {
+	q?: string;
+	tags?: string;
+	type?: LibraryType;
+	folder?: string;
+	after?: string;
+	sort?: LibrarySort;
+	view?: 'gallery';
+};
 
 export type LibrarySearch = {
 	q: string;
@@ -71,7 +82,9 @@ function splitTags(raw: string | undefined): string[] {
  * Any schema failure drops to defaults rather than crashing the route:
  * a hand-typed bad param must never brick the gallery.
  */
-export function parseLibrarySearch(raw: Record<string, unknown>): LibrarySearch {
+export function parseLibrarySearch(
+	raw: Record<string, unknown>
+): LibrarySearch {
 	const parsed = rawSearchSchema.safeParse(raw);
 	if (!parsed.success) {
 		return { ...DEFAULT_LIBRARY_SEARCH, tags: [] };
@@ -86,6 +99,19 @@ export function parseLibrarySearch(raw: Record<string, unknown>): LibrarySearch 
 		sort: value.sort ?? 'created_desc',
 		view: 'gallery',
 	};
+}
+
+/**
+ * Validate raw router search into the raw URL shape (all optional).
+ * Invalid input drops to `{}`; `parseLibrarySearch` then applies
+ * defaults. Keeping the route type all-optional lets links to `/`
+ * omit search entirely.
+ */
+export function rawLibrarySearch(
+	raw: Record<string, unknown>
+): RawLibrarySearch {
+	const parsed = rawSearchSchema.safeParse(raw);
+	return parsed.success ? { ...parsed.data } : {};
 }
 
 export type QueryCond = { field: string; op: string; value: unknown };
@@ -136,7 +162,11 @@ export function itemsQueryKey(search: LibrarySearch): readonly unknown[] {
 /** True when any facet/keyword constraint narrows the library. */
 export function hasActiveFilters(search: LibrarySearch): boolean {
 	return Boolean(
-		search.q || search.tags.length > 0 || search.type || search.folder || search.after
+		search.q ||
+			search.tags.length > 0 ||
+			search.type ||
+			search.folder ||
+			search.after
 	);
 }
 
@@ -150,16 +180,14 @@ export function toggleTag(tags: readonly string[], tag: string): string[] {
  * the bare library URL stays `/`. Typing uses replace+debounce (the
  * caller decides), facet/open changes push history.
  */
-export function toSearchParams(
-	search: LibrarySearch
-): Record<string, string | undefined> {
+export function toSearchParams(search: LibrarySearch): RawLibrarySearch {
 	return {
 		q: search.q || undefined,
 		tags: search.tags.length > 0 ? search.tags.join(',') : undefined,
 		type: search.type,
 		folder: search.folder,
 		after: search.after,
-		sort: search.sort !== 'created_desc' ? search.sort : undefined,
+		sort: search.sort === 'created_desc' ? undefined : search.sort,
 		view: undefined,
 	};
 }

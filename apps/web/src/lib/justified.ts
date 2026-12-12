@@ -61,7 +61,10 @@ function saneAspect(value: number): number {
  * exactly; the final row keeps `targetRowHeight`. Pure: same input
  * always yields the same rows, so resize/density repacks are stable.
  */
-export function packRows(items: readonly SizedItem[], options: PackOptions): PackedRow[] {
+export function packRows(
+	items: readonly SizedItem[],
+	options: PackOptions
+): PackedRow[] {
 	const containerWidth = Math.max(0, options.containerWidth);
 	const targetRowHeight = Math.max(1, options.targetRowHeight);
 	const gap = Math.max(0, options.gap);
@@ -86,9 +89,13 @@ export function packRows(items: readonly SizedItem[], options: PackOptions): Pac
 		// A row that filled the width scales to span it exactly (even when it
 		// happens to end on the final item); a partial last row keeps target.
 		const filled =
-			aspectSum * targetRowHeight + gap * (tilesInRow.length - 1) >= containerWidth;
+			aspectSum * targetRowHeight + gap * (tilesInRow.length - 1) >=
+			containerWidth;
 		const height = filled
-			? (containerWidth - gap * (tilesInRow.length - 1)) / aspectSum
+			? Math.max(
+					1,
+					(containerWidth - gap * (tilesInRow.length - 1)) / aspectSum
+				)
 			: targetRowHeight;
 		const tiles = tilesInRow.map((item) => {
 			const width = saneAspect(item.aspectRatio) * height;
@@ -110,8 +117,8 @@ export function anchorAt(
 	}
 	const clamped = Math.max(0, scrollTop);
 	for (const row of rows) {
-		if (clamped < row.y + row.height || row === rows[rows.length - 1]) {
-			const first = row.tiles[0];
+		if (clamped < row.y + row.height || row === rows.at(-1)) {
+			const [first] = row.tiles;
 			if (!first) {
 				return null;
 			}
@@ -153,7 +160,10 @@ export type FocusKey =
 /** Row index containing a flat item index, or -1 when out of range. */
 function rowIndexOf(rows: readonly PackedRow[], flatIndex: number): number {
 	for (const [rowIndex, row] of rows.entries()) {
-		if (flatIndex >= row.startIndex && flatIndex < row.startIndex + row.tiles.length) {
+		if (
+			flatIndex >= row.startIndex &&
+			flatIndex < row.startIndex + row.tiles.length
+		) {
 			return rowIndex;
 		}
 	}
@@ -161,7 +171,11 @@ function rowIndexOf(rows: readonly PackedRow[], flatIndex: number): number {
 }
 
 /** Same-column index in another row, clamped to that row's last tile. */
-function columnIndex(rows: readonly PackedRow[], fromRow: number, toRow: number, column: number): number {
+function columnIndex(
+	rows: readonly PackedRow[],
+	toRow: number,
+	column: number
+): number {
 	const target = rows[toRow];
 	if (!target || target.tiles.length === 0) {
 		return -1;
@@ -198,25 +212,26 @@ export function moveFocus(
 		case 'End':
 			return lastInRow;
 		case 'ArrowUp': {
-			const target = columnIndex(rows, rowIndex, rowIndex - 1, column);
+			const target = columnIndex(rows, rowIndex - 1, column);
 			return target === -1 ? clamped : target;
 		}
 		case 'ArrowDown': {
-			const target = columnIndex(rows, rowIndex, rowIndex + 1, column);
+			const target = columnIndex(rows, rowIndex + 1, column);
 			return target === -1 ? clamped : target;
 		}
 		case 'PageUp': {
-			const target = columnIndex(rows, rowIndex, Math.max(0, rowIndex - 3), column);
+			const target = columnIndex(rows, Math.max(0, rowIndex - 3), column);
 			return target === -1 ? clamped : target;
 		}
 		case 'PageDown': {
 			const target = columnIndex(
 				rows,
-				rowIndex,
 				Math.min(rows.length - 1, rowIndex + 3),
 				column
 			);
 			return target === -1 ? clamped : target;
 		}
+		default:
+			return clamped;
 	}
 }

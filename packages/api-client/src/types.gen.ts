@@ -998,6 +998,36 @@ export type FacetCountsEndpointSearchFacetsPostResponses = {
 
 export type FacetCountsEndpointSearchFacetsPostResponse = FacetCountsEndpointSearchFacetsPostResponses[keyof FacetCountsEndpointSearchFacetsPostResponses];
 
+export type GetItemEndpointItemsItemIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}';
+};
+
+export type GetItemEndpointItemsItemIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetItemEndpointItemsItemIdGetError = GetItemEndpointItemsItemIdGetErrors[keyof GetItemEndpointItemsItemIdGetErrors];
+
+export type GetItemEndpointItemsItemIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ItemResponse;
+};
+
+export type GetItemEndpointItemsItemIdGetResponse = GetItemEndpointItemsItemIdGetResponses[keyof GetItemEndpointItemsItemIdGetResponses];
+
 export type ListFoldersEndpointFoldersGetData = {
     body?: never;
     path?: never;

@@ -1,3 +1,4 @@
+@import './tokens.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
@@ -24,60 +25,20 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-stage: var(--stage);
-  --radius-tile: 3px;
-  --radius-control: 5px;
-  --radius-panel: 6px;
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-}
-
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  /* Frame blue #2f6fed, in oklch. */
-  --primary: oklch(0.545 0.19 263);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  /* Dark enough to pass WCAG AA on white at small text sizes. */
-  --muted-foreground: oklch(0.44 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.545 0.19 263);
-  --stage: oklch(0.965 0.005 263);
-  --radius: 0.625rem;
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.62 0.17 263);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.62 0.17 263);
-  --stage: oklch(0.18 0.005 263);
+  /* Frame radius scale (tokens.css). Upstream sm/md/lg/xl remapped onto it:
+     upstream components' rounded-lg lands on controls, rounded-xl on panels. */
+  --radius-tile: var(--radius-tile);
+  --radius-inner: var(--radius-inner);
+  --radius-control: var(--radius-control);
+  --radius-panel: var(--radius-panel);
+  --radius-chip: var(--radius-chip);
+  --radius-sm: var(--radius-tile);
+  --radius-md: var(--radius-inner);
+  --radius-lg: var(--radius-control);
+  --radius-xl: var(--radius-panel);
+  /* Minimum text size in the app (WCAG gate: no text below 11px). */
+  --text-meta: 11px;
+  --text-meta--line-height: 1.4;
 }
 
 @layer base {
@@ -87,5 +48,23 @@
 
   body {
     @apply bg-background text-foreground;
+  }
+
+  /* Visible 2px focus rings everywhere (WCAG gate). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Reduced motion kills transitions/animations (WCAG gate). */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+    }
   }
 }

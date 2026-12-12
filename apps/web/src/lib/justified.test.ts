@@ -76,7 +76,9 @@ describe('packRows', () => {
 	});
 
 	it('returns no rows for no items and treats bad aspects as square', () => {
-		expect(packRows([], { containerWidth: 800, targetRowHeight: 200, gap: 8 })).toEqual([]);
+		expect(
+			packRows([], { containerWidth: 800, targetRowHeight: 200, gap: 8 })
+		).toEqual([]);
 		const rows = packRows([{ id: 'x', aspectRatio: Number.NaN }], {
 			containerWidth: 800,
 			targetRowHeight: 200,
@@ -144,7 +146,9 @@ describe('anchor compensation', () => {
 		const restored = scrollTopForAnchor(after, anchor ?? null);
 		const rowOfF = after.find((r) => r.tiles.some((t) => t.id === 'f'));
 		expect(restored).toBe((rowOfF?.y ?? 0) + 48);
-		expect(scrollTopForAnchor(after, { itemId: 'missing', offsetWithinRow: 0 })).toBeNull();
+		expect(
+			scrollTopForAnchor(after, { itemId: 'missing', offsetWithinRow: 0 })
+		).toBeNull();
 		expect(anchorAt([], 100)).toBeNull();
 	});
 });

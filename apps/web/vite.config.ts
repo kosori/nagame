@@ -14,8 +14,24 @@ export default defineConfig({
 	server: {
 		host: true,
 		port: 5173,
+		// Same-origin API prefixes (#11 read path). `/items` is shared with
+		// the SPA page route `/items/$itemId`: only JSON fetches proxy to
+		// the API, document navigations fall through to the SPA shell.
 		proxy: {
 			'/api': 'http://localhost:8000',
+			'/auth': 'http://localhost:8000',
+			'/search': 'http://localhost:8000',
+			'/smart-folders': 'http://localhost:8000',
+			'/folders': 'http://localhost:8000',
+			'/media': 'http://localhost:8000',
+			'/items': {
+				target: 'http://localhost:8000',
+				bypass(request) {
+					return request.headers.accept?.includes('text/html')
+						? '/index.html'
+						: undefined;
+				},
+			},
 			'/healthz': 'http://localhost:8000',
 			'/readyz': 'http://localhost:8000',
 		},
