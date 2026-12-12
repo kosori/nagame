@@ -240,3 +240,336 @@ def test_web_upload_refused_at_disk_critical(
         )
     assert item_count(migrated_engine) == 0
     assert staging_children(library_path) == []
+
+
+# --- URL import: SSRF guard ---------------------------------------------------
+
+GENERIC_URL_ERROR = "url import failed"
+
+
+class FakeResponse:
+    """Transport seam double: status/headers/chunked body + close tracking."""
+
+    def __init__(self, status: int, headers: dict[str, str], chunks: list[bytes]) -> None:
+        self.status = status
+        self.headers = headers
+        self._chunks = chunks
+        self.closed = False
+
+    @property
+    def body(self) -> Iterable[bytes]:
+        """Yield the canned body chunks."""
+        return iter(self._chunks)
+
+    def close(self) -> None:
+        """Record close (fetcher must always close)."""
+        self.closed = True
+
+
+class FakeTransport:
+    """URL -> canned response routing; records every fetch + timeouts seen."""
+
+    def __init__(self, routes: dict[str, FakeResponse]) -> None:
+        self.routes = routes
+        self.calls: list[tuple[str, list[str], float, float]] = []
+
+    def __call__(
+        self, url: str, ips: list[str], connect_timeout: float, read_timeout: float
+    ) -> FakeResponse:
+        """Serve the canned route for url, recording the validators' output."""
+        self.calls.append((url, list(ips), connect_timeout, read_timeout))
+        return self.routes[url]
+
+
+def fake_resolver(mapping: dict[str, list[str]]):
+    """DNS seam double: hostname -> IPs, KeyError-ish failure when unknown."""
+
+    def resolve(host: str, port: int) -> list[str]:
+        """Resolve from the canned mapping."""
+        if host not in mapping:
+            raise OSError(f"unknown host {host}")
+        return mapping[host]
+
+    return resolve
+
+
+def ok_transport(body: bytes, url: str = "http://public.example/pic.png", **headers: str) -> FakeTransport:
+    """Single-route 200 transport serving `body`."""
+    merged = {"Content-Type": "image/png", "Content-Length": str(len(body)), **headers}
+    return FakeTransport({url: FakeResponse(200, merged, [body])})
+
+
+def test_url_happy_path_passes_timeouts_and_lands_with_provenance(
+    migrated_engine: Engine, library_path: Path
+) -> None:
+    """Public URL fetch lands via pipeline; provenance + source_url carry the URL."""
+    transport = ok_transport(png_bytes())
+    outcome = import_from_url(
+        "http://public.example/pic.png",
+        library_path,
+        migrated_engine,
+        resolver=fake_resolver({"public.example": ["93.184.216.34"]}),
+        transport=transport,
+        batch_id="url-1",
+    )
+    assert outcome.result.new_items == 1
+    # 5s connect / 30s read timeouts reached the transport untouched.
+    assert transport.calls == [("http://public.example/pic.png", ["93.184.216.34"], 5.0, 30.0)]
+    item = only_item_meta(migrated_engine, library_path)
+    assert item["source_url"] == "http://public.example/pic.png"
+    assert item["ext"] == "png"  # sniffed from bytes, not the header
+    prov = item["provenance"][0]
+    assert prov["source"] == "url_import"
+    assert prov["origin_url"] == "http://public.example/pic.png"
+    assert prov["batch_id"] == "url-1"
+    assert staging_children(library_path) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/admin",
+        "http://10.0.0.5/x.png",
+        "http://172.16.0.9/x.png",
+        "http://192.168.1.1/x.png",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/x.png",
+        "http://0.0.0.0/x.png",
+        "http://user:pass@public.example/x.png",
+        "http://user@public.example/x.png",
+        "ftp://public.example/x.png",
+        "file:///etc/passwd",
+        "http://public.example:8080/x.png",
+        "http://public.example:22/x.png",
+        "https://public.example:80/x.png",
+        "http:///x.png",
+    ],
+)
+def test_url_ssrf_matrix_literal_hosts_blocked_before_fetch(url: str, tmp_path: Path) -> None:
+    """Scheme/port/credential/literal-private shapes never reach the transport."""
+    transport = FakeTransport({})
+    resolver = fake_resolver({"public.example": ["93.184.216.34"]})
+    from nagame.imports import fetch_url_to_staging
+
+    with pytest.raises(UrlImportError) as excinfo:
+        fetch_url_to_staging(url, tmp_path / "staging", resolver=resolver, transport=transport)
+    assert str(excinfo.value) == GENERIC_URL_ERROR
+    assert transport.calls == []
+
+
+def test_url_dns_to_private_blocked_and_localhost_blocked(tmp_path: Path) -> None:
+    """A public name resolving private is blocked; localhost (real DNS) too."""
+    from nagame.imports import fetch_url_to_staging
+
+    transport = FakeTransport({})
+    with pytest.raises(UrlImportError) as excinfo:
+        fetch_url_to_staging(
+            "http://sneaky.example/x.png",
+            tmp_path / "a",
+            resolver=fake_resolver({"sneaky.example": ["10.1.2.3"]}),
+            transport=transport,
+        )
+    assert str(excinfo.value) == GENERIC_URL_ERROR
+    # Real resolver: localhost resolves to loopback on any sane host.
+    with pytest.raises(UrlImportError):
+        fetch_url_to_staging("http://localhost/x.png", tmp_path / "b", transport=transport)
+    # Mixed answers: one public + one private IP is still blocked.
+    with pytest.raises(UrlImportError):
+        fetch_url_to_staging(
+            "http://sneaky.example/x.png",
+            tmp_path / "c",
+            resolver=fake_resolver({"sneaky.example": ["93.184.216.34", "::1"]}),
+            transport=transport,
+        )
+    assert transport.calls == []
+
+
+def test_url_redirect_to_private_blocked(tmp_path: Path) -> None:
+    """Every redirect is re-validated: public -> link-local metadata IP dies."""
+    routes = {
+        "http://public.example/redir": FakeResponse(
+            302, {"Location": "http://169.254.169.254/latest"}, []
+        ),
+        "http://169.254.169.254/latest": FakeResponse(200, {}, [b"secret"]),
+    }
+    transport = FakeTransport(routes)
+    from nagame.imports import fetch_url_to_staging
+
+    with pytest.raises(UrlImportError) as excinfo:
+        fetch_url_to_staging(
+            "http://public.example/redir",
+            tmp_path / "staging",
+            resolver=fake_resolver(
+                {"public.example": ["93.184.216.34"], "169.254.169.254": ["169.254.169.254"]}
+            ),
+            transport=transport,
+        )
+    assert str(excinfo.value) == GENERIC_URL_ERROR
+    assert [c[0] for c in transport.calls] == ["http://public.example/redir"]
+
+
+def test_url_public_redirect_lands_at_final_url(
+    migrated_engine: Engine, library_path: Path
+) -> None:
+    """Public -> public redirect: provenance/source_url use the final URL."""
+    routes = {
+        "http://public.example/redir": FakeResponse(
+            301, {"Location": "http://cdn.example/real.png"}, []
+        ),
+        "http://cdn.example/real.png": FakeResponse(
+            200, {"Content-Type": "image/png"}, [png_bytes()]
+        ),
+    }
+    outcome = import_from_url(
+        "http://public.example/redir",
+        library_path,
+        migrated_engine,
+        resolver=fake_resolver(
+            {"public.example": ["93.184.216.34"], "cdn.example": ["93.184.216.35"]}
+        ),
+        transport=FakeTransport(routes),
+    )
+    assert outcome.result.new_items == 1
+    item = only_item_meta(migrated_engine, library_path)
+    assert item["source_url"] == "http://cdn.example/real.png"
+    assert item["provenance"][0]["origin_url"] == "http://cdn.example/real.png"
+    assert item["submitted_filename"] == "real.png"
+
+
+def test_url_redirect_loop_over_max_blocked(tmp_path: Path) -> None:
+    """More than 3 redirects is refused (generic), transport sees exactly 4 hops."""
+    routes = {
+        f"http://public.example/hop{i}": FakeResponse(
+            302, {"Location": f"http://public.example/hop{i + 1}"}, []
+        )
+        for i in range(6)
+    }
+    transport = FakeTransport(routes)
+    from nagame.imports import fetch_url_to_staging
+
+    with pytest.raises(UrlImportError):
+        fetch_url_to_staging(
+            "http://public.example/hop0",
+            tmp_path / "staging",
+            resolver=fake_resolver({"public.example": ["93.184.216.34"]}),
+            transport=transport,
+        )
+    assert len(transport.calls) == 4  # initial + 3 follows, 4th redirect refused
+
+
+def test_url_oversized_content_length_and_streamed_body_blocked(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Declared and streamed oversize both abort generically with clean staging."""
+    from nagame.imports import UrlLimits, fetch_url_to_staging
+
+    limits = UrlLimits(max_bytes=100)
+    resolver = fake_resolver({"public.example": ["93.184.216.34"]})
+    # Declared length over cap: body never staged.
+    declared = FakeTransport(
+        {
+            "http://public.example/big.png": FakeResponse(
+                200, {"Content-Length": "101"}, [b"x" * 101]
+            )
+        }
+    )
+    with pytest.raises(UrlImportError) as excinfo:
+        fetch_url_to_staging(
+            "http://public.example/big.png",
+            tmp_path / "s1",
+            limits=limits,
+            resolver=resolver,
+            transport=declared,
+        )
+    assert str(excinfo.value) == GENERIC_URL_ERROR
+    # Streaming past the cap without a header: partial staged file removed.
+    streamed = FakeTransport(
+        {"http://public.example/big.png": FakeResponse(200, {}, [b"x" * 60, b"y" * 60])}
+    )
+    with pytest.raises(UrlImportError) as excinfo2:
+        fetch_url_to_staging(
+            "http://public.example/big.png",
+            tmp_path / "s2",
+            limits=limits,
+            resolver=resolver,
+            transport=streamed,
+        )
+    assert str(excinfo2.value) == GENERIC_URL_ERROR
+    leftovers = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert leftovers == []
+    assert item_count(migrated_engine) == 0
+
+
+def test_url_http_error_and_dns_failure_are_generic(tmp_path: Path) -> None:
+    """HTTP 500 and unresolvable hosts collapse to the same generic error."""
+    from nagame.imports import fetch_url_to_staging
+
+    with pytest.raises(UrlImportError) as err1:
+        fetch_url_to_staging(
+            "http://public.example/x.png",
+            tmp_path / "a",
+            resolver=fake_resolver({"public.example": ["93.184.216.34"]}),
+            transport=FakeTransport(
+                {"http://public.example/x.png": FakeResponse(500, {}, [b"boom"])}
+            ),
+        )
+    with pytest.raises(UrlImportError) as err2:
+        fetch_url_to_staging(
+            "http://missing.example/x.png",
+            tmp_path / "b",
+            resolver=fake_resolver({}),
+            transport=FakeTransport({}),
+        )
+    assert str(err1.value) == str(err2.value) == GENERIC_URL_ERROR
+
+
+def test_url_duplicate_appends_provenance_and_fills_only_empty_source_url(
+    migrated_engine: Engine, library_path: Path
+) -> None:
+    """Duplicate URL import: provenance appended; source_url filled once, never overwritten."""
+    body = png_bytes()
+    # First arrival via web upload (no source_url), then URL duplicate fills it.
+    import_upload(iter([body]), "a.png", library_path, migrated_engine)
+    resolver = fake_resolver({"public.example": ["93.184.216.34"], "cdn.example": ["93.184.216.35"]})
+    first = import_from_url(
+        "http://public.example/a.png",
+        library_path,
+        migrated_engine,
+        resolver=resolver,
+        transport=ok_transport(body, url="http://public.example/a.png"),
+    )
+    assert first.result.new_items == 0
+    item = only_item_meta(migrated_engine, library_path)
+    assert item["source_url"] == "http://public.example/a.png"
+    assert [p["source"] for p in item["provenance"]] == ["web_upload", "url_import"]
+    # Second URL (different origin, same bytes): provenance grows, source_url stays.
+    second = import_from_url(
+        "http://cdn.example/a.png",
+        library_path,
+        migrated_engine,
+        resolver=resolver,
+        transport=ok_transport(body, url="http://cdn.example/a.png"),
+    )
+    assert second.result.new_items == 0
+    item = only_item_meta(migrated_engine, library_path)
+    assert item["source_url"] == "http://public.example/a.png"
+    assert len(item["provenance"]) == 3
+    assert item["provenance"][-1]["origin_url"] == "http://cdn.example/a.png"
+    assert item_count(migrated_engine) == 1
+
+
+def test_url_empty_body_rejected(migrated_engine: Engine, library_path: Path) -> None:
+    """A 200 with no bytes is a generic failure, never an empty Item."""
+    transport = FakeTransport(
+        {"http://public.example/empty.png": FakeResponse(200, {"Content-Length": "0"}, [])}
+    )
+    with pytest.raises(UrlImportError):
+        import_from_url(
+            "http://public.example/empty.png",
+            library_path,
+            migrated_engine,
+            resolver=fake_resolver({"public.example": ["93.184.216.34"]}),
+            transport=transport,
+        )
+    assert item_count(migrated_engine) == 0
+    assert staging_children(library_path) == []

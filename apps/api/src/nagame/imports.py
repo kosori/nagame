@@ -13,14 +13,19 @@ cross 85%) the import is refused gracefully before any metadata write.
 75% is warn-level and reported back to the caller.
 """
 
-import contextlib
 import hashlib
+import http.client
+import ipaddress
 import os
 import shutil
+import socket
+import ssl
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Protocol
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 from sqlalchemy import Engine
 
@@ -290,10 +295,155 @@ class FetchedUrl:
 
 Resolver = Callable[[str, int], Iterable[str]]
 
+_URL_GENERIC = "url import failed"
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
-def import_from_url(*args: object, **kwargs: object) -> ImportOutcome:
-    """Placeholder replaced by the URL slice."""
-    raise NotImplementedError
+
+class TransportResponse(Protocol):
+    """One HTTP response at the network edge (real or test double)."""
+
+    status: int
+    headers: Mapping[str, str]
+    body: Iterable[bytes]
+
+    def close(self) -> None:
+        """Release the connection; called always, exactly once by the fetcher."""
+        ...
+
+
+Transport = Callable[[str, list[str], float, float], TransportResponse]
+
+
+def _default_resolver(host: str, port: int) -> list[str]:
+    """Resolve via getaddrinfo, returning deduplicated IP strings."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips: list[str] = []
+    for info in infos:
+        sockaddr = info[4]
+        ip = str(sockaddr[0])
+        if ip not in ips:
+            ips.append(ip)
+    return ips
+
+
+def _validate_url(url: str, resolver: Resolver) -> tuple[str, list[str]]:
+    """SSRF-validate one hop; return (fragmentless URL, validated IPs).
+
+    Rejects (all with the same generic error): non-http(s) schemes, any
+    credentials, missing host, any port but 80/http or 443/https, DNS
+    failures, and ANY resolved address that is not a global unicast IP
+    (private / loopback / link-local / reserved / multicast / unspecified).
+    """
+    if not url or len(url) > 8192:
+        raise UrlImportError(_URL_GENERIC)
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        raise UrlImportError(_URL_GENERIC) from None
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        raise UrlImportError(_URL_GENERIC)
+    if parsed.username or parsed.password:
+        raise UrlImportError(_URL_GENERIC)
+    allowed_port = 80 if scheme == "http" else 443
+    if port is not None and port != allowed_port:
+        raise UrlImportError(_URL_GENERIC)
+    host = parsed.hostname.rstrip(".").lower()
+    if not host:
+        raise UrlImportError(_URL_GENERIC)
+    try:
+        resolved = list(resolver(host, port or allowed_port))
+    except Exception:
+        raise UrlImportError(_URL_GENERIC) from None
+    ips: list[str] = []
+    for raw in resolved:
+        try:
+            ip = ipaddress.ip_address(str(raw))
+        except ValueError:
+            raise UrlImportError(_URL_GENERIC) from None
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+            or not ip.is_global
+        ):
+            raise UrlImportError(_URL_GENERIC)
+        if str(ip) not in ips:
+            ips.append(str(ip))
+    if not ips:
+        raise UrlImportError(_URL_GENERIC)
+    netloc_host = f"[{host}]" if ":" in host else host
+    netloc = netloc_host + (f":{port}" if port is not None else "")
+    clean = urlunsplit((scheme, netloc, parsed.path or "/", parsed.query, ""))
+    return clean, ips
+
+
+@dataclass
+class _PinnedResponse:
+    """http.client response bound to a pre-connected, IP-pinned socket."""
+
+    status: int
+    headers: dict[str, str]
+    body: Iterable[bytes]
+    _conn: http.client.HTTPConnection
+
+    def close(self) -> None:
+        """Close the underlying connection (idempotent)."""
+        self._conn.close()
+
+
+def _pinned_transport(
+    url: str, ips: list[str], connect_timeout: float, read_timeout: float
+) -> _PinnedResponse:
+    """Connect to the already-validated IP (no second DNS lookup), SNI = host.
+
+    Pinning the validated address closes the DNS-rebinding window between
+    validation and connect for the real transport.
+    """
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    target = parsed.path or "/"
+    if parsed.query:
+        target += "?" + parsed.query
+    sock = socket.create_connection((ips[0], port), timeout=connect_timeout)
+    if parsed.scheme == "https":
+        context = ssl.create_default_context()
+        sock = context.wrap_socket(sock, server_hostname=host)
+    sock.settimeout(read_timeout)
+    conn = http.client.HTTPConnection(host, port, timeout=read_timeout)
+    conn.sock = sock
+    port_suffix = f":{port}" if parsed.port is not None else ""
+    conn.request(
+        "GET",
+        target,
+        headers={
+            "Host": host + port_suffix,
+            "User-Agent": "nagame-url-import/1",
+            "Accept": "*/*",
+            "Connection": "close",
+        },
+    )
+    raw = conn.getresponse()
+
+    def chunks() -> Iterable[bytes]:
+        """Yield the response body in blocks until EOF."""
+        while True:
+            block = raw.read(64 * 1024)
+            if not block:
+                return
+            yield block
+
+    return _PinnedResponse(
+        status=raw.status,
+        headers={k.lower(): v for k, v in raw.getheaders()},
+        body=chunks(),
+        _conn=conn,
+    )
 
 
 def import_zip(*args: object, **kwargs: object) -> ImportOutcome:
@@ -301,6 +451,139 @@ def import_zip(*args: object, **kwargs: object) -> ImportOutcome:
     raise NotImplementedError
 
 
-def fetch_url_to_staging(*args: object, **kwargs: object) -> FetchedUrl:
-    """Placeholder replaced by the URL slice."""
-    raise NotImplementedError
+def fetch_url_to_staging(
+    url: str,
+    staging_dir: Path,
+    *,
+    limits: UrlLimits | None = None,
+    resolver: Resolver | None = None,
+    transport: Transport | None = None,
+) -> FetchedUrl:
+    """SSRF-guarded fetch streamed to staging under the size cap.
+
+    Every hop (initial + each redirect, max 3) is re-validated. All failure
+    modes raise UrlImportError with one generic message; the staged partial
+    is always removed. Content type comes from magic bytes downstream (the
+    ingest sniff); the header is carried through for the record only.
+    """
+    limits = limits or UrlLimits()
+    resolve = resolver or _default_resolver
+    fetch = transport or _pinned_transport
+    staging_dir = Path(staging_dir)
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    current = url
+    for hop in range(limits.max_redirects + 1):
+        clean, ips = _validate_url(current, resolve)
+        try:
+            response = fetch(clean, ips, limits.connect_timeout, limits.read_timeout)
+        except UrlImportError:
+            raise
+        except Exception:
+            raise UrlImportError(_URL_GENERIC) from None
+        try:
+            headers = {str(k).lower(): str(v) for k, v in response.headers.items()}
+            if response.status in _REDIRECT_STATUSES:
+                location = headers.get("location")
+                if not location or hop == limits.max_redirects:
+                    raise UrlImportError(_URL_GENERIC)
+                current = urljoin(clean, location)
+                continue
+            if response.status != 200:
+                raise UrlImportError(_URL_GENERIC)
+            declared = headers.get("content-length")
+            if declared is not None:
+                try:
+                    if int(declared) > limits.max_bytes:
+                        raise UrlTooLargeError(_URL_GENERIC)
+                except ValueError:
+                    raise UrlImportError(_URL_GENERIC) from None
+            parsed = urlsplit(clean)
+            base = unquote(Path(parsed.path).name) if parsed.path else ""
+            filename = sanitize_filename(base) if base else "download"
+            work = Path(tempfile.mkdtemp(dir=staging_dir, prefix="incoming-"))
+            dest = work / filename
+            hasher = hashlib.sha256()
+            total = 0
+            try:
+                with dest.open("wb") as out:
+                    for chunk in response.body:
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > limits.max_bytes:
+                            raise UrlTooLargeError(_URL_GENERIC)
+                        hasher.update(chunk)
+                        out.write(chunk)
+                    out.flush()
+                    os.fsync(out.fileno())
+            except UrlImportError:
+                shutil.rmtree(work, ignore_errors=True)
+                raise
+            except Exception:
+                shutil.rmtree(work, ignore_errors=True)
+                raise UrlImportError(_URL_GENERIC) from None
+            if total == 0:
+                shutil.rmtree(work, ignore_errors=True)
+                raise UrlImportError(_URL_GENERIC)
+            return FetchedUrl(
+                path=dest,
+                size_bytes=total,
+                sha256=hasher.hexdigest(),
+                final_url=clean,
+                content_type=headers.get("content-type"),
+                filename=filename,
+            )
+        finally:
+            response.close()
+    raise UrlImportError(_URL_GENERIC)
+
+
+def import_from_url(
+    url: str,
+    library: Path,
+    engine: Engine,
+    *,
+    limits: UrlLimits | None = None,
+    resolver: Resolver | None = None,
+    transport: Transport | None = None,
+    batch_id: str | None = None,
+    folder: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
+) -> ImportOutcome:
+    """URL import: guarded fetch to staging, then the shared ingest pipeline.
+
+    The final (post-redirect) URL is stamped on SourceProvenance
+    (`source=url_import`, origin_url) and on the Item display `source_url`;
+    on duplicates it fills an empty source_url only (pipeline semantics).
+    """
+    library = Path(library)
+    folder_path = sanitize_folder(folder)
+    status = ensure_disk_capacity(library, 0, usage=disk_usage)
+    fetched = fetch_url_to_staging(
+        url,
+        library / "staging",
+        limits=limits,
+        resolver=resolver,
+        transport=transport,
+    )
+    work_dir = fetched.path.parent.parent
+    try:
+        status = ensure_disk_capacity(library, fetched.size_bytes, usage=disk_usage)
+        result = execute_import(
+            fetched.path,
+            library=library,
+            engine=engine,
+            batch_id=batch_id,
+            source_kind="url_import",
+            origin_url=fetched.final_url,
+            source_url=fetched.final_url,
+            folder_path=folder_path,
+            provenance_by_path={
+                fetched.filename: {"origin_path_override": fetched.final_url},
+            },
+        )
+        return ImportOutcome(
+            result=result, disk_level=status.level, size_bytes=fetched.size_bytes
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
