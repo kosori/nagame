@@ -44,6 +44,7 @@ from nagame.tables import (
     item_text,
     items,
     jobs,
+    smart_folders,
     tag_aliases,
     tag_group_members,
     tag_groups,
@@ -971,6 +972,23 @@ def _registry_from_db(engine: Engine) -> dict:
             }
             for r in conn.execute(select(tag_groups).order_by(tag_groups.c.name)).mappings()
         ]
+        registry["smart_folders"] = [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "query": r["query"],
+                "cached_count": r["cached_count"],
+                "created_at": r["created_at"].isoformat()
+                if hasattr(r["created_at"], "isoformat")
+                else r["created_at"],
+                "updated_at": r["updated_at"].isoformat()
+                if hasattr(r["updated_at"], "isoformat")
+                else r["updated_at"],
+            }
+            for r in conn.execute(
+                select(smart_folders).order_by(smart_folders.c.created_at, smart_folders.c.id)
+            ).mappings()
+        ]
     return registry
 
 
@@ -1007,6 +1025,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
         ):
             conn.execute(delete(table))
         conn.execute(delete(jobs).where(jobs.c.kind == "preview"))
+        conn.execute(delete(smart_folders))
         conn.execute(delete(items))
         conn.execute(delete(folders))
         conn.execute(delete(tag_aliases))
@@ -1031,6 +1050,21 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
             for alias in tag.get("aliases", []):
                 conn.execute(insert(tag_aliases).values(alias=alias, canonical_tag_id=tag["id"]))
                 alias_to_canonical[str(alias)] = str(tag["name"])
+        for smart in registry.get("smart_folders", []):
+            if not isinstance(smart, dict) or not all(k in smart for k in ("id", "name", "query")):
+                result.errors.append(f"smart_folder malformed: {smart!r}")
+                continue
+            conn.execute(
+                insert(smart_folders).values(
+                    id=smart["id"],
+                    name=smart["name"],
+                    query=smart["query"],
+                    cached_count=smart.get("cached_count"),
+                    created_at=_parse_dt(smart.get("created_at")) or _now(),
+                    updated_at=_parse_dt(smart.get("updated_at")) or _now(),
+                )
+            )
+
         for group in registry.get("tag_groups", []):
             conn.execute(insert(tag_groups).values(id=group["id"], name=group["name"]))
             for tag_name in group.get("tags", []):

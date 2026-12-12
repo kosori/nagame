@@ -193,6 +193,17 @@ embeddings = Table(
     PrimaryKeyConstraint("item_id", "model_id"),
 )
 
+smart_folders = Table(
+    "smart_folders",
+    metadata,
+    Column("id", String(26), primary_key=True),
+    Column("name", String(512), nullable=False),
+    Column("query", JSONB, nullable=False),  # canonical QueryAST (schema_version 1)
+    Column("cached_count", Integer),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
 item_text = Table(
     "item_text",
     metadata,
