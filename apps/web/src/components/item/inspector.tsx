@@ -5,10 +5,12 @@ import type * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
+	bulkTrashItems,
 	bulkUpdateItems,
 	foldersQueryOptions,
 	patchItem,
 	tagsQueryOptions,
+	trashItem,
 } from '@/lib/api';
 import { en } from '@/lib/en';
 import type { InspectorMode, ItemDraft, TagOption } from '@/lib/inspector';
@@ -84,7 +86,8 @@ type ItemInspectorProps = { item: ItemResponse };
 /**
  * Single-Item Properties form (#12): Title/tags/Folders/notes/Favorite/
  * source_url, optimistic with rollback + visible error on rejection, plus
- * the read-only Technical + Provenance sections. Technical fields are
+ * the read-only Technical + Provenance sections and soft-delete to Trash
+ * (#13, restore-as-was from the Trash view). Technical fields are
  * never sent in the patch (the service rejects them whole).
  */
 function ItemInspector({ item }: ItemInspectorProps) {
@@ -136,6 +139,16 @@ function ItemInspector({ item }: ItemInspectorProps) {
 		},
 	});
 
+	const trashMutation = useMutation({
+		mutationFn: () => trashItem(item.id),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ['items.list'] });
+			void queryClient.invalidateQueries({ queryKey: detailKey });
+			void queryClient.invalidateQueries({ queryKey: ['trash.list'] });
+			void queryClient.invalidateQueries({ queryKey: ['trash.preview'] });
+		},
+	});
+
 	const favoriteMutation = useMutation({
 		mutationFn: (favorite: boolean) => patchItem(item.id, { favorite }),
 		onMutate: async (favorite) => {
@@ -172,6 +185,10 @@ function ItemInspector({ item }: ItemInspectorProps) {
 	const onToggleFavorite = useCallback(() => {
 		favoriteMutation.mutate(!item.favorite);
 	}, [favoriteMutation, item.favorite]);
+
+	const onTrashItem = useCallback(() => {
+		trashMutation.mutate();
+	}, [trashMutation]);
 
 	const addTagTerm = useCallback(
 		(term: string) => {
@@ -377,6 +394,23 @@ function ItemInspector({ item }: ItemInspectorProps) {
 				</Button>
 			</form>
 
+			<div className='flex flex-col gap-1'>
+				<Button
+					disabled={trashMutation.isPending}
+					onClick={onTrashItem}
+					size='sm'
+					type='button'
+					variant='outline'
+				>
+					{en.inspector.trashItem}
+				</Button>
+				{trashMutation.isError ? (
+					<p className='text-destructive text-sm' role='alert'>
+						{en.inspector.trashFailed}
+					</p>
+				) : null}
+			</div>
+
 			<section
 				aria-label={en.inspector.technical}
 				className='flex flex-col gap-1'
@@ -445,8 +479,7 @@ type AggregateProps = {
 
 /**
  * Multi-select aggregate inspector (#12): count, combined/common tags and
- * Folders, bulk Favorite/tags/Folders. Trash is ticket #13 — the action is
- * present but disabled with an explanatory note (no purge/trash UI here).
+ * Folders, bulk Favorite/tags/Folders, and bulk soft-delete to Trash (#13).
  */
 function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 	const queryClient = useQueryClient();
@@ -472,6 +505,17 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 			void queryClient.invalidateQueries({ queryKey: ['items.list'] });
 			void queryClient.invalidateQueries({ queryKey: ['items.detail'] });
 			void queryClient.invalidateQueries({ queryKey: ['tags.list'] });
+		},
+	});
+
+	const trashMutation = useMutation({
+		mutationFn: (ids: string[]) => bulkTrashItems(ids),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ['items.list'] });
+			void queryClient.invalidateQueries({ queryKey: ['items.detail'] });
+			void queryClient.invalidateQueries({ queryKey: ['trash.list'] });
+			void queryClient.invalidateQueries({ queryKey: ['trash.preview'] });
+			onClearSelection?.();
 		},
 	});
 
@@ -515,6 +559,10 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 			});
 		}
 	}, [bulkFolderId, bulkMutation, itemIds]);
+
+	const onBulkTrash = useCallback(() => {
+		trashMutation.mutate(itemIds);
+	}, [itemIds, trashMutation]);
 
 	return (
 		<div className='flex flex-col gap-3'>
@@ -633,12 +681,20 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 			</section>
 
 			<div className='flex flex-col gap-1'>
-				<Button disabled size='sm' type='button' variant='outline'>
+				<Button
+					disabled={trashMutation.isPending || items.length === 0}
+					onClick={onBulkTrash}
+					size='sm'
+					type='button'
+					variant='outline'
+				>
 					{en.inspector.bulkTrash}
 				</Button>
-				<p className='text-meta text-muted-foreground'>
-					{en.inspector.bulkTrashUnavailable}
-				</p>
+				{trashMutation.isError ? (
+					<p className='text-destructive text-sm' role='alert'>
+						{en.inspector.trashFailed}
+					</p>
+				) : null}
 			</div>
 		</div>
 	);

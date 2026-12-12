@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, insert
+from sqlalchemy import Engine, insert, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from nagame import auth_service
@@ -52,6 +52,23 @@ def test_media_headers_immutable_private_nosniff_and_svg_csp() -> None:
 
 
 # --- HTTP seam (real Postgres) ----------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def clean_projection(migrated_engine: Engine) -> None:
+    """Truncate projection tables between tests (taxonomy-fixture pattern).
+
+    Without this the media_item fixture's fixed SHA collides across tests
+    and the Folders list test inherits other files' rows.
+    """
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE item_tags, item_folders, item_ai_state, embeddings, "
+                "item_text, tag_group_members, jobs, events, items, folders, "
+                "tags, tag_aliases, tag_groups, models RESTART IDENTITY CASCADE"
+            )
+        )
 
 
 @pytest.fixture()

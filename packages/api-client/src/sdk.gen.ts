@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostErrors, BulkItemsEndpointItemsBulkPostResponses, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostErrors, CreateSmartFolderEndpointSmartFoldersPostResponses, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostErrors, FacetCountsEndpointSearchFacetsPostResponses, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetErrors, FacetCountsGetEndpointSearchFacetsGetResponses, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetErrors, GetItemEndpointItemsItemIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostErrors, ImportUrlImportsUrlPostResponses, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetErrors, ItemAiStateJobsItemsItemIdAiStateGetResponses, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponses, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponses, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponses, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchErrors, PatchItemEndpointItemsItemIdPatchResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostErrors, SearchItemsEndpointSearchPostResponses, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ServeDerivativeMediaItemsItemIdDerivativeGetResponses, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetErrors, ServeOriginalMediaItemsItemIdOriginalGetResponses, UploadFileImportsUploadPostData, UploadFileImportsUploadPostErrors, UploadFileImportsUploadPostResponses, UploadZipImportsZipPostData, UploadZipImportsZipPostErrors, UploadZipImportsZipPostResponses } from './types.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostErrors, BulkItemsEndpointItemsBulkPostResponses, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostErrors, BulkTrashEndpointItemsBulkTrashPostResponses, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostErrors, CreateSmartFolderEndpointSmartFoldersPostResponses, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostErrors, EmptyTrashEndpointTrashEmptyPostResponses, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostErrors, FacetCountsEndpointSearchFacetsPostResponses, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetErrors, FacetCountsGetEndpointSearchFacetsGetResponses, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetErrors, GetItemEndpointItemsItemIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteErrors, HardDeleteItemEndpointItemsItemIdDeleteResponses, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostErrors, ImportUrlImportsUrlPostResponses, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetErrors, ItemAiStateJobsItemsItemIdAiStateGetResponses, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponses, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponses, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponses, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetErrors, ListTrashEndpointTrashGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchErrors, PatchItemEndpointItemsItemIdPatchResponses, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostErrors, RestoreItemEndpointItemsItemIdRestorePostResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostErrors, SearchItemsEndpointSearchPostResponses, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ServeDerivativeMediaItemsItemIdDerivativeGetResponses, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetErrors, ServeOriginalMediaItemsItemIdOriginalGetResponses, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostErrors, TrashItemEndpointItemsItemIdTrashPostResponses, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponses, UploadFileImportsUploadPostData, UploadFileImportsUploadPostErrors, UploadFileImportsUploadPostResponses, UploadZipImportsZipPostData, UploadZipImportsZipPostErrors, UploadZipImportsZipPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -168,6 +168,16 @@ export const facetCountsEndpointSearchFacetsPost = <ThrowOnError extends boolean
 });
 
 /**
+ * Hard Delete Item Endpoint
+ *
+ * Hard-delete one Item: files+meta+projection (Owner session only, never tokens).
+ *
+ * Applies to live or trashed Items alike — the Owner session is the
+ * deliberate, rare path; automated purge flows go through Trash.
+ */
+export const hardDeleteItemEndpointItemsItemIdDelete = <ThrowOnError extends boolean = false>(options: Options<HardDeleteItemEndpointItemsItemIdDeleteData, ThrowOnError>): RequestResult<HardDeleteItemEndpointItemsItemIdDeleteResponses, HardDeleteItemEndpointItemsItemIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<HardDeleteItemEndpointItemsItemIdDeleteResponses, HardDeleteItemEndpointItemsItemIdDeleteErrors, ThrowOnError>({ url: '/items/{item_id}', ...options });
+
+/**
  * Get Item Endpoint
  *
  * One live (non-trashed) Item by id with canonical tag names (read scope).
@@ -283,3 +293,62 @@ export const serveOriginalMediaItemsItemIdOriginalGet = <ThrowOnError extends bo
  * Serve one derivative file for a live (non-trashed) Item by id + tier.
  */
 export const serveDerivativeMediaItemsItemIdDerivativeGet = <ThrowOnError extends boolean = false>(options: Options<ServeDerivativeMediaItemsItemIdDerivativeGetData, ThrowOnError>): RequestResult<ServeDerivativeMediaItemsItemIdDerivativeGetResponses, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ThrowOnError> => (options.client ?? client).get<ServeDerivativeMediaItemsItemIdDerivativeGetResponses, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ThrowOnError>({ url: '/media/items/{item_id}/{derivative}', ...options });
+
+/**
+ * Trash Item Endpoint
+ *
+ * Soft-delete one Item (write scope). Already trashed: 200 no-op.
+ */
+export const trashItemEndpointItemsItemIdTrashPost = <ThrowOnError extends boolean = false>(options: Options<TrashItemEndpointItemsItemIdTrashPostData, ThrowOnError>): RequestResult<TrashItemEndpointItemsItemIdTrashPostResponses, TrashItemEndpointItemsItemIdTrashPostErrors, ThrowOnError> => (options.client ?? client).post<TrashItemEndpointItemsItemIdTrashPostResponses, TrashItemEndpointItemsItemIdTrashPostErrors, ThrowOnError>({ url: '/items/{item_id}/trash', ...options });
+
+/**
+ * Restore Item Endpoint
+ *
+ * Restore one trashed Item as-was (write scope). Live Item: 200 no-op.
+ */
+export const restoreItemEndpointItemsItemIdRestorePost = <ThrowOnError extends boolean = false>(options: Options<RestoreItemEndpointItemsItemIdRestorePostData, ThrowOnError>): RequestResult<RestoreItemEndpointItemsItemIdRestorePostResponses, RestoreItemEndpointItemsItemIdRestorePostErrors, ThrowOnError> => (options.client ?? client).post<RestoreItemEndpointItemsItemIdRestorePostResponses, RestoreItemEndpointItemsItemIdRestorePostErrors, ThrowOnError>({ url: '/items/{item_id}/restore', ...options });
+
+/**
+ * Bulk Trash Endpoint
+ *
+ * Soft-delete every Item (write scope; all-or-404 on unknown ids).
+ */
+export const bulkTrashEndpointItemsBulkTrashPost = <ThrowOnError extends boolean = false>(options: Options<BulkTrashEndpointItemsBulkTrashPostData, ThrowOnError>): RequestResult<BulkTrashEndpointItemsBulkTrashPostResponses, BulkTrashEndpointItemsBulkTrashPostErrors, ThrowOnError> => (options.client ?? client).post<BulkTrashEndpointItemsBulkTrashPostResponses, BulkTrashEndpointItemsBulkTrashPostErrors, ThrowOnError>({
+    url: '/items/bulk-trash',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Trash Endpoint
+ *
+ * Paginated trashed Items, oldest first, with purge countdowns (read scope).
+ */
+export const listTrashEndpointTrashGet = <ThrowOnError extends boolean = false>(options?: Options<ListTrashEndpointTrashGetData, ThrowOnError>): RequestResult<ListTrashEndpointTrashGetResponses, ListTrashEndpointTrashGetErrors, ThrowOnError> => (options?.client ?? client).get<ListTrashEndpointTrashGetResponses, ListTrashEndpointTrashGetErrors, ThrowOnError>({ url: '/trash', ...options });
+
+/**
+ * Trash Preview Endpoint
+ *
+ * Dry-run counts: all trashed vs 30-day auto-purge eligible (read scope).
+ */
+export const trashPreviewEndpointTrashPreviewGet = <ThrowOnError extends boolean = false>(options?: Options<TrashPreviewEndpointTrashPreviewGetData, ThrowOnError>): RequestResult<TrashPreviewEndpointTrashPreviewGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<TrashPreviewEndpointTrashPreviewGetResponses, unknown, ThrowOnError>({ url: '/trash/preview', ...options });
+
+/**
+ * Empty Trash Endpoint
+ *
+ * Hard-delete ALL trashed Items now (Owner session only).
+ *
+ * Requires the exact typed confirmation `{"confirm": "empty"}`; any
+ * other value is a 422 and purges nothing. Tokens never pass.
+ */
+export const emptyTrashEndpointTrashEmptyPost = <ThrowOnError extends boolean = false>(options: Options<EmptyTrashEndpointTrashEmptyPostData, ThrowOnError>): RequestResult<EmptyTrashEndpointTrashEmptyPostResponses, EmptyTrashEndpointTrashEmptyPostErrors, ThrowOnError> => (options.client ?? client).post<EmptyTrashEndpointTrashEmptyPostResponses, EmptyTrashEndpointTrashEmptyPostErrors, ThrowOnError>({
+    url: '/trash/empty',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

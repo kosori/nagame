@@ -26,7 +26,7 @@ from nagame.tables import item_ai_state, jobs, lane_controls
 logger = logging.getLogger(__name__)
 
 LANES = ("light", "ai")
-LIGHT_KINDS = frozenset({"ingest", "preview", "poster"})
+LIGHT_KINDS = frozenset({"ingest", "preview", "poster", "trash_purge"})
 AI_KINDS = frozenset({"embed", "ocr", "caption"})
 KIND_LANE: dict[str, str] = {kind: "light" for kind in LIGHT_KINDS} | {
     kind: "ai" for kind in AI_KINDS
@@ -165,8 +165,13 @@ def enqueue_job(
     item_id: str | None = None,
     payload: dict | None = None,
     lane: str | None = None,
+    run_after: datetime | None = None,
 ) -> JobRecord:
-    """Enqueue a job; the lane is inferred from the kind and must match if given."""
+    """Enqueue a job; the lane is inferred from the kind and must match if given.
+
+    `run_after` defers claiming until that instant (daily-job seam, #13);
+    the claiming query already honors it for every kind.
+    """
     inferred = lane_for_kind(kind)
     if lane is not None and lane != inferred:
         raise KindLaneError(f"kind {kind!r} belongs to lane {inferred!r}, not {lane!r}")
@@ -183,6 +188,7 @@ def enqueue_job(
                 item_id=item_id,
                 payload=body,
                 state="queued",
+                run_after=run_after,
             )
         )
         return _fetch(conn, job_id)

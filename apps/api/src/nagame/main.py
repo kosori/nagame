@@ -18,6 +18,7 @@ from nagame.items_api import router as items_router
 from nagame.jobs_api import router as jobs_router
 from nagame.media_api import router as media_router
 from nagame.search_api import router as search_router
+from nagame.trash_api import router as trash_router
 
 
 def check_database(settings: Settings) -> None:
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search_router)
     app.include_router(items_router)
     app.include_router(media_router)
+    app.include_router(trash_router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
