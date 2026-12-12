@@ -507,6 +507,32 @@
         }
       }
     },
+    "/folders": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "List Folders Endpoint",
+        "description": "List Folders by path (read scope) \u2014 minimal read path for jump-to-Folder.",
+        "operationId": "list_folders_endpoint_folders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Folders Endpoint Folders Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/smart-folders": {
       "get": {
         "tags": [
@@ -702,6 +728,56 @@
           }
         }
       }
+    },
+    "/media/items/{item_id}/{derivative}": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Serve Derivative",
+        "description": "Serve one derivative file for a live (non-trashed) Item by id + tier.",
+        "operationId": "serve_derivative_media_items__item_id___derivative__get",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "derivative",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Derivative"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -855,6 +931,42 @@
         ],
         "title": "FacetsResponse",
         "description": "Facet counts over the exact filtered set (zero counts pruned)."
+      },
+      "FolderResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "title": "FolderResponse",
+        "description": "One Folder row (id/name/path/parent) for jump-to-Folder navigation."
       },
       "HTTPValidationError": {
         "properties": {

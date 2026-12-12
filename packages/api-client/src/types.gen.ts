@@ -99,6 +99,30 @@ export type FacetsResponse = {
 };
 
 /**
+ * FolderResponse
+ *
+ * One Folder row (id/name/path/parent) for jump-to-Folder navigation.
+ */
+export type FolderResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Parent Id
+     */
+    parent_id?: string | null;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -974,6 +998,24 @@ export type FacetCountsEndpointSearchFacetsPostResponses = {
 
 export type FacetCountsEndpointSearchFacetsPostResponse = FacetCountsEndpointSearchFacetsPostResponses[keyof FacetCountsEndpointSearchFacetsPostResponses];
 
+export type ListFoldersEndpointFoldersGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/folders';
+};
+
+export type ListFoldersEndpointFoldersGetResponses = {
+    /**
+     * Response List Folders Endpoint Folders Get
+     *
+     * Successful Response
+     */
+    200: Array<FolderResponse>;
+};
+
+export type ListFoldersEndpointFoldersGetResponse = ListFoldersEndpointFoldersGetResponses[keyof ListFoldersEndpointFoldersGetResponses];
+
 export type ListSmartFoldersEndpointSmartFoldersGetData = {
     body?: never;
     path?: never;
@@ -1106,3 +1148,35 @@ export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses = {
 };
 
 export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse = RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses[keyof RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses];
+
+export type ServeDerivativeMediaItemsItemIdDerivativeGetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+        /**
+         * Derivative
+         */
+        derivative: string;
+    };
+    query?: never;
+    url: '/media/items/{item_id}/{derivative}';
+};
+
+export type ServeDerivativeMediaItemsItemIdDerivativeGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ServeDerivativeMediaItemsItemIdDerivativeGetError = ServeDerivativeMediaItemsItemIdDerivativeGetErrors[keyof ServeDerivativeMediaItemsItemIdDerivativeGetErrors];
+
+export type ServeDerivativeMediaItemsItemIdDerivativeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};

@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 
 from nagame import search as search_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
@@ -26,6 +26,7 @@ from nagame.search import (
     SmartFolderRecord,
     UnsupportedFieldError,
 )
+from nagame.tables import folders as folders_table
 
 SortName = Literal["created_desc", "created_asc", "title_desc", "title_asc"]
 
@@ -169,6 +170,17 @@ class FacetsResponse(BaseModel):
     favorite: list[FacetEntry]
     folders: list[FacetEntry]
     source_domains: list[FacetEntry]
+
+
+class FolderResponse(BaseModel):
+    """One Folder row (id/name/path/parent) for jump-to-Folder navigation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    path: str
+    parent_id: str | None = None
 
 
 class SmartFolderResponse(BaseModel):
@@ -315,6 +327,25 @@ def facet_counts_get_endpoint(
     except SearchErrorTypes as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _facets_response(facets)
+
+
+@router.get("/folders", response_model=list[FolderResponse])
+def list_folders_endpoint(
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("read"))],
+) -> list[FolderResponse]:
+    """List Folders by path (read scope) — minimal read path for jump-to-Folder."""
+    with engine.connect() as conn:
+        rows = conn.execute(select(folders_table).order_by(folders_table.c.path)).mappings()
+        return [
+            FolderResponse(
+                id=str(row["id"]),
+                name=str(row["name"]),
+                path=str(row["path"]),
+                parent_id=row["parent_id"],
+            )
+            for row in rows
+        ]
 
 
 @router.post(
