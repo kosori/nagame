@@ -15,7 +15,7 @@ services:
     ports: !reset []
 
   cloudflared:
-    profiles: !reset ["prod", "tunnel"]
+    profiles: !reset [ "prod", "tunnel" ]
 
   api:
     environment:

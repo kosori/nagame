@@ -60,15 +60,15 @@ until it has been executed.
 
 ## Curl verification matrix (runbook — requires real CF/Access)
 
-| # | request | expected |
-| --- | --- | --- |
-| 1 | `curl -i https://nagame.example.com/` (no credentials) | 302 → Cloudflare Access login |
-| 2 | same, with `CF-Access-Client-Id` / `CF-Access-Client-Secret` service token | 200, no redirect (app itself may 302 to login — that's the app, not Access) |
-| 3 | `curl -i https://shares.example.com/s/<slug>` (no credentials) | reaches the app (no Access redirect); slug/password rules apply |
-| 4 | `curl -i https://shares.example.com/s` (bare `/s`) | reaches the app (404/route), **no redirect loop** — confirm the bypass app covers bare `/s` as well as `/s/*` |
-| 5 | `curl -i https://shares.example.com/api/...` (no credentials) | Access redirect — bypass is scoped to `/s` prefix only |
-| 6 | `curl -H 'Range: bytes=0-1023' …/api/items/<id>/content` with session | 206 partial content |
-| 7 | `curl -i https://nagame.example.com/docs` | Access gate, then app 404 (`/docs` off in prod) |
+| #   | request                                                                    | expected                                                                                                      |
+| --- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 1   | `curl -i https://nagame.example.com/` (no credentials)                     | 302 → Cloudflare Access login                                                                                 |
+| 2   | same, with `CF-Access-Client-Id` / `CF-Access-Client-Secret` service token | 200, no redirect (app itself may 302 to login — that's the app, not Access)                                   |
+| 3   | `curl -i https://shares.example.com/s/<slug>` (no credentials)             | reaches the app (no Access redirect); slug/password rules apply                                               |
+| 4   | `curl -i https://shares.example.com/s` (bare `/s`)                         | reaches the app (404/route), **no redirect loop** — confirm the bypass app covers bare `/s` as well as `/s/*` |
+| 5   | `curl -i https://shares.example.com/api/...` (no credentials)              | Access redirect — bypass is scoped to `/s` prefix only                                                        |
+| 6   | `curl -H 'Range: bytes=0-1023' …/api/items/<id>/content` with session      | 206 partial content                                                                                           |
+| 7   | `curl -i https://nagame.example.com/docs`                                  | Access gate, then app 404 (`/docs` off in prod)                                                               |
 
 ## Disk alerts (75% warn / 85% critical)
 

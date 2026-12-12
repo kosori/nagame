@@ -12,6 +12,12 @@ COPY . /app
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
 
 FROM python:3.13-slim
+# Preview pipeline (#8): ffmpeg/ffprobe for video poster+sprite (and JXL
+# stills), poppler pdftoppm for PDF page-1 rasters. Both ship arm64 Debian
+# packages; Pillow/pillow-heif carry their codecs in manylinux wheels.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd -g 10001 nagame \
     && useradd -u 10001 -g nagame nagame \
     && mkdir -p /var/lib/nagame/library/items /var/lib/nagame/issues \
