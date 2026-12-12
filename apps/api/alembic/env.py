@@ -7,6 +7,7 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from nagame.config import Settings
+from nagame.models import Base
 
 config = context.config
 
@@ -21,7 +22,7 @@ settings = Settings(
 )
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:

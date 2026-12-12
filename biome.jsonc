@@ -9,6 +9,7 @@
     "includes": [
       "!!**/routeTree.gen.ts",
       "!!packages/api-client/src",
+      "!!apps/api/openapi.json",
       "!!**/node_modules",
       "!!**/.agents"
     ]
