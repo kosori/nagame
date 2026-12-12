@@ -15,15 +15,15 @@ All bulk artifacts (models, samples, venvs) lived outside the repo.
 
 ## Verdicts
 
-| Gate | Verdict |
-|---|---|
-| CLIP FP32 numerics | **PASS** — finite, variance > 0, deterministic, golden cosine ≥ 0.99 |
-| CLIP throughput | Measured (contended); 10k backfill ETA ≈ 2.5 h at mean under load |
-| INT8 eligibility | **FAIL** — top-10 overlap 0.80 < 0.90 gate; no INT8 adoption |
-| RapidOCR throughput | Measured (contended); EN stack reads correctly at both resolutions |
-| Python 3.13 conditional | **PASS → flipped to 3.13** (details below) |
-| pgvector exact scan | **PASS** — p50 36 ms unfiltered @50k×512; HNSW decision recorded |
-| Preview containment | **PASS** — caps/timeout kill only the child; parent + Postgres responsive |
+| Gate                    | Verdict                                                                   |
+| ----------------------- | ------------------------------------------------------------------------- |
+| CLIP FP32 numerics      | **PASS** — finite, variance > 0, deterministic, golden cosine ≥ 0.99      |
+| CLIP throughput         | Measured (contended); 10k backfill ETA ≈ 2.5 h at mean under load         |
+| INT8 eligibility        | **FAIL** — top-10 overlap 0.80 < 0.90 gate; no INT8 adoption              |
+| RapidOCR throughput     | Measured (contended); EN stack reads correctly at both resolutions        |
+| Python 3.13 conditional | **PASS → flipped to 3.13** (details below)                                |
+| pgvector exact scan     | **PASS** — p50 36 ms unfiltered @50k×512; HNSW decision recorded          |
+| Preview containment     | **PASS** — caps/timeout kill only the child; parent + Postgres responsive |
 
 ## 1. CLIP FP32 (OpenCLIP ViT-B/32 ONNX, CPU aarch64)
 
@@ -52,10 +52,10 @@ On 32 generated pattern images (512-d embeddings):
 
 Per-image latency, vision tower only, two runs under load 5–10:
 
-| run | mean | p50 | p95 | 10k ETA @mean | 10k ETA @p95 |
-|---|---|---|---|---|---|
-| 1 | 0.89 s | 0.80 s | 1.49 s | 2.48 h | 4.14 h |
-| 2 | 0.93 s | 0.86 s | 2.04 s | 2.57 h | 5.68 h |
+| run | mean   | p50    | p95    | 10k ETA @mean | 10k ETA @p95 |
+| --- | ------ | ------ | ------ | ------------- | ------------ |
+| 1   | 0.89 s | 0.80 s | 1.49 s | 2.48 h        | 4.14 h       |
+| 2   | 0.93 s | 0.86 s | 2.04 s | 2.57 h        | 5.68 h       |
 
 (Ignored first merged-graph run: 1.82 s mean included a dummy text-tower
 forward per image.) Idle-host latency is expected to be well under
@@ -91,12 +91,12 @@ resolution = downscale long edge to **1024** before detection (Phase-0
 decision input; spec mandates downscaling, this gate fixes 1024 as the
 intended value), plus a native-1080p datapoint. Run 1, load ≈ 8–9:
 
-| resolution | mean | p50 | p95 | img/min @mean | 10k ETA @mean |
-|---|---|---|---|---|---|
-| 1024 long edge (intended), run 1 | 5.16 s | 4.17 s | 11.32 s | 11.6 | 14.3 h |
-| 1024 long edge (intended), run 2 | 4.93 s | 4.61 s | 10.89 s | 12.2 | 13.7 h |
-| 1920×1080 native, run 1 | 7.08 s | 6.87 s | 10.74 s | 8.5 | 19.7 h |
-| 1920×1080 native, run 2 | 6.30 s | 6.33 s | 9.45 s | 9.5 | 17.5 h |
+| resolution                       | mean   | p50    | p95     | img/min @mean | 10k ETA @mean |
+| -------------------------------- | ------ | ------ | ------- | ------------- | ------------- |
+| 1024 long edge (intended), run 1 | 5.16 s | 4.17 s | 11.32 s | 11.6          | 14.3 h        |
+| 1024 long edge (intended), run 2 | 4.93 s | 4.61 s | 10.89 s | 12.2          | 13.7 h        |
+| 1920×1080 native, run 1          | 7.08 s | 6.87 s | 10.74 s | 8.5           | 19.7 h        |
+| 1920×1080 native, run 2          | 6.30 s | 6.33 s | 9.45 s  | 9.5           | 17.5 h        |
 
 All 60 images produced text at both resolutions (mean 8.0 boxes) —
 the EN stack genuinely reads, not vacuously fast. These latencies are
@@ -166,10 +166,10 @@ vectors (seeded generation; 1000/1000 distinct in spot check),
 
 Exact scan (no index):
 
-| shape | p50 | p95 | min |
-|---|---|---|---|
-| unfiltered | 36.3 ms | 52.4 ms | 32.0 ms |
-| filtered 1% (bucket = 42) | 9.5 ms | 11.4 ms | 8.9 ms |
+| shape                      | p50     | p95     | min     |
+| -------------------------- | ------- | ------- | ------- |
+| unfiltered                 | 36.3 ms | 52.4 ms | 32.0 ms |
+| filtered 1% (bucket = 42)  | 9.5 ms  | 11.4 ms | 8.9 ms  |
 | filtered 10% (bucket < 10) | 11.8 ms | 14.5 ms | 11.5 ms |
 
 Reproduced across three runs (unfiltered p50 32.7–36.3 ms) under load
@@ -182,8 +182,8 @@ HNSW (`m=16`, `ef_construction=64` — pgvector 0.8.7's option name,
 - unfiltered: p50 1.36 ms, p95 4.45 ms
 - filtered 10% + iterative scan (`relaxed_order`,
   `max_scan_tuples=20000`, `ef_search=64`): p50 3.32 ms, p95 5.24 ms
-- filtered 1% + iterative scan: p50 **29.8 ms**, p95 51.3 ms — *worse
-  than exact filtered scan (9.5 ms)*
+- filtered 1% + iterative scan: p50 **29.8 ms**, p95 51.3 ms — _worse
+  than exact filtered scan (9.5 ms)_
 - recall spot-check (probe = row 4242, default `ef_search=40`):
   HNSW top-10 ∩ exact top-10 = 6/10 on synthetic vectors
 
@@ -206,8 +206,8 @@ HNSW (`m=16`, `ef_construction=64` — pgvector 0.8.7's option name,
   return partial results.
 
 Caveats: synthetic vectors are near-uniform (real CLIP embeddings are
-clustered; exact-scan *cost* is distribution-independent, HNSW
-*traversal/recall* is not). Probe was an in-table row (distance-0
+clustered; exact-scan _cost_ is distribution-independent, HNSW
+_traversal/recall_ is not). Probe was an in-table row (distance-0
 self-match may flatter HNSW). Container needed `--shm-size=1gb` for
 the 512 MB `maintenance_work_mem` build — the repo compose `db`
 service sets no `shm_size` (Docker default 64 MB) and would hit
@@ -222,11 +222,11 @@ Harness (`preview_containment.py`): child process-group with
 HTTP responder) and checks real Postgres (`SELECT 1` in the evidence
 container) after every case.
 
-| case | outcome | child | parent HTTP | Postgres |
-|---|---|---|---|---|
-| 50MP progressive JPEG (7071×7071, 12.8 MB), generous caps | decoded in 3.0 s under caps | exit 0 | ✓ | ✓ |
-| same file, 1 s timeout | **killed by parent** at 1.016 s | SIGKILL (-9) | ✓ | ✓ |
-| corrupt JPEG (2 KB garbage) | child fails fast (1.5 s) | exit 3 | ✓ | ✓ |
+| case                                                      | outcome                         | child        | parent HTTP | Postgres |
+| --------------------------------------------------------- | ------------------------------- | ------------ | ----------- | -------- |
+| 50MP progressive JPEG (7071×7071, 12.8 MB), generous caps | decoded in 3.0 s under caps     | exit 0       | ✓           | ✓        |
+| same file, 1 s timeout                                    | **killed by parent** at 1.016 s | SIGKILL (-9) | ✓           | ✓        |
+| corrupt JPEG (2 KB garbage)                               | child fails fast (1.5 s)        | exit 3       | ✓           | ✓        |
 
 **PASS**: caps and timeout kill only the child; API-surrogate and
 Postgres remain responsive throughout. (Queue-drain behaviour proper

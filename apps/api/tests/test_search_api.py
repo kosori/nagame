@@ -164,6 +164,25 @@ def test_search_and_facets_auth_and_scopes(
     assert forbidden.status_code == 403
 
 
+def test_get_item_by_id_auth_and_404(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    seeded_item: str,
+) -> None:
+    """GET /items/{id} (#11 read path): read-scope, 401 unauthenticated, 404 unknown."""
+    make_owner(clean_auth_db)
+    client = make_client()
+    assert client.get(f"/items/{seeded_item}").status_code == 401
+    login(client)
+    response = client.get(f"/items/{seeded_item}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == seeded_item
+    assert body["title"] == "Lake Cabin"
+    assert body["tags"] == ["cabin"]
+    assert client.get(f"/items/{new_ulid()}").status_code == 404
+
+
 def test_smart_folder_http_crud_run_and_csrf(
     make_client: Callable[..., TestClient],
     clean_auth_db: sessionmaker[Session],

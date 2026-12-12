@@ -1,59 +1,428 @@
+import type { SearchResponse } from '@nagame/api-client';
 import { IconPhoto } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { Button } from '@/components/ui/button';
 import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from '@/components/ui/card';
+	useInfiniteQuery,
+	useQuery,
+	useQueryClient,
+} from '@tanstack/react-query';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import type * as React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FacetChips } from '@/components/gallery/facet-chips';
+import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+	facetsQueryOptions,
+	foldersQueryOptions,
+	logout,
+	meQueryOptions,
+	searchInfiniteOptions,
+} from '@/lib/api';
+import { requireAuth } from '@/lib/auth-gate';
+import { en } from '@/lib/en';
+import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
+import {
+	hasActiveFilters,
+	LIBRARY_SORTS,
+	parseLibrarySearch,
+	rawLibrarySearch,
+	toggleTag,
+	toSearchParams,
+} from '@/lib/search-params';
 
-/** Gallery home route. */
+const DEBOUNCE_MS = 250;
+const DEFAULT_DENSITY = 180;
+
+/** Library gallery route: search state lives in URL params (Zod-validated). */
 export const Route = createFileRoute('/')({
-	component: HomePage,
+	validateSearch: (raw: Record<string, unknown>) => rawLibrarySearch(raw),
+	beforeLoad: async ({ context, location }) => {
+		await requireAuth(context.queryClient, location.href);
+	},
+	component: LibraryPage,
 });
 
-/** Skeleton home: library placeholder plus an API liveness smoke check. */
-function HomePage() {
-	const health = useQuery({
-		queryKey: ['healthz'],
-		queryFn: async (): Promise<{ status: string }> => {
-			const response = await fetch('/healthz');
-			if (!response.ok) {
-				throw new Error(`healthz failed: ${response.status}`);
+/** Is the keyboard target a form field where `/` should type, not focus search? */
+function isFormTarget(target: EventTarget | null): boolean {
+	return (
+		target instanceof HTMLElement &&
+		Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+	);
+}
+
+/** Gallery home: toolbar (search/facets/density), justified virtualized grid. */
+function LibraryPage() {
+	const rawSearch = Route.useSearch();
+	const search: LibrarySearch = useMemo(
+		() => parseLibrarySearch(rawSearch as Record<string, unknown>),
+		[rawSearch]
+	);
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const [qInput, setQInput] = useState(search.q);
+	const [density, setDensity] = useState(DEFAULT_DENSITY);
+	const searchInputRef = useRef<HTMLInputElement>(null);
+
+	const me = useQuery(meQueryOptions());
+	const folders = useQuery(foldersQueryOptions());
+	const facets = useQuery(facetsQueryOptions(search));
+	const results = useInfiniteQuery(searchInfiniteOptions(search));
+
+	// TanStack types `data` as present while it is still undefined during
+	// the first load at runtime; the cast keeps the guard type-honest.
+	const loadedPages = (results.data as { pages: SearchResponse[] } | undefined)
+		?.pages;
+	const items = useMemo(
+		() => loadedPages?.flatMap((page) => page.items) ?? [],
+		[loadedPages]
+	);
+	const total = loadedPages?.[0]?.total;
+	const isLoadingResults: boolean = results.isPending;
+
+	// Keep the input in sync when the URL changes elsewhere (chips, reload).
+	useEffect(() => {
+		setQInput(search.q);
+	}, [search.q]);
+
+	// Typing: replace history, debounced 250ms.
+	useEffect(() => {
+		if (qInput === search.q) {
+			return;
+		}
+		const timer = setTimeout(() => {
+			void navigate({
+				to: '/',
+				replace: true,
+				search: toSearchParams({ ...search, q: qInput }),
+			});
+		}, DEBOUNCE_MS);
+		return () => {
+			clearTimeout(timer);
+		};
+	}, [navigate, qInput, search]);
+
+	// `/` focuses search, unless the user is already typing somewhere.
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent): void {
+			if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
+				return;
 			}
-			return (await response.json()) as { status: string };
+			if (isFormTarget(event.target)) {
+				return;
+			}
+			event.preventDefault();
+			searchInputRef.current?.focus();
+			searchInputRef.current?.select();
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => {
+			window.removeEventListener('keydown', onKeyDown);
+		};
+	}, []);
+
+	/** Apply a search patch via URL params; filter changes push history. */
+	const applySearch = useCallback(
+		(patch: Partial<LibrarySearch>) => {
+			void navigate({
+				to: '/',
+				search: toSearchParams({ ...search, ...patch }),
+			});
 		},
-	});
+		[navigate, search]
+	);
+
+	/** Drop every filter (and the typed query) back to the bare library. */
+	const clearFilters = useCallback(() => {
+		setQInput('');
+		applySearch({
+			q: '',
+			tags: [],
+			type: undefined,
+			folder: undefined,
+			after: undefined,
+		});
+	}, [applySearch]);
+
+	const onLogout = useCallback(async () => {
+		await logout().catch(() => undefined);
+		queryClient.clear();
+		await navigate({ to: '/login', search: {} });
+	}, [navigate, queryClient]);
+
+	const onQChange = useCallback(
+		(event: React.ChangeEvent<HTMLInputElement>) => {
+			setQInput(event.target.value);
+		},
+		[]
+	);
+
+	const onSortChange = useCallback(
+		(event: React.ChangeEvent<HTMLSelectElement>) => {
+			applySearch({ sort: event.target.value as LibrarySort });
+		},
+		[applySearch]
+	);
+
+	const onFolderChange = useCallback(
+		(event: React.ChangeEvent<HTMLSelectElement>) => {
+			applySearch({ folder: event.target.value || undefined });
+		},
+		[applySearch]
+	);
+
+	const onDateChange = useCallback(
+		(event: React.ChangeEvent<HTMLInputElement>) => {
+			applySearch({ after: event.target.value || undefined });
+		},
+		[applySearch]
+	);
+
+	const onDensityChange = useCallback(
+		(event: React.ChangeEvent<HTMLInputElement>) => {
+			setDensity(Number(event.target.value));
+		},
+		[]
+	);
+
+	const onToggleTag = useCallback(
+		(tag: string) => {
+			applySearch({ tags: toggleTag(search.tags, tag) });
+		},
+		[applySearch, search.tags]
+	);
+
+	const onSelectType = useCallback(
+		(type: LibrarySearch['type']) => {
+			applySearch({ type });
+		},
+		[applySearch]
+	);
+
+	const onSelectFolder = useCallback(
+		(folder: string | undefined) => {
+			applySearch({ folder });
+		},
+		[applySearch]
+	);
+
+	const onClearFolder = useCallback(() => {
+		applySearch({ folder: undefined });
+	}, [applySearch]);
+
+	const onRetry = useCallback(() => {
+		void results.refetch();
+	}, [results]);
+
+	const onLoadMore = useCallback(() => {
+		void results.fetchNextPage();
+	}, [results]);
+
+	const filtered = hasActiveFilters(search);
+	const folderOnly =
+		search.folder &&
+		!search.q &&
+		search.tags.length === 0 &&
+		!search.type &&
+		!search.after;
 
 	return (
-		<main className='mx-auto flex max-w-prose flex-col gap-4 p-6'>
-			<Card>
-				<CardHeader>
-					<CardTitle className='flex items-center gap-2'>
-						<IconPhoto aria-hidden='true' className='size-5' />
-						nagame
-					</CardTitle>
-					<CardDescription>
-						Self-hosted visual reference library — skeleton build.
-					</CardDescription>
-				</CardHeader>
-				<CardContent className='flex flex-col gap-3 text-sm'>
-					<p>
-						API health:{' '}
-						{health.isPending
-							? 'checking…'
-							: health.isError
-								? 'unreachable'
-								: health.data.status}
-					</p>
-					<Button className='w-fit' type='button'>
-						Library coming soon
+		<div className='flex h-dvh flex-col'>
+			<header className='border-border bg-background flex shrink-0 flex-col gap-2 border-b p-3'>
+				<div className='flex flex-wrap items-center gap-2'>
+					<span className='flex items-center gap-2 font-semibold'>
+						<IconPhoto aria-hidden='true' className='text-primary size-5' />
+						{en.appName}
+					</span>
+					<span className='text-meta text-muted-foreground'>{en.tagline}</span>
+					<span className='ml-auto flex items-center gap-2'>
+						{me.data ? (
+							<span className='text-meta text-muted-foreground'>
+								{me.data.username}
+							</span>
+						) : null}
+						<Button
+							onClick={onLogout}
+							size='sm'
+							type='button'
+							variant='outline'
+						>
+							{en.nav.logout}
+						</Button>
+					</span>
+				</div>
+				<div className='flex flex-wrap items-center gap-2'>
+					<label className='sr-only' htmlFor='library-search'>
+						{en.search.label}
+					</label>
+					<span className='relative min-w-48 flex-1'>
+						<input
+							className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none'
+							id='library-search'
+							onChange={onQChange}
+							placeholder={en.search.placeholder}
+							ref={searchInputRef}
+							type='search'
+							value={qInput}
+						/>
+						<kbd className='text-meta text-muted-foreground pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 sm:block'>
+							{en.search.hint}
+						</kbd>
+					</span>
+					<label className='text-meta text-muted-foreground flex items-center gap-1'>
+						{en.search.sortLabel}
+						<select
+							aria-label={en.search.sortLabel}
+							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
+							onChange={onSortChange}
+							value={search.sort}
+						>
+							{LIBRARY_SORTS.map((sort) => (
+								<option key={sort} value={sort}>
+									{en.search.sort[sort]}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className='text-meta text-muted-foreground flex items-center gap-1'>
+						{en.search.folderLabel}
+						<select
+							aria-label={en.search.folderLabel}
+							className='rounded-control border-input bg-background text-foreground h-8 max-w-52 border px-1.5 text-sm'
+							onChange={onFolderChange}
+							value={search.folder ?? ''}
+						>
+							<option value=''>{en.search.allFolders}</option>
+							{(folders.data ?? []).map((folder) => (
+								<option key={folder.id} value={folder.id}>
+									{folder.path}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className='text-meta text-muted-foreground flex items-center gap-1'>
+						{en.search.dateLabel}
+						<input
+							aria-label={en.search.dateLabel}
+							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
+							onChange={onDateChange}
+							type='date'
+							value={search.after ?? ''}
+						/>
+					</label>
+					<label className='text-meta text-muted-foreground flex items-center gap-1'>
+						{en.search.densityLabel}
+						<input
+							aria-label={en.search.densityLabel}
+							className='accent-primary'
+							max={320}
+							min={96}
+							onChange={onDensityChange}
+							step={8}
+							type='range'
+							value={density}
+						/>
+					</label>
+				</div>
+			</header>
+
+			{facets.data ? (
+				<div className='border-border shrink-0 border-b px-4 py-2'>
+					<FacetChips
+						facets={facets.data}
+						folders={folders.data ?? []}
+						onSelectFolder={onSelectFolder}
+						onSelectType={onSelectType}
+						onToggleTag={onToggleTag}
+						search={search}
+					/>
+				</div>
+			) : null}
+
+			<div
+				aria-live='polite'
+				className='text-meta text-muted-foreground shrink-0 px-4 pt-2'
+			>
+				{isLoadingResults
+					? en.gallery.loading
+					: total === undefined
+						? ''
+						: en.search.results(total)}
+			</div>
+
+			{isLoadingResults ? (
+				<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
+					{Array.from({ length: 12 }, (_, index) => (
+						<Skeleton className='rounded-tile h-40' key={index} />
+					))}
+				</div>
+			) : results.isError ? (
+				<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+					<p className='text-sm'>{en.gallery.loadError}</p>
+					<Button onClick={onRetry} type='button' variant='outline'>
+						{en.gallery.retry}
 					</Button>
-				</CardContent>
-			</Card>
-		</main>
+				</div>
+			) : items.length === 0 ? (
+				<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+					{filtered ? (
+						folderOnly ? (
+							<>
+								<h1 className='text-base font-semibold'>
+									{en.gallery.emptyFolderTitle}
+								</h1>
+								<p className='text-muted-foreground max-w-prose text-sm'>
+									{en.gallery.emptyFolderBody}
+								</p>
+								<Button onClick={onClearFolder} type='button' variant='outline'>
+									{en.gallery.emptyFolderShowAll}
+								</Button>
+							</>
+						) : (
+							<>
+								<h1 className='text-base font-semibold'>
+									{en.gallery.zeroResultsTitle}
+								</h1>
+								<p className='text-muted-foreground max-w-prose text-sm'>
+									{en.gallery.zeroResultsBody}
+								</p>
+								<Button onClick={clearFilters} type='button' variant='outline'>
+									{en.gallery.zeroResultsClear}
+								</Button>
+							</>
+						)
+					) : (
+						<>
+							<h1 className='text-base font-semibold'>
+								{en.gallery.emptyLibraryTitle}
+							</h1>
+							<p className='text-muted-foreground max-w-prose text-sm'>
+								{en.gallery.emptyLibraryBody}
+							</p>
+						</>
+					)}
+				</div>
+			) : (
+				<JustifiedGallery
+					hasNextPage={results.hasNextPage}
+					isFetchingNextPage={results.isFetchingNextPage}
+					items={items}
+					onLoadMore={onLoadMore}
+					targetRowHeight={density}
+				/>
+			)}
+			{filtered && items.length > 0 ? (
+				<div className='shrink-0 px-4 pb-2'>
+					<Button
+						onClick={clearFilters}
+						size='sm'
+						type='button'
+						variant='ghost'
+					>
+						{en.search.clearFilters}
+					</Button>
+				</div>
+			) : null}
+		</div>
 	);
 }

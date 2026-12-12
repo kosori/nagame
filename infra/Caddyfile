@@ -64,6 +64,50 @@
 		reverse_proxy api:8000
 	}
 
+	# Web shell API prefixes (#11): same-origin cookie-authenticated calls
+	# from the SPA (auth/search/facets/folders/media). `/items/{id}` JSON
+	# fetches proxy to the API while document navigations to the SPA item
+	# page fall through (distinguished by Accept: application/json).
+	@apiJson {
+		path_regexp ^/items/[^/]+$
+		header Accept application/json
+	}
+	handle @apiJson {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /media/* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /auth/* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /search* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /smart-folders* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /folders* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
 	# Share links (#13, v1.5): served by the API on its own /s/ prefix so the
 	# separate Access bypass app can be scoped to exactly this prefix.
 	# Guests get no referrer leakage.
