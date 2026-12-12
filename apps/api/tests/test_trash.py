@@ -1,0 +1,453 @@
+"""Trash lifecycle seam (#13): soft-delete, restore-as-was, 30d purge, hard delete.
+
+Service layer + HTTP adapter against real Postgres + a temp library (the
+established harness). Re-import-while-trashed behavior is established here:
+identical bytes find the trashed Item by SHA, append SourceProvenance, and
+the Item stays trashed until an explicit restore surfaces the new origin.
+"""
+
+import struct
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select, text, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from nagame import auth_service, trash
+from nagame.config import Settings
+from nagame.ingest import execute_import
+from nagame.jobs import lane_for_kind, process_next
+from nagame.main import create_app
+from nagame.search import search_items
+from nagame.store import item_dir_for
+from nagame.tables import items, jobs
+from nagame.taxonomy import create_tag, update_item_metadata
+
+PASSWORD = "correct horse battery staple"
+EMPTY_AST: dict[str, Any] = {"all": [], "any": [], "none": [], "schema_version": 1}
+
+
+def png_bytes(width: int = 3, height: int = 5) -> bytes:
+    """Minimal PNG: signature + IHDR chunk declaring width/height."""
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", len(ihdr))
+        + b"IHDR"
+        + ihdr
+        + b"\x00\x00\x00\x00"
+        + b"\x00" * 16
+    )
+
+
+@pytest.fixture(autouse=True)
+def clean_projection(migrated_engine: Engine) -> None:
+    """Truncate projection tables between tests (taxonomy-fixture pattern)."""
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE item_tags, item_folders, item_ai_state, embeddings, "
+                "item_text, tag_group_members, jobs, lane_controls, events, items, folders, "
+                "tags, tag_aliases, tag_groups, models RESTART IDENTITY CASCADE"
+            )
+        )
+
+
+@pytest.fixture()
+def make_client(
+    clean_auth_db: sessionmaker[Session], database_url: str, library_path: Path
+) -> Callable[..., TestClient]:
+    """Build a TestClient (https so Secure cookies flow) against the test DB."""
+
+    def _make(**overrides: object) -> TestClient:
+        settings = Settings(
+            database_url=database_url,
+            library_path=str(library_path),
+            **overrides,  # type: ignore[arg-type]
+        )
+        return TestClient(create_app(settings), base_url="https://testserver")
+
+    return _make
+
+
+def login(client: TestClient) -> dict[str, str]:
+    """Log the seeded Owner in; return the CSRF header set."""
+    response = client.post("/auth/login", json={"username": "alice", "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    return {"X-CSRF-Token": csrf}
+
+
+def make_token(client: TestClient, headers: dict[str, str], scope: str) -> str:
+    """Create one API token via the Owner session; return its raw value."""
+    created = client.post("/auth/tokens", json={"name": scope, "scope": scope}, headers=headers)
+    assert created.status_code == 201, created.text
+    return str(created.json()["token"])
+
+
+@pytest.fixture()
+def seeded(
+    clean_auth_db: sessionmaker[Session],
+    migrated_engine: Engine,
+    library_path: Path,
+    tmp_path: Path,
+) -> dict[str, Any]:
+    """Owner + three imported Items; item 0 curated (favorite/tag/notes/title)."""
+    with clean_auth_db() as db:
+        auth_service.create_owner(db, "alice", PASSWORD)
+    create_tag(library_path, migrated_engine, "wallpaper")
+    ids: list[str] = []
+    for index, name in enumerate(("one", "two", "three")):
+        src = tmp_path / f"src-{name}"
+        (src / "a").mkdir(parents=True)
+        (src / "a" / f"{name}.png").write_bytes(png_bytes(width=3 + index))
+        result = execute_import(
+            src, library=library_path, engine=migrated_engine, batch_id=f"b-{name}"
+        )
+        assert result.errors == []
+        ids.append(str(result.items[0]["item_id"]))
+    update_item_metadata(
+        library_path,
+        migrated_engine,
+        ids[0],
+        {
+            "title": "Curated One",
+            "notes": "keep me",
+            "favorite": True,
+            "tags": ["wallpaper"],
+            "source_url": "https://example.com/one",
+        },
+        actor="alice",
+    )
+    return {"item_ids": ids}
+
+
+def item_dir(library_path: Path, engine: Engine, item_id: str) -> Path:
+    """Filesystem dir for one Item (via its projection row)."""
+    with engine.connect() as conn:
+        sha = conn.execute(select(items.c.sha256).where(items.c.id == item_id)).scalar_one()
+    return item_dir_for(library_path, sha, item_id)
+
+
+def deleted_at_of(engine: Engine, item_id: str) -> datetime | None:
+    """Projection deleted_at for one Item (None when live or purged)."""
+    with engine.connect() as conn:
+        return conn.execute(
+            select(items.c.deleted_at).where(items.c.id == item_id)
+        ).scalar_one_or_none()
+
+
+# --- soft-delete / restore (service) ------------------------------------------
+
+
+def test_trash_then_restore_round_trips_as_was(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    item_id = seeded["item_ids"][0]
+    before = trash.get_item_for_trash(migrated_engine, item_id)
+
+    trashed = trash.trash_item(library_path, migrated_engine, item_id, actor="alice")
+    assert trashed["deleted_at"] is not None
+    first_trashed_at = trashed["deleted_at"]
+    # Idempotent: re-trashing is a no-op and never refreshes the purge clock.
+    again = trash.trash_item(library_path, migrated_engine, item_id, actor="alice")
+    assert again["deleted_at"] == first_trashed_at
+    # Excluded from search immediately.
+    assert search_items(migrated_engine, EMPTY_AST).total == 2
+
+    restored = trash.restore_item(library_path, migrated_engine, item_id, actor="alice")
+    assert restored["deleted_at"] is None
+    # Restore-as-was: memberships, tags, Favorite, notes all intact.
+    assert restored["title"] == before["title"] == "Curated One"
+    assert restored["notes"] == "keep me"
+    assert restored["source_url"] == "https://example.com/one"
+    assert restored["favorite"] is True
+    assert restored["tags"] == ["wallpaper"]
+    assert restored["folder_ids"] == before["folder_ids"]
+    assert search_items(migrated_engine, EMPTY_AST).total == 3
+    # Restoring a live Item is a no-op.
+    assert trash.restore_item(library_path, migrated_engine, item_id)["deleted_at"] is None
+
+
+def test_trash_unknown_item_raises(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    with pytest.raises(trash.TrashNotFoundError):
+        trash.trash_item(library_path, migrated_engine, "01UNKNOWNUNKNOWNUNKNOWN1")
+    with pytest.raises(trash.TrashNotFoundError):
+        trash.restore_item(library_path, migrated_engine, "01UNKNOWNUNKNOWNUNKNOWN1")
+
+
+# --- purge (service + daily job) -----------------------------------------------
+
+
+def test_purge_eligible_only_after_30d_and_deletes_files_and_projection(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    old_id, young_id, live_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, old_id, now=now - timedelta(days=31))
+    trash.trash_item(library_path, migrated_engine, young_id, now=now - timedelta(days=2))
+    # A sibling stack ref pointing at the old Item must be cleaned at purge.
+    with migrated_engine.begin() as conn:
+        conn.execute(update(items).where(items.c.id == live_id).values(stack_id=old_id))
+    doomed_dir = item_dir(library_path, migrated_engine, old_id)
+    assert (doomed_dir / "meta.json").is_file()
+    assert (doomed_dir / "original.png").is_file()
+
+    purged = trash.purge_eligible(library_path, migrated_engine, now=now)
+    assert purged == [old_id]
+    assert not doomed_dir.exists()  # files + meta + derivatives gone
+    with migrated_engine.begin() as conn:
+        assert conn.execute(select(items).where(items.c.id == old_id)).first() is None
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM item_tags WHERE item_id = :i"), {"i": old_id}
+            ).scalar()
+            == 0
+        )
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM item_folders WHERE item_id = :i"), {"i": old_id}
+            ).scalar()
+            == 0
+        )
+        # The stack ref (no stacks table exists yet) is cleared, sibling survives.
+        stack_id = conn.execute(select(items.c.stack_id).where(items.c.id == live_id)).scalar_one()
+        assert stack_id is None
+        # Queued preview work for the purged Item is cancelled, not left to fail.
+        job_states = (
+            conn.execute(
+                select(jobs.c.state).where(jobs.c.item_id == old_id, jobs.c.kind == "preview")
+            )
+            .scalars()
+            .all()
+        )
+        assert all(state == "cancelled" for state in job_states)
+    # Young trashed + live Items survive; purge is idempotent.
+    assert deleted_at_of(migrated_engine, young_id) is not None
+    assert deleted_at_of(migrated_engine, live_id) is None
+    assert trash.purge_eligible(library_path, migrated_engine, now=now) == []
+
+
+def test_daily_purge_job_handler_and_scheduler_seam(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    assert lane_for_kind("trash_purge") == "light"
+    item_id = seeded["item_ids"][0]
+    past = datetime.now(UTC) - timedelta(days=40)
+    trash.trash_item(library_path, migrated_engine, item_id, now=past)
+
+    # Scheduler seam: ensuring the daily job never duplicates a pending one.
+    first = trash.ensure_daily_purge_job(migrated_engine)
+    second = trash.ensure_daily_purge_job(migrated_engine)
+    assert second.id == first.id
+    assert first.kind == "trash_purge"
+    assert first.lane == "light"
+
+    handler = trash.register_trash_purge_handler(migrated_engine, library_path)
+    # Drain the light lane like the real worker (queued previews claim first).
+    record = None
+    for _ in range(10):
+        claimed = process_next(
+            migrated_engine,
+            "light",
+            "worker-test",
+            handlers={"preview": lambda _job: None, "trash_purge": handler},
+        )
+        if claimed is not None and claimed.kind == "trash_purge":
+            record = claimed
+            break
+    assert record is not None and record.state == "done"
+    assert deleted_at_of(migrated_engine, item_id) is None
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+    # The handler schedules tomorrow's run.
+    nxt = trash.ensure_daily_purge_job(migrated_engine)
+    assert nxt.id != first.id
+    assert nxt.run_after is not None and nxt.run_after > datetime.now(UTC)
+
+
+def test_reimport_while_trashed_appends_provenance_and_stays_trashed(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any], tmp_path: Path
+) -> None:
+    """Identical bytes find the trashed Item by SHA (documented behavior).
+
+    The duplicate appends SourceProvenance (and unions drop-context
+    memberships) but does NOT resurrect: the Item stays trashed until an
+    explicit restore, which then surfaces the new origin.
+    """
+    item_id = seeded["item_ids"][0]
+    trash.trash_item(library_path, migrated_engine, item_id, actor="alice")
+    before = trash.get_item_for_trash(migrated_engine, item_id)
+    assert search_items(migrated_engine, EMPTY_AST).total == 2
+
+    again = tmp_path / "again"
+    (again / "b").mkdir(parents=True)
+    (again / "b" / "one-copy.png").write_bytes(png_bytes())
+    result = execute_import(again, library=library_path, engine=migrated_engine, batch_id="b-again")
+    assert result.errors == []
+    assert result.new_items == 0
+    assert result.items == [{"path": "b/one-copy.png", "item_id": item_id, "outcome": "duplicate"}]
+
+    still = trash.get_item_for_trash(migrated_engine, item_id)
+    assert still["deleted_at"] is not None  # stays trashed
+    assert len(still["provenance"]) == len(before["provenance"]) + 1
+    assert still["provenance"][-1]["origin_path"].endswith("one-copy.png")
+    assert search_items(migrated_engine, EMPTY_AST).total == 2  # still excluded
+
+    restored = trash.restore_item(library_path, migrated_engine, item_id)
+    assert restored["deleted_at"] is None
+    assert len(restored["provenance"]) == len(before["provenance"]) + 1
+    assert search_items(migrated_engine, EMPTY_AST).total == 3
+
+
+# --- HTTP seam -------------------------------------------------------------------
+
+
+def test_trash_restore_and_list_endpoints(
+    make_client: Callable[..., TestClient],
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+) -> None:
+    client = make_client()
+    headers = login(client)
+    first_id, second_id, _third_id = seeded["item_ids"]
+
+    # Read token cannot trash; session without CSRF cannot trash.
+    read_raw = make_token(client, headers, "read")
+    write_raw = make_token(client, headers, "write")
+    assert (
+        client.post(
+            f"/items/{first_id}/trash",
+            headers={"Authorization": f"Bearer {read_raw}"},
+        ).status_code
+        == 403
+    )
+    assert client.post(f"/items/{first_id}/trash").status_code == 403
+
+    # Write token may trash (trash/restore are write-scope, never hard delete).
+    bearer = make_client()
+    trashed = bearer.post(
+        f"/items/{first_id}/trash", headers={"Authorization": f"Bearer {write_raw}"}
+    )
+    assert trashed.status_code == 200, trashed.text
+    assert trashed.json()["deleted_at"] is not None
+    # Trashed vanishes from the live read path immediately.
+    assert client.get(f"/items/{first_id}").status_code == 404
+
+    # Bulk trash (session + CSRF), idempotent on re-trash.
+    bulk = client.post(
+        "/items/bulk-trash", json={"item_ids": [second_id, first_id]}, headers=headers
+    )
+    assert bulk.status_code == 200, bulk.text
+    assert bulk.json() == {"item_ids": [second_id, first_id], "count": 2}
+    missing = client.post(
+        "/items/bulk-trash",
+        json={"item_ids": ["01UNKNOWNUNKNOWNUNKNOWN1"]},
+        headers=headers,
+    )
+    assert missing.status_code == 404
+
+    listing = client.get("/trash", params={"limit": 1, "offset": 0})
+    assert listing.status_code == 200, listing.text
+    page = listing.json()
+    assert page["total"] == 2
+    assert len(page["items"]) == 1
+    entry = page["items"][0]
+    assert entry["deleted_at"] is not None
+    assert entry["days_remaining"] == 30
+    assert entry["purge_at"] is not None
+    rest = client.get("/trash", params={"limit": 1, "offset": 1}).json()
+    assert len(rest["items"]) == 1
+    assert rest["items"][0]["id"] != entry["id"]
+
+    restored = client.post(f"/items/{entry['id']}/restore", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["deleted_at"] is None
+    assert client.get(f"/items/{entry['id']}").status_code == 200
+    assert client.get("/trash").json()["total"] == 1
+
+
+def test_empty_trash_preview_typed_confirm_owner_session_only(
+    make_client: Callable[..., TestClient],
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+) -> None:
+    client = make_client()
+    headers = login(client)
+    first_id, second_id, third_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, first_id, now=now - timedelta(days=40))
+    trash.trash_item(library_path, migrated_engine, second_id, now=now - timedelta(days=1))
+    doomed_dir = item_dir(library_path, migrated_engine, first_id)
+
+    preview = client.get("/trash/preview")
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["trashed_count"] == 2
+    assert body["eligible_count"] == 1  # only the >30d Item is auto-purge eligible
+    assert body["eligible_bytes"] > 0
+
+    # Wrong typed confirmation: 422 and nothing is purged.
+    wrong = client.post("/trash/empty", json={"confirm": "EMPTY"}, headers=headers)
+    assert wrong.status_code == 422
+    assert client.get("/trash").json()["total"] == 2
+
+    # Write token: never Owner-session, so empty-trash is 403 even confirmed.
+    write_raw = make_token(client, headers, "write")
+    bearer = make_client()
+    denied = bearer.post(
+        "/trash/empty",
+        json={"confirm": "empty"},
+        headers={"Authorization": f"Bearer {write_raw}"},
+    )
+    assert denied.status_code == 403
+
+    emptied = client.post("/trash/empty", json={"confirm": "empty"}, headers=headers)
+    assert emptied.status_code == 200, emptied.text
+    assert emptied.json()["purged_count"] == 2
+    assert set(emptied.json()["purged_item_ids"]) == {first_id, second_id}
+    assert not doomed_dir.exists()
+    assert client.get("/trash").json()["total"] == 0
+    assert deleted_at_of(migrated_engine, third_id) is None  # live Item untouched
+
+
+def test_hard_delete_owner_session_only_never_tokens(
+    make_client: Callable[..., TestClient],
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+) -> None:
+    client = make_client()
+    headers = login(client)
+    item_id = seeded["item_ids"][0]
+    doomed_dir = item_dir(library_path, migrated_engine, item_id)
+    trash.trash_item(library_path, migrated_engine, item_id, actor="alice")
+
+    # Every token scope is rejected, including write (MCP-shaped callers too).
+    for scope in ("read", "add", "write"):
+        raw = make_token(client, headers, scope)
+        bearer = make_client()
+        denied = bearer.request(
+            "DELETE", f"/items/{item_id}", headers={"Authorization": f"Bearer {raw}"}
+        )
+        assert denied.status_code == 403, (scope, denied.text)
+    # Session without CSRF double-submit is rejected too.
+    assert client.request("DELETE", f"/items/{item_id}").status_code == 403
+    assert doomed_dir.exists()
+
+    gone = client.request("DELETE", f"/items/{item_id}", headers=headers)
+    assert gone.status_code == 204, gone.text
+    assert not doomed_dir.exists()
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+    # Second hard delete: 404.
+    assert client.request("DELETE", f"/items/{item_id}", headers=headers).status_code == 404
