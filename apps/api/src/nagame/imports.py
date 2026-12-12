@@ -1,0 +1,306 @@
+"""Secondary ingress service (#10): web upload, SSRF-guarded URL, capped zip.
+
+Every path lands through the one ingest pipeline (`execute_import`): bytes
+are streamed to library staging (hashed + size-capped while copying), then
+the staged file/tree is submitted exactly like an inbox import — same
+sniff/ULID/meta-first publish, same duplicate-provenance merge. The only
+ingress-specific stamp is SourceProvenance (`source` = web_upload |
+url_import | zip_import, plus origin_url for URL fetches).
+
+Disk guardrails: projected bytes are checked against LIBRARY_PATH free
+space before anything lands; at >=85% used (or when the projection would
+cross 85%) the import is refused gracefully before any metadata write.
+75% is warn-level and reported back to the caller.
+"""
+
+import contextlib
+import hashlib
+import os
+import shutil
+import tempfile
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from sqlalchemy import Engine
+
+from nagame.ingest import ImportResult, execute_import
+from nagame.store import new_ulid
+
+UPLOAD_MAX_BYTES = 1024**3  # 1 GiB per file (spec cap)
+URL_MAX_BYTES = 200 * 1024**2  # 200 MiB
+ZIP_MAX_ENTRIES = 10_000
+ZIP_MAX_UNCOMPRESSED_BYTES = 1024**3  # 1 GiB uncompressed total
+ZIP_MAX_RATIO = 100  # per-entry uncompressed:compressed ceiling
+DISK_WARN_PERCENT = 75.0
+DISK_CRITICAL_PERCENT = 85.0
+
+_CHUNK = 1024 * 1024
+
+
+class ImportsError(Exception):
+    """Base for ingress refusals (API layer maps these to generic details)."""
+
+
+class UploadTooLargeError(ImportsError):
+    """Streamed bytes crossed the ingress size cap; staging was cleaned."""
+
+
+class DiskCriticalError(ImportsError):
+    """Library disk is at/over the critical threshold; import refused."""
+
+
+class DiskInsufficientError(ImportsError):
+    """Projected bytes do not fit in the library filesystem's free space."""
+
+
+class UrlImportError(ImportsError):
+    """Any URL fetch/SSRF failure. Message is always the same generic text."""
+
+
+class UrlTooLargeError(UrlImportError):
+    """Fetched body crossed the URL size cap (still generic at the API)."""
+
+
+class ZipImportError(ImportsError):
+    """Whole-archive zip refusal (not a zip, or entry-count quota)."""
+
+
+@dataclass(frozen=True)
+class DiskStatus:
+    """Free-space snapshot of the library filesystem."""
+
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    used_percent: float
+    level: str  # ok | warn | critical
+
+
+@dataclass
+class ImportOutcome:
+    """Ingest result plus the disk level observed before landing."""
+
+    result: ImportResult
+    disk_level: str = "ok"
+    size_bytes: int = 0
+
+    def to_dict(self) -> dict:
+        """JSON-ready import summary (ingest result + disk level)."""
+        return {**self.result.to_dict(), "disk_level": self.disk_level}
+
+
+def disk_status(library_path: Path, *, usage: tuple[int, int, int] | None = None) -> DiskStatus:
+    """Free-space status for the library filesystem (walk up to an existing dir)."""
+    if usage is None:
+        probe = Path(library_path)
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        usage = shutil.disk_usage(probe)
+    total, used, free = usage
+    percent = (used / total * 100) if total else 100.0
+    if percent >= DISK_CRITICAL_PERCENT:
+        level = "critical"
+    elif percent >= DISK_WARN_PERCENT:
+        level = "warn"
+    else:
+        level = "ok"
+    return DiskStatus(
+        total_bytes=int(total),
+        used_bytes=int(used),
+        free_bytes=int(free),
+        used_percent=round(percent, 2),
+        level=level,
+    )
+
+
+def ensure_disk_capacity(
+    library_path: Path,
+    projected_bytes: int = 0,
+    *,
+    usage: tuple[int, int, int] | None = None,
+) -> DiskStatus:
+    """Refuse (raise) when at critical usage or the projection does not fit.
+
+    A projection that would push usage to >=85% is also refused, so a write
+    never silently crosses into critical. Warn (<85%) passes and is reported.
+    """
+    status = disk_status(library_path, usage=usage)
+    if status.level == "critical":
+        raise DiskCriticalError("library disk is critical; import refused")
+    if projected_bytes > status.free_bytes:
+        raise DiskInsufficientError("projected import exceeds library free space")
+    if status.total_bytes and projected_bytes > 0:
+        projected_percent = (status.used_bytes + projected_bytes) / status.total_bytes * 100
+        if projected_percent >= DISK_CRITICAL_PERCENT:
+            raise DiskCriticalError("projected import would reach the disk critical threshold")
+    return status
+
+
+def sanitize_folder(folder: str | None) -> str | None:
+    """Validate a drop-context Folder path: relative, no traversal, no empties."""
+    if folder is None:
+        return None
+    cleaned = folder.strip().strip("/")
+    if not cleaned:
+        return None
+    parts = PurePosixPath(cleaned).parts
+    if any(part in {"", ".", ".."} for part in parts) or "\\" in cleaned or "\x00" in cleaned:
+        raise ValueError("invalid folder path")
+    return "/".join(parts)
+
+
+def sanitize_filename(filename: str) -> str:
+    """Basename-only submitted filename; leading dots neutralised for staging."""
+    name = Path(filename.replace("\\", "/")).name.strip()
+    if not name or name in {".", ".."}:
+        return "upload"
+    if name.startswith("."):
+        name = "_" + name
+    return name
+
+
+@dataclass(frozen=True)
+class StagedFile:
+    """A streamed-to-staging payload: path, size, sha256, submitted filename."""
+
+    path: Path
+    size_bytes: int
+    sha256: str
+    filename: str
+
+
+def stream_to_staging(
+    chunks: Iterable[bytes],
+    staging_dir: Path,
+    filename: str,
+    *,
+    max_bytes: int,
+) -> StagedFile:
+    """Stream `chunks` to a fresh staging file, hashing + capping while copying.
+
+    On cap breach or any reader error the partial file and its staging
+    directory are removed before the exception propagates.
+    """
+    staging_dir = Path(staging_dir)
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(dir=staging_dir, prefix="incoming-"))
+    name = sanitize_filename(filename)
+    dest = work / name
+    hasher = hashlib.sha256()
+    total = 0
+    try:
+        with dest.open("wb") as out:
+            for chunk in chunks:
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise UploadTooLargeError("upload exceeds the size cap")
+                hasher.update(chunk)
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return StagedFile(path=dest, size_bytes=total, sha256=hasher.hexdigest(), filename=name)
+
+
+def import_upload(
+    chunks: Iterable[bytes],
+    filename: str,
+    library: Path,
+    engine: Engine,
+    *,
+    max_bytes: int = UPLOAD_MAX_BYTES,
+    batch_id: str | None = None,
+    folder: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
+) -> ImportOutcome:
+    """Web upload: stream to staging (capped), then land via execute_import.
+
+    Provenance records `source=web_upload` with the submitted filename as
+    origin_path. Duplicate bytes append provenance + union Folder instead
+    of a second Item (ingest pipeline semantics).
+    """
+    library = Path(library)
+    folder_path = sanitize_folder(folder)
+    status = ensure_disk_capacity(library, 0, usage=disk_usage)
+    staging_root = library / "staging"
+    staged = stream_to_staging(chunks, staging_root, filename, max_bytes=max_bytes)
+    work_dir = staged.path.parent.parent
+    try:
+        status = ensure_disk_capacity(library, staged.size_bytes, usage=disk_usage)
+        result = execute_import(
+            staged.path,
+            library=library,
+            engine=engine,
+            batch_id=batch_id,
+            source_kind="web_upload",
+            folder_path=folder_path,
+            provenance_by_path={
+                staged.filename: {"origin_path_override": staged.filename},
+            },
+        )
+        return ImportOutcome(result=result, disk_level=status.level, size_bytes=staged.size_bytes)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class UrlLimits:
+    """URL fetch caps + timeouts (spec: 200MB, 5s connect / 30s read, 3 redirects)."""
+
+    max_bytes: int = URL_MAX_BYTES
+    max_redirects: int = 3
+    connect_timeout: float = 5.0
+    read_timeout: float = 30.0
+
+
+@dataclass(frozen=True)
+class ZipLimits:
+    """Zip quotas (spec: 10k entries, 1GB uncompressed, 100:1 ratio, depth 1)."""
+
+    max_entries: int = ZIP_MAX_ENTRIES
+    max_uncompressed_bytes: int = ZIP_MAX_UNCOMPRESSED_BYTES
+    max_ratio: float = float(ZIP_MAX_RATIO)
+
+
+@dataclass
+class ZipExtraction:
+    """Extraction outcome: relpaths written to the staging tree + per-entry errors."""
+
+    extracted: list[str] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+    total_uncompressed_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class FetchedUrl:
+    """A fetched URL body staged to disk, with its final (post-redirect) URL."""
+
+    path: Path
+    size_bytes: int
+    sha256: str
+    final_url: str
+    content_type: str | None
+    filename: str
+
+
+Resolver = Callable[[str, int], Iterable[str]]
+
+
+def import_from_url(*args: object, **kwargs: object) -> ImportOutcome:
+    """Placeholder replaced by the URL slice."""
+    raise NotImplementedError
+
+
+def import_zip(*args: object, **kwargs: object) -> ImportOutcome:
+    """Placeholder replaced by the zip slice."""
+    raise NotImplementedError
+
+
+def fetch_url_to_staging(*args: object, **kwargs: object) -> FetchedUrl:
+    """Placeholder replaced by the URL slice."""
+    raise NotImplementedError

@@ -78,6 +78,12 @@ class PlanEntry:
     folder_path: str | None  # leaf Folder relative path, None at source root
     size_bytes: int
     sha256: str | None = None
+    # Provenance overrides for non-path ingress (web upload / URL / zip, #10).
+    # None keeps the #4 path-import shape: origin_path = source_path.
+    source_kind: str | None = None
+    origin_url: str | None = None
+    origin_path_override: str | None = None
+    source_url: str | None = None  # display field; fills empty on duplicate
 
     def to_dict(self) -> dict:
         """JSON-ready plan entry."""
@@ -132,6 +138,7 @@ class ImportResult:
     duplicate_sources: list[str] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
     folders_created: int = 0
+    items: list[dict] = field(default_factory=list)  # {path, item_id, outcome}
 
     def to_dict(self) -> dict:
         """JSON-ready import summary."""
@@ -141,6 +148,7 @@ class ImportResult:
             "duplicates": self.duplicate_sources,
             "errors": self.errors,
             "folders_created": self.folders_created,
+            "items": self.items,
         }
 
 
@@ -364,10 +372,30 @@ def _ensure_folders(
     return by_path, created
 
 
-def _provenance_entry(source_path: str, batch_id: str) -> dict:
-    """One SourceProvenance record for a submission."""
+def _provenance_entry(
+    source: str | PlanEntry, batch_id: str, entry: PlanEntry | None = None
+) -> dict:
+    """One SourceProvenance record for a submission.
+
+    Accepts a bare source path (#4 shape) or a PlanEntry, whose ingress
+    overrides (web_upload / url_import / zip_import) stamp `source` and
+    origin fields. Provenance is always appended, never rewritten.
+    """
+    if entry is None and isinstance(source, PlanEntry):
+        entry = source
+    if entry is not None:
+        return {
+            "source": entry.source_kind or "path",
+            "origin_path": entry.origin_path_override or entry.source_path,
+            "origin_url": entry.origin_url,
+            "author": None,
+            "site": None,
+            "submitted_at": _now_iso(),
+            "batch_id": batch_id,
+        }
     return {
-        "origin_path": source_path,
+        "source": "path",
+        "origin_path": str(source),
         "origin_url": None,
         "author": None,
         "site": None,
@@ -392,19 +420,26 @@ def _append_duplicate(
     meta: dict = json.loads((item_dir / "meta.json").read_text())
     meta["provenance"] = [
         *meta.get("provenance", []),
-        _provenance_entry(entry.source_path, batch_id),
+        _provenance_entry(entry, batch_id),
     ]
     folder_ids: list[str] = list(dict.fromkeys(meta.get("folder_ids", [])))
     leaf_id = folder_map.get(entry.folder_path) if entry.folder_path else None
     if leaf_id and leaf_id not in folder_ids:
         folder_ids.append(leaf_id)
     meta["folder_ids"] = folder_ids
+    # Duplicate re-add fills an empty display source_url (never overwrites).
+    if not meta.get("source_url") and entry.source_url:
+        meta["source_url"] = entry.source_url
     atomic_write_json(item_dir / "meta.json", meta)
     with engine.begin() as conn:
         conn.execute(
             update(items)
             .where(items.c.id == row["id"])
-            .values(provenance=meta["provenance"], folder_ids=folder_ids)
+            .values(
+                provenance=meta["provenance"],
+                folder_ids=folder_ids,
+                source_url=meta.get("source_url"),
+            )
         )
         if leaf_id:
             _insert_link(conn, str(row["id"]), leaf_id)
@@ -415,7 +450,11 @@ def _append_duplicate(
                 action="item.duplicate_imported",
                 item_id=row["id"],
                 batch_id=batch_id,
-                payload={"origin_path": entry.source_path},
+                payload={
+                    "source": entry.source_kind or "path",
+                    "origin_path": entry.origin_path_override or entry.source_path,
+                    "origin_url": entry.origin_url,
+                },
             )
         )
 
@@ -432,9 +471,24 @@ def _insert_link(conn: object, item_id: str, folder_id: str) -> None:
 
 
 def execute_import(
-    source: Path, library: Path, engine: Engine, batch_id: str | None = None
+    source: Path,
+    library: Path,
+    engine: Engine,
+    batch_id: str | None = None,
+    *,
+    source_kind: str | None = None,
+    origin_url: str | None = None,
+    source_url: str | None = None,
+    folder_path: str | None = None,
+    provenance_by_path: dict[str, dict] | None = None,
 ) -> ImportResult:
-    """Execute a lossless import of a file or folder tree into the library."""
+    """Execute a lossless import of a file or folder tree into the library.
+
+    Ingress overrides (#10) stamp provenance without changing the pipeline:
+    uniform `source_kind`/`origin_url`/`source_url`/`folder_path` apply to
+    every entry; `provenance_by_path[relpath]` (keys source_kind, origin_url,
+    origin_path_override, source_url) wins per entry (zip members).
+    """
     library = Path(library)
     (library / "items").mkdir(parents=True, exist_ok=True)
     (library / "staging").mkdir(parents=True, exist_ok=True)
@@ -450,19 +504,33 @@ def execute_import(
         PlanEntry(a["path"], _source_of(plan, a["path"]), _folder_of(plan, a), 0)
         for a in plan.aliases
     ]
+    ordered = [*plan.ingest, *submissions]
+    for entry in ordered:
+        if source_kind is not None:
+            entry.source_kind = source_kind
+        if origin_url is not None:
+            entry.origin_url = origin_url
+        if source_url is not None:
+            entry.source_url = source_url
+        if folder_path is not None:
+            entry.folder_path = folder_path
+        override = (provenance_by_path or {}).get(entry.path) or {}
+        for key in ("source_kind", "origin_url", "origin_path_override", "source_url"):
+            if override.get(key) is not None:
+                setattr(entry, key, override[key])
     folder_paths = set(plan.folders)
-    for entry in [*plan.ingest, *submissions]:
+    for entry in ordered:
         if entry.folder_path:
             folder_paths.add(entry.folder_path)
     by_path, created = _ensure_folders(library, engine, sorted(folder_paths))
     result.folders_created = created
-    ordered = [*plan.ingest, *submissions]
     for entry in ordered:
         try:
-            outcome = _submit_one(library, engine, entry, batch, by_path)
+            outcome, item_id = _submit_one(library, engine, entry, batch, by_path)
         except Exception as exc:  # per-file isolation: one bad file never blocks the batch
             result.errors.append({"path": entry.path, "reason": str(exc)})
             continue
+        result.items.append({"path": entry.path, "item_id": item_id, "outcome": outcome})
         if outcome == "new":
             result.new_items += 1
         else:
@@ -476,9 +544,8 @@ def _source_of(plan: ImportPlan, rel_path: str) -> str:
     for entry in [*plan.ingest]:
         if entry.path == rel_path:
             return entry.source_path
-    aliases = {a["path"]: a for a in plan.aliases}
-    folder = Path(aliases[rel_path].get("folder") or "")
-    _ = folder
+    if Path(plan.source).is_file():
+        return plan.source  # single-file source: alias relpath is its basename
     return str(Path(plan.source) / rel_path)
 
 
@@ -490,8 +557,8 @@ def _folder_of(plan: ImportPlan, alias: dict) -> str | None:
 
 def _submit_one(
     library: Path, engine: Engine, entry: PlanEntry, batch_id: str, folder_map: dict[str, str]
-) -> str:
-    """Stage-copy+hash one file; new Item or duplicate provenance. Returns outcome."""
+) -> tuple[str, str]:
+    """Stage-copy+hash one file; new Item or duplicate provenance. Returns (outcome, item id)."""
     staging_dir = Path(tempfile.mkdtemp(dir=library / "staging", prefix="incoming-"))
     try:
         staged = staging_dir / "payload"
@@ -503,7 +570,7 @@ def _submit_one(
         if hit is not None:
             staged.unlink(missing_ok=True)  # loser copy discarded, provenance appended
             _append_duplicate(library, engine, dict(hit), entry, batch_id, folder_map)
-            return "duplicate"
+            return "duplicate", str(hit["id"])
 
         # SHA-256 miss: only now allocate the ULID.
         ulid = new_ulid()
@@ -533,9 +600,9 @@ def _submit_one(
             "duration_ms": None,
             "favorite": False,
             "rating": None,
-            "source_url": None,
+            "source_url": entry.source_url,
             "notes": None,
-            "provenance": [_provenance_entry(entry.source_path, batch_id)],
+            "provenance": [_provenance_entry(entry, batch_id)],
             "media": {"kind": sniffed.kind, "previewable": previewable},
             "folder_ids": [fid]
             if entry.folder_path and (fid := folder_map.get(entry.folder_path))
@@ -566,8 +633,8 @@ def _submit_one(
             if winner is None:
                 raise
             _append_duplicate(library, engine, dict(winner), entry, batch_id, folder_map)
-            return "duplicate"
-        return "new"
+            return "duplicate", str(winner["id"])
+        return "new", ulid
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)
 
@@ -622,7 +689,11 @@ def _insert_projection(engine: Engine, meta: dict, entry: PlanEntry, batch_id: s
                 action="item.imported",
                 item_id=meta["id"],
                 batch_id=batch_id,
-                payload={"origin_path": entry.source_path},
+                payload={
+                    "source": entry.source_kind or "path",
+                    "origin_path": entry.origin_path_override or entry.source_path,
+                    "origin_url": entry.origin_url,
+                },
             )
         )
 
