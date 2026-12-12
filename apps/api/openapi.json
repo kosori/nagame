@@ -253,10 +253,188 @@
           }
         }
       }
+    },
+    "/imports/upload": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload File",
+        "description": "Single-file web upload (1 GiB cap, streamed). Owner session or add/write token.",
+        "operationId": "upload_file_imports_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_file_imports_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/url": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import Url",
+        "description": "SSRF-guarded URL import. All fetch failures are one generic 400.",
+        "operationId": "import_url_imports_url_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrlImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/zip": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload Zip",
+        "description": "Zip upload: streamed to staging under the upload cap, quota-extracted.",
+        "operationId": "upload_zip_imports_zip_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_zip_imports_zip_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Body_upload_file_imports_upload_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_file_imports_upload_post"
+      },
+      "Body_upload_zip_imports_zip_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_zip_imports_zip_post"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -269,6 +447,61 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportResponse": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "new_items": {
+            "type": "integer",
+            "title": "New Items"
+          },
+          "duplicates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Duplicates"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "folders_created": {
+            "type": "integer",
+            "title": "Folders Created"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "disk_level": {
+            "type": "string",
+            "title": "Disk Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "new_items",
+          "duplicates",
+          "errors",
+          "folders_created",
+          "items",
+          "disk_level"
+        ],
+        "title": "ImportResponse",
+        "description": "Ingest summary returned by every imports endpoint."
       },
       "ItemAIStateResponse": {
         "properties": {
@@ -569,6 +802,33 @@
         ],
         "title": "TokenResponse",
         "description": "Token metadata (never the raw value or its hash)."
+      },
+      "UrlImportRequest": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "UrlImportRequest",
+        "description": "URL import submission (SSRF-validated server-side, never client-trusted)."
       },
       "ValidationError": {
         "properties": {

@@ -5,6 +5,34 @@ export type ClientOptions = {
 };
 
 /**
+ * Body_upload_file_imports_upload_post
+ */
+export type BodyUploadFileImportsUploadPost = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+};
+
+/**
+ * Body_upload_zip_imports_zip_post
+ */
+export type BodyUploadZipImportsZipPost = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -12,6 +40,46 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * ImportResponse
+ *
+ * Ingest summary returned by every imports endpoint.
+ */
+export type ImportResponse = {
+    /**
+     * Batch Id
+     */
+    batch_id: string;
+    /**
+     * New Items
+     */
+    new_items: number;
+    /**
+     * Duplicates
+     */
+    duplicates: Array<string>;
+    /**
+     * Errors
+     */
+    errors: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Folders Created
+     */
+    folders_created: number;
+    /**
+     * Items
+     */
+    items: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Disk Level
+     */
+    disk_level: string;
 };
 
 /**
@@ -206,6 +274,22 @@ export type TokenResponse = {
      * Revoked At
      */
     revoked_at?: string | null;
+};
+
+/**
+ * UrlImportRequest
+ *
+ * URL import submission (SSRF-validated server-side, never client-trusted).
+ */
+export type UrlImportRequest = {
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Folder
+     */
+    folder?: string | null;
 };
 
 /**
@@ -411,3 +495,78 @@ export type ItemAiStateJobsItemsItemIdAiStateGetResponses = {
 };
 
 export type ItemAiStateJobsItemsItemIdAiStateGetResponse = ItemAiStateJobsItemsItemIdAiStateGetResponses[keyof ItemAiStateJobsItemsItemIdAiStateGetResponses];
+
+export type UploadFileImportsUploadPostData = {
+    body: BodyUploadFileImportsUploadPost;
+    path?: never;
+    query?: never;
+    url: '/imports/upload';
+};
+
+export type UploadFileImportsUploadPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UploadFileImportsUploadPostError = UploadFileImportsUploadPostErrors[keyof UploadFileImportsUploadPostErrors];
+
+export type UploadFileImportsUploadPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type UploadFileImportsUploadPostResponse = UploadFileImportsUploadPostResponses[keyof UploadFileImportsUploadPostResponses];
+
+export type ImportUrlImportsUrlPostData = {
+    body: UrlImportRequest;
+    path?: never;
+    query?: never;
+    url: '/imports/url';
+};
+
+export type ImportUrlImportsUrlPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ImportUrlImportsUrlPostError = ImportUrlImportsUrlPostErrors[keyof ImportUrlImportsUrlPostErrors];
+
+export type ImportUrlImportsUrlPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type ImportUrlImportsUrlPostResponse = ImportUrlImportsUrlPostResponses[keyof ImportUrlImportsUrlPostResponses];
+
+export type UploadZipImportsZipPostData = {
+    body: BodyUploadZipImportsZipPost;
+    path?: never;
+    query?: never;
+    url: '/imports/zip';
+};
+
+export type UploadZipImportsZipPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UploadZipImportsZipPostError = UploadZipImportsZipPostErrors[keyof UploadZipImportsZipPostErrors];
+
+export type UploadZipImportsZipPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type UploadZipImportsZipPostResponse = UploadZipImportsZipPostResponses[keyof UploadZipImportsZipPostResponses];
