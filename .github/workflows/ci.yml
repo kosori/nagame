@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  drift:
+    name: OpenAPI drift gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - run: bun install --frozen-lockfile
+      - run: bash scripts/check-api-drift.sh
+
+  lint-types:
+    name: Lint and typecheck
+    needs: drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - run: bash scripts/check-pins.sh
+      - run: bun install --frozen-lockfile
+      - run: bunx ultracite check
+      - run: bun run check-types
+      - run: cd apps/api && uv sync --frozen && uv run ruff check . && uv run ruff format --check . && uv run pyright
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun audit
+      - run: cd apps/api && uv export --frozen --no-hashes | uvx pip-audit@2.10.1 --strict
+
+  test:
+    name: Tests
+    needs: lint-types
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_USER: nagame
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: nagame_test
+        ports: [ 5432:5432 ]
+        options: >-
+          --health-cmd "pg_isready -U nagame -d nagame_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - run: bun install --frozen-lockfile
+      - run: cd apps/api && uv sync --frozen
+      - run: bun run test
+      - run: cd apps/api && uv run pytest -q
+
+  images-arm64:
+    name: Native arm64 images
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image (native arm64)
+        run: |
+          docker buildx build --platform linux/arm64 --load \
+            -f infra/Dockerfile.api -t nagame-api:ci apps/api
+          arch="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' nagame-api:ci)"
+          echo "api image: $arch"
+          test "$arch" = "linux/arm64"
+      - name: Build web image (native arm64)
+        run: |
+          docker buildx build --platform linux/arm64 --load \
+            -f infra/Dockerfile.web -t nagame-web:ci .
+          arch="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' nagame-web:ci)"
+          echo "web image: $arch"
+          test "$arch" = "linux/arm64"
+      # Trivy runs on pushed GHCR images in the release phase, not on PR builds.

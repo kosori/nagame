@@ -1,0 +1,69 @@
+# nagame
+
+Self-hosted visual DAM / reference library. See `GLOSSARY.md` for domain
+language and `docs/adr/` for decisions.
+
+## Stack
+
+- `apps/web` — Vite + React 19 + TypeScript (strict) + TanStack Router
+  (file-based) + TanStack Query 5 + Tailwind 4 + shadcn/ui vendored per-app
+  (`base-nova`, Tabler icons).
+- `apps/api` — FastAPI + Pydantic v2 + SQLAlchemy 2/Alembic via uv, src
+  layout. Service layer is the primary test seam (real Postgres + temp
+  library filesystem fixtures in `apps/api/tests/conftest.py`).
+- `packages/api-client` — TypeScript client generated from the FastAPI
+  OpenAPI document by `@hey-api/openapi-ts`; committed, drift-gated in CI.
+- `infra/` — Compose topology, Dockerfiles, Caddyfiles.
+- Toolchain pins live in `mise.toml` (Node 26, Bun, uv). Python is owned by
+  uv (`apps/api/.python-version`, currently 3.12 — the 3.13 decision is
+  ticket #3's Phase-0 gate). Turbo requires a `devEngines.packageManager`
+  declaration to discover Bun workspaces, so root `package.json` mirrors the
+  Bun version there; `scripts/check-pins.sh` (in `mise run check` and CI)
+  fails if it drifts from `mise.toml`.
+
+## Dev
+
+```bash
+mise install
+bun install --frozen-lockfile
+(cd apps/api && uv sync --frozen)
+cp .env.example .env
+mise run dev     # Vite + uvicorn + light worker (native processes)
+mise run check   # ordered gates: pins, API drift, lint, types, tests
+mise run gen-api # regenerate openapi.json + TS client (no DB needed)
+mise run migrate # alembic upgrade head
+```
+
+## Compose smoke
+
+```bash
+mise run compose-up   # db + api + worker + caddy (worker-ai: --profile ai)
+curl localhost:8080/healthz
+curl localhost:8080/readyz
+mise run compose-down
+```
+
+Services publish no host ports except Caddy (`8080:80`). The edge Caddyfile
+is a placeholder: it proxies `/api/*`, `/healthz`, `/readyz` to the api and
+aborts everything else until web-dist wiring lands (`webdist` volume is
+declared). The standalone web image (`infra/Dockerfile.web`) serves the SPA
+by itself. Cloudflared runs only under `--profile tunnel` and needs
+`CLOUDFLARE_TUNNEL_TOKEN` in `.env`; tunnel ingress points at
+`http://caddy:80`.
+
+Fresh `library`/`issues` named volumes inherit uid 10001 from the api
+image. If a volume was created root-owned, fix once with:
+
+```bash
+docker run --rm -v nagame_library:/v -v nagame_issues:/i alpine \
+  chown -R 10001:10001 /v /i
+```
+
+## Testing
+
+- Python: service-layer tests against real Postgres + temp library
+  filesystem (`apps/api/tests/`). DB fixtures skip when
+  `TEST_DATABASE_URL`/`DATABASE_URL` is unset; CI provides a pgvector
+  service container.
+- Web: Vitest stubs (`apps/web/src/**/*.test.tsx`). Playwright smoke is
+  deferred until the first golden path lands.
