@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from nagame.auth_api import router as auth_router
 from nagame.config import Settings
+from nagame.imports import disk_status
 from nagame.imports_api import router as imports_router
 from nagame.jobs_api import router as jobs_router
 
@@ -64,6 +65,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=503, detail={"status": "not_ready"}) from exc
         return {"status": "ready", "db": "ok", "library": "ok"}
+
+    @app.get("/diskz", include_in_schema=False)
+    def diskz() -> dict[str, object]:
+        """Disk guardrail snapshot for alerting (75% warn / 85% critical, per #10)."""
+        status = disk_status(Path(resolved.library_path))
+        body: dict[str, object] = {
+            "level": status.level,
+            "used_percent": status.used_percent,
+            "free_bytes": status.free_bytes,
+            "total_bytes": status.total_bytes,
+        }
+        if status.level == "critical":
+            raise HTTPException(status_code=503, detail=body)
+        return body
 
     return app
 
