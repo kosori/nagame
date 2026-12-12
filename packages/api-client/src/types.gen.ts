@@ -5,6 +5,72 @@ export type ClientOptions = {
 };
 
 /**
+ * FacetEntry
+ *
+ * One non-zero facet value + count.
+ */
+export type FacetEntry = {
+    /**
+     * Value
+     */
+    value: unknown;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * FacetsRequest
+ *
+ * POST /search/facets body.
+ */
+export type FacetsRequest = {
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * FacetsResponse
+ *
+ * Facet counts over the exact filtered set (zero counts pruned).
+ */
+export type FacetsResponse = {
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Tags
+     */
+    tags: Array<FacetEntry>;
+    /**
+     * Types
+     */
+    types: Array<FacetEntry>;
+    /**
+     * Shapes
+     */
+    shapes: Array<FacetEntry>;
+    /**
+     * Favorite
+     */
+    favorite: Array<FacetEntry>;
+    /**
+     * Folders
+     */
+    folders: Array<FacetEntry>;
+    /**
+     * Source Domains
+     */
+    source_domains: Array<FacetEntry>;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -12,6 +78,122 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * ItemResponse
+ *
+ * One searched Item (projection fields + canonical tag names).
+ */
+export type ItemResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Sha256
+     */
+    sha256: string;
+    /**
+     * Ext
+     */
+    ext: string;
+    /**
+     * Mime
+     */
+    mime: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Submitted Filename
+     */
+    submitted_filename: string;
+    /**
+     * Filename Mismatch
+     */
+    filename_mismatch: boolean;
+    /**
+     * Width
+     */
+    width?: number | null;
+    /**
+     * Height
+     */
+    height?: number | null;
+    /**
+     * Duration Ms
+     */
+    duration_ms?: number | null;
+    /**
+     * Favorite
+     */
+    favorite: boolean;
+    /**
+     * Rating
+     */
+    rating?: number | null;
+    /**
+     * Source Url
+     */
+    source_url?: string | null;
+    /**
+     * Notes
+     */
+    notes?: string | null;
+    /**
+     * Provenance
+     */
+    provenance: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Media
+     */
+    media: {
+        [key: string]: unknown;
+    };
+    /**
+     * Preview Status
+     */
+    preview_status: string;
+    /**
+     * Thumbhash
+     */
+    thumbhash?: string | null;
+    /**
+     * Folder Ids
+     */
+    folder_ids: Array<string>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Imported At
+     */
+    imported_at: string;
+    /**
+     * Taken At
+     */
+    taken_at?: string | null;
+    /**
+     * Deleted At
+     */
+    deleted_at?: string | null;
+    /**
+     * Stack Id
+     */
+    stack_id?: string | null;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
 };
 
 /**
@@ -56,6 +238,145 @@ export type MeResponse = {
      * Scope
      */
     scope?: string | null;
+};
+
+/**
+ * SearchRequest
+ *
+ * POST /search body: canonical AST (unvalidated dict; service validates).
+ */
+export type SearchRequest = {
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Sort
+     */
+    sort?: 'created_desc' | 'created_asc' | 'title_desc' | 'title_asc';
+};
+
+/**
+ * SearchResponse
+ *
+ * POST /search (and SmartFolder run page) response.
+ */
+export type SearchResponse = {
+    /**
+     * Items
+     */
+    items: Array<ItemResponse>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Next Cursor
+     */
+    next_cursor?: string | null;
+};
+
+/**
+ * SmartFolderCreateRequest
+ *
+ * POST /smart-folders body.
+ */
+export type SmartFolderCreateRequest = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * SmartFolderResponse
+ *
+ * One SmartFolder record.
+ */
+export type SmartFolderResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+    /**
+     * Cached Count
+     */
+    cached_count?: number | null;
+    /**
+     * Created At
+     */
+    created_at?: string | null;
+    /**
+     * Updated At
+     */
+    updated_at?: string | null;
+};
+
+/**
+ * SmartFolderRunRequest
+ *
+ * POST /smart-folders/{id}/run body (all optional).
+ */
+export type SmartFolderRunRequest = {
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Cursor
+     */
+    cursor?: string | null;
+    /**
+     * Sort
+     */
+    sort?: 'created_desc' | 'created_asc' | 'title_desc' | 'title_asc';
+};
+
+/**
+ * SmartFolderRunResponse
+ *
+ * SmartFolder run: the folder plus its live page.
+ */
+export type SmartFolderRunResponse = {
+    /**
+     * Items
+     */
+    items: Array<ItemResponse>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Next Cursor
+     */
+    next_cursor?: string | null;
+    smart_folder: SmartFolderResponse;
 };
 
 /**
@@ -297,3 +618,218 @@ export type RevokeTokenAuthTokensTokenIdDeleteResponses = {
 };
 
 export type RevokeTokenAuthTokensTokenIdDeleteResponse = RevokeTokenAuthTokensTokenIdDeleteResponses[keyof RevokeTokenAuthTokensTokenIdDeleteResponses];
+
+export type SearchItemsEndpointSearchPostData = {
+    body: SearchRequest;
+    path?: never;
+    query?: never;
+    url: '/search';
+};
+
+export type SearchItemsEndpointSearchPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SearchItemsEndpointSearchPostError = SearchItemsEndpointSearchPostErrors[keyof SearchItemsEndpointSearchPostErrors];
+
+export type SearchItemsEndpointSearchPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchResponse;
+};
+
+export type SearchItemsEndpointSearchPostResponse = SearchItemsEndpointSearchPostResponses[keyof SearchItemsEndpointSearchPostResponses];
+
+export type FacetCountsGetEndpointSearchFacetsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Query
+         *
+         * URL-encoded JSON Query AST
+         */
+        query: string;
+    };
+    url: '/search/facets';
+};
+
+export type FacetCountsGetEndpointSearchFacetsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type FacetCountsGetEndpointSearchFacetsGetError = FacetCountsGetEndpointSearchFacetsGetErrors[keyof FacetCountsGetEndpointSearchFacetsGetErrors];
+
+export type FacetCountsGetEndpointSearchFacetsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: FacetsResponse;
+};
+
+export type FacetCountsGetEndpointSearchFacetsGetResponse = FacetCountsGetEndpointSearchFacetsGetResponses[keyof FacetCountsGetEndpointSearchFacetsGetResponses];
+
+export type FacetCountsEndpointSearchFacetsPostData = {
+    body: FacetsRequest;
+    path?: never;
+    query?: never;
+    url: '/search/facets';
+};
+
+export type FacetCountsEndpointSearchFacetsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type FacetCountsEndpointSearchFacetsPostError = FacetCountsEndpointSearchFacetsPostErrors[keyof FacetCountsEndpointSearchFacetsPostErrors];
+
+export type FacetCountsEndpointSearchFacetsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: FacetsResponse;
+};
+
+export type FacetCountsEndpointSearchFacetsPostResponse = FacetCountsEndpointSearchFacetsPostResponses[keyof FacetCountsEndpointSearchFacetsPostResponses];
+
+export type ListSmartFoldersEndpointSmartFoldersGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/smart-folders';
+};
+
+export type ListSmartFoldersEndpointSmartFoldersGetResponses = {
+    /**
+     * Response List Smart Folders Endpoint Smart Folders Get
+     *
+     * Successful Response
+     */
+    200: Array<SmartFolderResponse>;
+};
+
+export type ListSmartFoldersEndpointSmartFoldersGetResponse = ListSmartFoldersEndpointSmartFoldersGetResponses[keyof ListSmartFoldersEndpointSmartFoldersGetResponses];
+
+export type CreateSmartFolderEndpointSmartFoldersPostData = {
+    body: SmartFolderCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/smart-folders';
+};
+
+export type CreateSmartFolderEndpointSmartFoldersPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateSmartFolderEndpointSmartFoldersPostError = CreateSmartFolderEndpointSmartFoldersPostErrors[keyof CreateSmartFolderEndpointSmartFoldersPostErrors];
+
+export type CreateSmartFolderEndpointSmartFoldersPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: SmartFolderResponse;
+};
+
+export type CreateSmartFolderEndpointSmartFoldersPostResponse = CreateSmartFolderEndpointSmartFoldersPostResponses[keyof CreateSmartFolderEndpointSmartFoldersPostResponses];
+
+export type DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Smart Folder Id
+         */
+        smart_folder_id: string;
+    };
+    query?: never;
+    url: '/smart-folders/{smart_folder_id}';
+};
+
+export type DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError = DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors[keyof DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors];
+
+export type DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse = DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses[keyof DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses];
+
+export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Smart Folder Id
+         */
+        smart_folder_id: string;
+    };
+    query?: never;
+    url: '/smart-folders/{smart_folder_id}';
+};
+
+export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError = GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors[keyof GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors];
+
+export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmartFolderResponse;
+};
+
+export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse = GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses[keyof GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses];
+
+export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData = {
+    body: SmartFolderRunRequest;
+    path: {
+        /**
+         * Smart Folder Id
+         */
+        smart_folder_id: string;
+    };
+    query?: never;
+    url: '/smart-folders/{smart_folder_id}/run';
+};
+
+export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError = RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors[keyof RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors];
+
+export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmartFolderRunResponse;
+};
+
+export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse = RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses[keyof RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses];

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses } from './types.gen';
+import type { CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostErrors, CreateSmartFolderEndpointSmartFoldersPostResponses, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostErrors, FacetCountsEndpointSearchFacetsPostResponses, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetErrors, FacetCountsGetEndpointSearchFacetsGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostErrors, SearchItemsEndpointSearchPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -73,3 +73,87 @@ export const createTokenAuthTokensPost = <ThrowOnError extends boolean = false>(
  * Revoke a token. Owner session + CSRF only.
  */
 export const revokeTokenAuthTokensTokenIdDelete = <ThrowOnError extends boolean = false>(options: Options<RevokeTokenAuthTokensTokenIdDeleteData, ThrowOnError>): RequestResult<RevokeTokenAuthTokensTokenIdDeleteResponses, RevokeTokenAuthTokensTokenIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<RevokeTokenAuthTokensTokenIdDeleteResponses, RevokeTokenAuthTokensTokenIdDeleteErrors, ThrowOnError>({ url: '/auth/tokens/{token_id}', ...options });
+
+/**
+ * Search Items Endpoint
+ *
+ * Execute a Query AST: cursor page + total. Read scope (session or token).
+ */
+export const searchItemsEndpointSearchPost = <ThrowOnError extends boolean = false>(options: Options<SearchItemsEndpointSearchPostData, ThrowOnError>): RequestResult<SearchItemsEndpointSearchPostResponses, SearchItemsEndpointSearchPostErrors, ThrowOnError> => (options.client ?? client).post<SearchItemsEndpointSearchPostResponses, SearchItemsEndpointSearchPostErrors, ThrowOnError>({
+    url: '/search',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Facet Counts Get Endpoint
+ *
+ * Facets via GET: `query` param carries the JSON AST (same compile path).
+ */
+export const facetCountsGetEndpointSearchFacetsGet = <ThrowOnError extends boolean = false>(options: Options<FacetCountsGetEndpointSearchFacetsGetData, ThrowOnError>): RequestResult<FacetCountsGetEndpointSearchFacetsGetResponses, FacetCountsGetEndpointSearchFacetsGetErrors, ThrowOnError> => (options.client ?? client).get<FacetCountsGetEndpointSearchFacetsGetResponses, FacetCountsGetEndpointSearchFacetsGetErrors, ThrowOnError>({ url: '/search/facets', ...options });
+
+/**
+ * Facet Counts Endpoint
+ *
+ * Facet counts for the current AST over its exact filtered set.
+ */
+export const facetCountsEndpointSearchFacetsPost = <ThrowOnError extends boolean = false>(options: Options<FacetCountsEndpointSearchFacetsPostData, ThrowOnError>): RequestResult<FacetCountsEndpointSearchFacetsPostResponses, FacetCountsEndpointSearchFacetsPostErrors, ThrowOnError> => (options.client ?? client).post<FacetCountsEndpointSearchFacetsPostResponses, FacetCountsEndpointSearchFacetsPostErrors, ThrowOnError>({
+    url: '/search/facets',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Smart Folders Endpoint
+ *
+ * List SmartFolders (creation order). Read scope.
+ */
+export const listSmartFoldersEndpointSmartFoldersGet = <ThrowOnError extends boolean = false>(options?: Options<ListSmartFoldersEndpointSmartFoldersGetData, ThrowOnError>): RequestResult<ListSmartFoldersEndpointSmartFoldersGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSmartFoldersEndpointSmartFoldersGetResponses, unknown, ThrowOnError>({ url: '/smart-folders', ...options });
+
+/**
+ * Create Smart Folder Endpoint
+ *
+ * Create a SmartFolder (write scope; session callers need CSRF).
+ */
+export const createSmartFolderEndpointSmartFoldersPost = <ThrowOnError extends boolean = false>(options: Options<CreateSmartFolderEndpointSmartFoldersPostData, ThrowOnError>): RequestResult<CreateSmartFolderEndpointSmartFoldersPostResponses, CreateSmartFolderEndpointSmartFoldersPostErrors, ThrowOnError> => (options.client ?? client).post<CreateSmartFolderEndpointSmartFoldersPostResponses, CreateSmartFolderEndpointSmartFoldersPostErrors, ThrowOnError>({
+    url: '/smart-folders',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Smart Folder Endpoint
+ *
+ * Delete a SmartFolder (write scope; session callers need CSRF).
+ */
+export const deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, ThrowOnError>): RequestResult<DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, ThrowOnError>({ url: '/smart-folders/{smart_folder_id}', ...options });
+
+/**
+ * Get Smart Folder Endpoint
+ *
+ * One SmartFolder by id. Read scope.
+ */
+export const getSmartFolderEndpointSmartFoldersSmartFolderIdGet = <ThrowOnError extends boolean = false>(options: Options<GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, ThrowOnError>): RequestResult<GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, ThrowOnError> => (options.client ?? client).get<GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, ThrowOnError>({ url: '/smart-folders/{smart_folder_id}', ...options });
+
+/**
+ * Run Smart Folder Endpoint
+ *
+ * Run a SmartFolder's persisted AST live: page + total + refreshed count.
+ */
+export const runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost = <ThrowOnError extends boolean = false>(options: Options<RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, ThrowOnError>): RequestResult<RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, ThrowOnError> => (options.client ?? client).post<RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, ThrowOnError>({
+    url: '/smart-folders/{smart_folder_id}/run',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

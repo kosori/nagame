@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 from nagame.auth_api import router as auth_router
 from nagame.config import Settings
+from nagame.search_api import router as search_router
 
 
 def check_database(settings: Settings) -> None:
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bind=create_engine(resolved.database_url), expire_on_commit=False
     )
     app.include_router(auth_router)
+    app.include_router(search_router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:

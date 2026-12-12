@@ -184,10 +184,431 @@
           }
         }
       }
+    },
+    "/search": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Items Endpoint",
+        "description": "Execute a Query AST: cursor page + total. Read scope (session or token).",
+        "operationId": "search_items_endpoint_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/facets": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Facet Counts Endpoint",
+        "description": "Facet counts for the current AST over its exact filtered set.",
+        "operationId": "facet_counts_endpoint_search_facets_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacetsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Facet Counts Get Endpoint",
+        "description": "Facets via GET: `query` param carries the JSON AST (same compile path).",
+        "operationId": "facet_counts_get_endpoint_search_facets_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "URL-encoded JSON Query AST",
+              "title": "Query"
+            },
+            "description": "URL-encoded JSON Query AST"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/smart-folders": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "List Smart Folders Endpoint",
+        "description": "List SmartFolders (creation order). Read scope.",
+        "operationId": "list_smart_folders_endpoint_smart_folders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SmartFolderResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Smart Folders Endpoint Smart Folders Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Create Smart Folder Endpoint",
+        "description": "Create a SmartFolder (write scope; session callers need CSRF).",
+        "operationId": "create_smart_folder_endpoint_smart_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFolderCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartFolderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/smart-folders/{smart_folder_id}": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Get Smart Folder Endpoint",
+        "description": "One SmartFolder by id. Read scope.",
+        "operationId": "get_smart_folder_endpoint_smart_folders__smart_folder_id__get",
+        "parameters": [
+          {
+            "name": "smart_folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Smart Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartFolderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Delete Smart Folder Endpoint",
+        "description": "Delete a SmartFolder (write scope; session callers need CSRF).",
+        "operationId": "delete_smart_folder_endpoint_smart_folders__smart_folder_id__delete",
+        "parameters": [
+          {
+            "name": "smart_folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Smart Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/smart-folders/{smart_folder_id}/run": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Run Smart Folder Endpoint",
+        "description": "Run a SmartFolder's persisted AST live: page + total + refreshed count.",
+        "operationId": "run_smart_folder_endpoint_smart_folders__smart_folder_id__run_post",
+        "parameters": [
+          {
+            "name": "smart_folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Smart Folder Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFolderRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartFolderRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "FacetEntry": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "title": "FacetEntry",
+        "description": "One non-zero facet value + count."
+      },
+      "FacetsRequest": {
+        "properties": {
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "FacetsRequest",
+        "description": "POST /search/facets body."
+      },
+      "FacetsResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Types"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Shapes"
+          },
+          "favorite": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Favorite"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Folders"
+          },
+          "source_domains": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Source Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "tags",
+          "types",
+          "shapes",
+          "favorite",
+          "folders",
+          "source_domains"
+        ],
+        "title": "FacetsResponse",
+        "description": "Facet counts over the exact filtered set (zero counts pruned)."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -200,6 +621,221 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "ext": {
+            "type": "string",
+            "title": "Ext"
+          },
+          "mime": {
+            "type": "string",
+            "title": "Mime"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "submitted_filename": {
+            "type": "string",
+            "title": "Submitted Filename"
+          },
+          "filename_mismatch": {
+            "type": "boolean",
+            "title": "Filename Mismatch"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "favorite": {
+            "type": "boolean",
+            "title": "Favorite"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Provenance"
+          },
+          "media": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Media"
+          },
+          "preview_status": {
+            "type": "string",
+            "title": "Preview Status"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbhash"
+          },
+          "folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Folder Ids"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "stack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stack Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sha256",
+          "ext",
+          "mime",
+          "size_bytes",
+          "title",
+          "submitted_filename",
+          "filename_mismatch",
+          "favorite",
+          "provenance",
+          "media",
+          "preview_status",
+          "folder_ids",
+          "created_at",
+          "imported_at",
+          "tags"
+        ],
+        "title": "ItemResponse",
+        "description": "One searched Item (projection fields + canonical tag names)."
       },
       "LoginRequest": {
         "properties": {
@@ -264,6 +900,244 @@
         ],
         "title": "MeResponse",
         "description": "Current principal as seen by the client."
+      },
+      "SearchRequest": {
+        "properties": {
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 50
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "created_desc",
+              "created_asc",
+              "title_desc",
+              "title_asc"
+            ],
+            "title": "Sort",
+            "default": "created_desc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "SearchRequest",
+        "description": "POST /search body: canonical AST (unvalidated dict; service validates)."
+      },
+      "SearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "SearchResponse",
+        "description": "POST /search (and SmartFolder run page) response."
+      },
+      "SmartFolderCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "query"
+        ],
+        "title": "SmartFolderCreateRequest",
+        "description": "POST /smart-folders body."
+      },
+      "SmartFolderResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          },
+          "cached_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Count"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "title": "SmartFolderResponse",
+        "description": "One SmartFolder record."
+      },
+      "SmartFolderRunRequest": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 50
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "created_desc",
+              "created_asc",
+              "title_desc",
+              "title_asc"
+            ],
+            "title": "Sort",
+            "default": "created_desc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SmartFolderRunRequest",
+        "description": "POST /smart-folders/{id}/run body (all optional)."
+      },
+      "SmartFolderRunResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "smart_folder": {
+            "$ref": "#/components/schemas/SmartFolderResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "smart_folder"
+        ],
+        "title": "SmartFolderRunResponse",
+        "description": "SmartFolder run: the folder plus its live page."
       },
       "TokenCreateRequest": {
         "properties": {
