@@ -33,6 +33,58 @@ export type BodyUploadZipImportsZipPost = {
 };
 
 /**
+ * BulkItemsRequest
+ *
+ * POST /items/bulk body: aggregate Favorite/tag/Folder membership ops.
+ */
+export type BulkItemsRequest = {
+    /**
+     * Item Ids
+     */
+    item_ids: Array<string>;
+    /**
+     * Favorite
+     */
+    favorite?: boolean | null;
+    /**
+     * Add Tags
+     */
+    add_tags?: Array<string>;
+    /**
+     * Remove Tags
+     */
+    remove_tags?: Array<string>;
+    /**
+     * Add Folder Ids
+     */
+    add_folder_ids?: Array<string>;
+    /**
+     * Remove Folder Ids
+     */
+    remove_folder_ids?: Array<string>;
+};
+
+/**
+ * BulkItemsResponse
+ *
+ * POST /items/bulk result: the Items the ops were applied to.
+ */
+export type BulkItemsResponse = {
+    /**
+     * Item Ids
+     */
+    item_ids: Array<string>;
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Favorite
+     */
+    favorite?: boolean | null;
+};
+
+/**
  * FacetEntry
  *
  * One non-zero facet value + count.
@@ -202,6 +254,43 @@ export type ItemAiStateResponse = {
      * Reason
      */
     reason?: string | null;
+};
+
+/**
+ * ItemPatchRequest
+ *
+ * PATCH /items/{id} body: editable fields only (extras rejected downstream).
+ *
+ * `extra="allow"` keeps unknown/immutable keys visible so the service
+ * layer rejects them whole with `immutable_field` instead of the patch
+ * silently dropping them.
+ */
+export type ItemPatchRequest = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Notes
+     */
+    notes?: string | null;
+    /**
+     * Favorite
+     */
+    favorite?: boolean | null;
+    /**
+     * Source Url
+     */
+    source_url?: string | null;
+    /**
+     * Tags
+     */
+    tags?: Array<string> | null;
+    /**
+     * Folder Ids
+     */
+    folder_ids?: Array<string> | null;
+    [key: string]: unknown;
 };
 
 /**
@@ -535,6 +624,26 @@ export type SmartFolderRunResponse = {
      */
     next_cursor?: string | null;
     smart_folder: SmartFolderResponse;
+};
+
+/**
+ * TagResponse
+ *
+ * One canonical tag + its TagAliases (inspector suggestions).
+ */
+export type TagResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Aliases
+     */
+    aliases: Array<string>;
 };
 
 /**
@@ -1028,6 +1137,36 @@ export type GetItemEndpointItemsItemIdGetResponses = {
 
 export type GetItemEndpointItemsItemIdGetResponse = GetItemEndpointItemsItemIdGetResponses[keyof GetItemEndpointItemsItemIdGetResponses];
 
+export type PatchItemEndpointItemsItemIdPatchData = {
+    body: ItemPatchRequest;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}';
+};
+
+export type PatchItemEndpointItemsItemIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PatchItemEndpointItemsItemIdPatchError = PatchItemEndpointItemsItemIdPatchErrors[keyof PatchItemEndpointItemsItemIdPatchErrors];
+
+export type PatchItemEndpointItemsItemIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ItemResponse;
+};
+
+export type PatchItemEndpointItemsItemIdPatchResponse = PatchItemEndpointItemsItemIdPatchResponses[keyof PatchItemEndpointItemsItemIdPatchResponses];
+
 export type ListFoldersEndpointFoldersGetData = {
     body?: never;
     path?: never;
@@ -1178,6 +1317,82 @@ export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses = {
 };
 
 export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse = RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses[keyof RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses];
+
+export type BulkItemsEndpointItemsBulkPostData = {
+    body: BulkItemsRequest;
+    path?: never;
+    query?: never;
+    url: '/items/bulk';
+};
+
+export type BulkItemsEndpointItemsBulkPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BulkItemsEndpointItemsBulkPostError = BulkItemsEndpointItemsBulkPostErrors[keyof BulkItemsEndpointItemsBulkPostErrors];
+
+export type BulkItemsEndpointItemsBulkPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: BulkItemsResponse;
+};
+
+export type BulkItemsEndpointItemsBulkPostResponse = BulkItemsEndpointItemsBulkPostResponses[keyof BulkItemsEndpointItemsBulkPostResponses];
+
+export type ListTagsEndpointTagsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/tags';
+};
+
+export type ListTagsEndpointTagsGetResponses = {
+    /**
+     * Response List Tags Endpoint Tags Get
+     *
+     * Successful Response
+     */
+    200: Array<TagResponse>;
+};
+
+export type ListTagsEndpointTagsGetResponse = ListTagsEndpointTagsGetResponses[keyof ListTagsEndpointTagsGetResponses];
+
+export type ServeOriginalMediaItemsItemIdOriginalGetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: {
+        /**
+         * Download
+         */
+        download?: boolean;
+    };
+    url: '/media/items/{item_id}/original';
+};
+
+export type ServeOriginalMediaItemsItemIdOriginalGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ServeOriginalMediaItemsItemIdOriginalGetError = ServeOriginalMediaItemsItemIdOriginalGetErrors[keyof ServeOriginalMediaItemsItemIdOriginalGetErrors];
+
+export type ServeOriginalMediaItemsItemIdOriginalGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
 
 export type ServeDerivativeMediaItemsItemIdDerivativeGetData = {
     body?: never;

@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
-import type { CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
+import { bulkItemsEndpointItemsBulkPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchItemEndpointItemsItemIdPatch, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
 
 /**
  * Login
@@ -330,6 +330,25 @@ export const getItemEndpointItemsItemIdGetOptions = (options: Options<GetItemEnd
     queryKey: getItemEndpointItemsItemIdGetQueryKey(options)
 });
 
+/**
+ * Patch Item Endpoint
+ *
+ * Apply an editable-set metadata patch; immutable fields reject whole.
+ */
+export const patchItemEndpointItemsItemIdPatchMutation = (options?: Partial<Options<PatchItemEndpointItemsItemIdPatchData>>): UseMutationOptions<PatchItemEndpointItemsItemIdPatchResponse, PatchItemEndpointItemsItemIdPatchError, Options<PatchItemEndpointItemsItemIdPatchData>> => {
+    const mutationOptions: UseMutationOptions<PatchItemEndpointItemsItemIdPatchResponse, PatchItemEndpointItemsItemIdPatchError, Options<PatchItemEndpointItemsItemIdPatchData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await patchItemEndpointItemsItemIdPatch({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const listFoldersEndpointFoldersGetQueryKey = (options?: Options<ListFoldersEndpointFoldersGetData>) => createQueryKey('listFoldersEndpointFoldersGet', options);
 
 /**
@@ -446,6 +465,70 @@ export const runSmartFolderEndpointSmartFoldersSmartFolderIdRunPostMutation = (o
     };
     return mutationOptions;
 };
+
+/**
+ * Bulk Items Endpoint
+ *
+ * Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).
+ */
+export const bulkItemsEndpointItemsBulkPostMutation = (options?: Partial<Options<BulkItemsEndpointItemsBulkPostData>>): UseMutationOptions<BulkItemsEndpointItemsBulkPostResponse, BulkItemsEndpointItemsBulkPostError, Options<BulkItemsEndpointItemsBulkPostData>> => {
+    const mutationOptions: UseMutationOptions<BulkItemsEndpointItemsBulkPostResponse, BulkItemsEndpointItemsBulkPostError, Options<BulkItemsEndpointItemsBulkPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await bulkItemsEndpointItemsBulkPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listTagsEndpointTagsGetQueryKey = (options?: Options<ListTagsEndpointTagsGetData>) => createQueryKey('listTagsEndpointTagsGet', options);
+
+/**
+ * List Tags Endpoint
+ *
+ * Canonical tags with aliases (read scope) — inspector tag suggestions.
+ */
+export const listTagsEndpointTagsGetOptions = (options?: Options<ListTagsEndpointTagsGetData>) => queryOptions<ListTagsEndpointTagsGetResponse, DefaultError, ListTagsEndpointTagsGetResponse, ReturnType<typeof listTagsEndpointTagsGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listTagsEndpointTagsGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listTagsEndpointTagsGetQueryKey(options)
+});
+
+export const serveOriginalMediaItemsItemIdOriginalGetQueryKey = (options: Options<ServeOriginalMediaItemsItemIdOriginalGetData>) => createQueryKey('serveOriginalMediaItemsItemIdOriginalGet', options);
+
+/**
+ * Serve Original
+ *
+ * Serve the byte-identical original: sniffed type, nosniff, range-capable.
+ *
+ * Read scope (Owner-session cookie or `read` Bearer). Inline by default
+ * (video playback / animated GIF); `?download=1` forces attachment with
+ * the submitted filename. Registered before the derivative route so
+ * `original` never resolves as a derivative name.
+ */
+export const serveOriginalMediaItemsItemIdOriginalGetOptions = (options: Options<ServeOriginalMediaItemsItemIdOriginalGetData>) => queryOptions<unknown, ServeOriginalMediaItemsItemIdOriginalGetError, unknown, ReturnType<typeof serveOriginalMediaItemsItemIdOriginalGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await serveOriginalMediaItemsItemIdOriginalGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: serveOriginalMediaItemsItemIdOriginalGetQueryKey(options)
+});
 
 export const serveDerivativeMediaItemsItemIdDerivativeGetQueryKey = (options: Options<ServeDerivativeMediaItemsItemIdDerivativeGetData>) => createQueryKey('serveDerivativeMediaItemsItemIdDerivativeGet', options);
 

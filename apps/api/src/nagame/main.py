@@ -14,6 +14,7 @@ from nagame.auth_api import router as auth_router
 from nagame.config import Settings
 from nagame.imports import disk_status
 from nagame.imports_api import router as imports_router
+from nagame.items_api import router as items_router
 from nagame.jobs_api import router as jobs_router
 from nagame.media_api import router as media_router
 from nagame.search_api import router as search_router
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(jobs_router)
     app.include_router(imports_router)
     app.include_router(search_router)
+    app.include_router(items_router)
     app.include_router(media_router)
 
     @app.get("/healthz", include_in_schema=False)
