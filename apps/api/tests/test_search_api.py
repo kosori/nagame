@@ -1,0 +1,221 @@
+"""Search HTTP seam: auth gating, CSRF, reserved-field errors, SmartFolder CRUD+run."""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, insert, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from nagame import auth_service
+from nagame.config import Settings
+from nagame.main import create_app
+from nagame.store import new_ulid
+from nagame.tables import item_tags, items, tags
+
+PASSWORD = "correct horse battery staple"
+
+
+@pytest.fixture(autouse=True)
+def clean_proj(migrated_engine: Engine) -> None:
+    """Truncate projection + SmartFolders between API tests."""
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE smart_folders, item_tags, item_folders, items, tags "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+
+
+@pytest.fixture()
+def make_client(
+    clean_auth_db: sessionmaker[Session], database_url: str, tmp_path: Path, library_path: Path
+) -> Callable[..., TestClient]:
+    """Build a TestClient (https so Secure cookies flow) against the test DB."""
+
+    def _make(**overrides: object) -> TestClient:
+        settings = Settings(
+            database_url=database_url,
+            library_path=str(library_path),
+            **overrides,  # type: ignore[arg-type]
+        )
+        return TestClient(create_app(settings), base_url="https://testserver")
+
+    return _make
+
+
+def make_owner(factory: sessionmaker[Session]) -> None:
+    """Seed the single Owner through the service seam."""
+    with factory() as db:
+        auth_service.create_owner(db, "alice", PASSWORD)
+
+
+def login(client: TestClient) -> Any:
+    """Log alice in via HTTP."""
+    response = client.post("/auth/login", json={"username": "alice", "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    return response
+
+
+def make_token(client: TestClient, scope: str = "read", name: str = "script") -> dict[str, Any]:
+    """Create a token through the session+CSRF HTTP path; return its JSON."""
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    response = client.post(
+        "/auth/tokens",
+        json={"name": name, "scope": scope},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+@pytest.fixture()
+def seeded_item(migrated_engine: Engine) -> str:
+    """One tagged Item in the projection; returns its id."""
+    item_id = new_ulid()
+    tag_id = new_ulid()
+    now = datetime.now(UTC)
+    with migrated_engine.begin() as conn:
+        conn.execute(insert(tags).values(id=tag_id, name="cabin"))
+        conn.execute(
+            insert(items).values(
+                id=item_id,
+                sha256="ab" * 32,
+                ext="jpg",
+                mime="image/jpeg",
+                size_bytes=1234,
+                title="Lake Cabin",
+                submitted_filename="lake.jpg",
+                filename_mismatch=False,
+                width=100,
+                height=50,
+                favorite=True,
+                provenance=[{"origin_url": "https://example.com/lake"}],
+                media={"kind": "image", "previewable": True},
+                folder_ids=[],
+                created_at=now,
+                imported_at=now,
+            )
+        )
+        conn.execute(
+            insert(item_tags).values(
+                item_id=item_id, tag_id=tag_id, source="user", term_at_write="cabin"
+            )
+        )
+    return item_id
+
+
+def query_ast(field: str = "keyword", value: Any = "lake") -> dict[str, Any]:
+    """One canonical AST with a single cond."""
+    return {
+        "schema_version": 1,
+        "scope": {"kind": "library"},
+        "all": [
+            {"field": field, "op": "contains" if field == "keyword" else "any", "value": value}
+        ],
+        "any": [],
+        "none": [],
+    }
+
+
+def test_search_and_facets_auth_and_scopes(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    seeded_item: str,
+) -> None:
+    make_owner(clean_auth_db)
+    client = make_client()
+    assert client.post("/search", json={"query": query_ast()}).status_code == 401
+
+    login(client)
+    response = client.post("/search", json={"query": query_ast()})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == 1
+    assert body["items"][0]["id"] == seeded_item
+    assert body["items"][0]["tags"] == ["cabin"]
+
+    facets = client.post("/search/facets", json={"query": query_ast()})
+    assert facets.status_code == 200, facets.text
+    assert facets.json()["tags"] == [{"value": "cabin", "count": 1}]
+
+    get_facets = client.get("/search/facets", params={"query": json.dumps(query_ast())})
+    assert get_facets.status_code == 200, get_facets.text
+    assert get_facets.json()["total"] == 1
+
+    read_token = make_token(client, scope="read")
+    token_client = make_client()
+    headers = {"Authorization": f"Bearer {read_token['token']}"}
+    assert (
+        token_client.post("/search", json={"query": query_ast()}, headers=headers).status_code
+        == 200
+    )
+    forbidden = token_client.post(
+        "/smart-folders",
+        json={"name": "Cabins", "query": query_ast("tags", ["cabin"])},
+        headers=headers,
+    )
+    assert forbidden.status_code == 403
+
+
+def test_smart_folder_http_crud_run_and_csrf(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    seeded_item: str,
+) -> None:
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    payload = {"name": "Cabins", "query": query_ast("tags", ["cabin"])}
+    # Session mutation without CSRF is refused (Kist rule).
+    assert client.post("/smart-folders", json=payload).status_code == 403
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    created = client.post("/smart-folders", json=payload, headers={"X-CSRF-Token": csrf})
+    assert created.status_code == 201, created.text
+    record = created.json()
+    assert record["cached_count"] == 1
+    assert record["query"]["schema_version"] == 1
+
+    assert client.get("/smart-folders").json()[0]["id"] == record["id"]
+    assert client.get(f"/smart-folders/{record['id']}").status_code == 200
+    run = client.post(f"/smart-folders/{record['id']}/run", json={})
+    assert run.status_code == 200, run.text
+    assert run.json()["total"] == 1
+    assert run.json()["items"][0]["id"] == seeded_item
+
+    assert (
+        client.delete(f"/smart-folders/{record['id']}", headers={"X-CSRF-Token": csrf}).status_code
+        == 204
+    )
+    assert client.get(f"/smart-folders/{record['id']}").status_code == 404
+    assert client.post(f"/smart-folders/{record['id']}/run", json={}).status_code == 404
+
+
+def test_search_http_errors(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    seeded_item: str,
+) -> None:
+    _ = seeded_item
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    reserved = client.post(
+        "/search",
+        json={"query": query_ast("color", {"lab": [0.1, 0.2, 0.3]})},
+    )
+    assert reserved.status_code == 422, reserved.text
+    assert reserved.json()["detail"]["code"] == "unsupported_field"
+
+    bad_version = client.post("/search", json={"query": {**query_ast(), "schema_version": 99}})
+    assert bad_version.status_code == 422
+
+    bad_cursor = client.post("/search", json={"query": query_ast(), "cursor": "bogus"})
+    assert bad_cursor.status_code == 422

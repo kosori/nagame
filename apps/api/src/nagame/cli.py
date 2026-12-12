@@ -19,6 +19,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from nagame import auth_service
 from nagame.config import Settings
+from nagame.imports import (
+    DiskCriticalError,
+    DiskInsufficientError,
+    ZipImportError,
+    import_zip,
+)
 from nagame.ingest import (
     InboxWatcher,
     build_plan,
@@ -104,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
     p_import.add_argument("--no-hash", action="store_true", help="fast plan without hashing")
     p_import.add_argument("--batch-id", default=None)
 
+    p_zip = sub.add_parser("import-zip", help="import a capped zip archive (quota extraction)")
+    p_zip.add_argument("path", help="zip archive to import")
+    p_zip.add_argument("--folder", default=None, help="drop-context Folder prefix")
+    p_zip.add_argument("--batch-id", default=None)
+
     sub.add_parser("rebuild-index", help="rebuild the DB projection from library files")
     p_verify = sub.add_parser("verify", help="verify library files against the projection")
     p_verify.add_argument("--repair", action="store_true", help="adopt/rewrite/clean drift")
@@ -134,6 +145,21 @@ def main(argv: list[str] | None = None) -> int:
         result = execute_import(source, library=library, engine=engine, batch_id=args.batch_id)
         _print(result.to_dict())
         return 1 if result.errors else 0
+
+    if args.command == "import-zip":
+        try:
+            outcome = import_zip(
+                Path(args.path),
+                library=library,
+                engine=engine,
+                batch_id=args.batch_id,
+                folder=args.folder,
+            )
+        except (ZipImportError, DiskCriticalError, DiskInsufficientError, ValueError) as exc:
+            _print({"error": "zip_import_rejected", "detail": str(exc)})
+            return 1
+        _print(outcome.to_dict())
+        return 1 if outcome.result.errors else 0
 
     if args.command == "rebuild-index":
         result = rebuild_index(library, engine=engine)

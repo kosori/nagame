@@ -12,7 +12,10 @@ from sqlalchemy.orm import sessionmaker
 
 from nagame.auth_api import router as auth_router
 from nagame.config import Settings
+from nagame.imports import disk_status
+from nagame.imports_api import router as imports_router
 from nagame.jobs_api import router as jobs_router
+from nagame.search_api import router as search_router
 
 
 def check_database(settings: Settings) -> None:
@@ -44,11 +47,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="nagame", lifespan=lifespan, docs_url=None)
     app.state.settings = resolved
     # Engine/sessionmaker creation never connects (no-DB export stays valid).
-    engine = create_engine(resolved.database_url)
+    engine: Engine = create_engine(resolved.database_url)
     app.state.engine = engine
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
     app.include_router(jobs_router)
+    app.include_router(imports_router)
+    app.include_router(search_router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
@@ -62,6 +67,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=503, detail={"status": "not_ready"}) from exc
         return {"status": "ready", "db": "ok", "library": "ok"}
+
+    @app.get("/diskz", include_in_schema=False)
+    def diskz() -> dict[str, object]:
+        """Disk guardrail snapshot for alerting (75% warn / 85% critical, per #10)."""
+        status = disk_status(Path(resolved.library_path))
+        body: dict[str, object] = {
+            "level": status.level,
+            "used_percent": status.used_percent,
+            "free_bytes": status.free_bytes,
+            "total_bytes": status.total_bytes,
+        }
+        if status.level == "critical":
+            raise HTTPException(status_code=503, detail=body)
+        return body
 
     return app
 

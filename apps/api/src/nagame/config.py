@@ -24,3 +24,9 @@ class Settings(BaseSettings):
     # (None = one runnable per CPU core); disabled entirely when False.
     ai_gate_enabled: bool = True
     ai_max_load_average: float | None = None
+    # Ingress caps (#10): spec defaults, overridable for tests/ops.
+    upload_max_bytes: int = 1024**3
+    url_max_bytes: int = 200 * 1024**2
+    zip_max_uncompressed_bytes: int = 1024**3
+    zip_max_entries: int = 10_000
+    zip_max_ratio: float = 100.0
