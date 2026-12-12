@@ -1,0 +1,988 @@
+"""Ingest service: pure dry-run plan, execute, verify/repair, rebuild, watcher.
+
+Truth order per submission: stream-copy to staging while hashing -> SHA-256
+miss allocates a ULID and publishes `meta.json` + `original.<ext>` by atomic
+rename into the shard -> DB projection insert (UNIQUE sha256 arbitrates
+races; the loser discards its staged copy and appends SourceProvenance).
+Duplicates never create a second Item dir; memberships union by leaf Folder.
+"""
+
+import contextlib
+import json
+import os
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import Engine, delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
+
+from nagame.store import (
+    META_VERSION,
+    atomic_write_json,
+    empty_registry,
+    hash_file,
+    item_dir_for,
+    list_item_dirs,
+    load_registry,
+    new_ulid,
+    read_header,
+    save_registry,
+    sniff,
+    stream_copy_hash,
+)
+from nagame.tables import (
+    embeddings,
+    events,
+    folders,
+    item_ai_state,
+    item_folders,
+    item_tags,
+    item_text,
+    items,
+    jobs,
+    tag_aliases,
+    tag_group_members,
+    tag_groups,
+    tags,
+)
+
+HIDDEN_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+
+
+def _now_iso() -> str:
+    """Current UTC time as ISO-8601 text for meta.json."""
+    return datetime.now(UTC).isoformat()
+
+
+def _now() -> datetime:
+    """Current timezone-aware UTC instant for DB rows."""
+    return datetime.now(UTC)
+
+
+def _is_hidden(rel: Path) -> bool:
+    """Hidden/system check: dot components, AppleDouble, known junk names."""
+    return any(
+        part.startswith(".") or part.startswith("._") or part in HIDDEN_NAMES for part in rel.parts
+    )
+
+
+@dataclass
+class PlanEntry:
+    """One source file in a dry-run plan."""
+
+    path: str  # POSIX relative path
+    source_path: str
+    folder_path: str | None  # leaf Folder relative path, None at source root
+    size_bytes: int
+    sha256: str | None = None
+
+    def to_dict(self) -> dict:
+        """JSON-ready plan entry."""
+        return {
+            "path": self.path,
+            "bytes": self.size_bytes,
+            "folder": self.folder_path,
+            "sha256": self.sha256,
+        }
+
+
+@dataclass
+class ImportPlan:
+    """Pure dry-run result: computed without writing library or DB."""
+
+    source: str
+    ingest: list[PlanEntry] = field(default_factory=list)
+    aliases: list[dict] = field(default_factory=list)
+    unsupported: list[dict] = field(default_factory=list)
+    skipped: list[dict] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+    folders: list[str] = field(default_factory=list)
+    case_collision_warnings: list[dict] = field(default_factory=list)
+    total_bytes: int = 0
+    new_items: int = 0
+    hash_computed: bool = False
+
+    def to_dict(self) -> dict:
+        """JSON-ready plan (projected GB = total_bytes / 1e9 for display)."""
+        return {
+            "source": self.source,
+            "ingest": [e.to_dict() for e in self.ingest],
+            "aliases": self.aliases,
+            "unsupported": self.unsupported,
+            "skipped": self.skipped,
+            "errors": self.errors,
+            "folders": self.folders,
+            "case_collision_warnings": self.case_collision_warnings,
+            "total_bytes": self.total_bytes,
+            "projected_gb": round(self.total_bytes / 1e9, 6),
+            "new_items": self.new_items,
+            "hash_computed": self.hash_computed,
+        }
+
+
+@dataclass
+class ImportResult:
+    """Outcome of an executed import."""
+
+    batch_id: str
+    new_items: int = 0
+    duplicate_sources: list[str] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+    folders_created: int = 0
+
+    def to_dict(self) -> dict:
+        """JSON-ready import summary."""
+        return {
+            "batch_id": self.batch_id,
+            "new_items": self.new_items,
+            "duplicates": self.duplicate_sources,
+            "errors": self.errors,
+            "folders_created": self.folders_created,
+        }
+
+
+@dataclass
+class RebuildResult:
+    """Counts from rebuild-index."""
+
+    items: int = 0
+    folders: int = 0
+    errors: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """JSON-ready rebuild summary."""
+        return {"items": self.items, "folders": self.folders, "errors": self.errors}
+
+
+@dataclass
+class VerifyReport:
+    """Drift between library files (truth) and the DB projection."""
+
+    corrupt_meta: list[str] = field(default_factory=list)
+    stale_meta: list[str] = field(default_factory=list)
+    missing_original: list[str] = field(default_factory=list)
+    hash_mismatch: list[str] = field(default_factory=list)
+    unprojected: list[str] = field(default_factory=list)
+    missing_dirs: list[str] = field(default_factory=list)
+    staging_orphans: list[str] = field(default_factory=list)
+    missing_registry: bool = False
+
+    @property
+    def ok(self) -> bool:
+        """True when files and projection agree."""
+        return not any(
+            [
+                self.corrupt_meta,
+                self.stale_meta,
+                self.missing_original,
+                self.hash_mismatch,
+                self.unprojected,
+                self.missing_dirs,
+                self.staging_orphans,
+                bool(self.missing_registry),
+            ]
+        )
+
+    def to_dict(self) -> dict:
+        """JSON-ready verify report."""
+        return {
+            "ok": self.ok,
+            "corrupt_meta": self.corrupt_meta,
+            "stale_meta": self.stale_meta,
+            "missing_original": self.missing_original,
+            "hash_mismatch": self.hash_mismatch,
+            "unprojected": self.unprojected,
+            "missing_dirs": self.missing_dirs,
+            "staging_orphans": self.staging_orphans,
+            "missing_registry": self.missing_registry,
+        }
+
+
+def build_plan(source: Path, engine: Engine | None = None, hash_files: bool = False) -> ImportPlan:
+    """Pure dry-run plan: reads source (and DB shas when hashing), writes nothing."""
+    source = Path(source).resolve()
+    plan = ImportPlan(source=str(source), hash_computed=hash_files)
+    entries: list[PlanEntry] = []
+
+    if source.is_file():
+        rel = Path(source.name)
+        if _is_hidden(rel):
+            plan.skipped.append({"path": rel.as_posix(), "reason": "hidden_or_system"})
+        else:
+            entries.append(PlanEntry(rel.as_posix(), str(source), None, source.stat().st_size))
+    else:
+        all_dirs: list[Path] = []
+        for root, dirs, files in os.walk(source):
+            dirs.sort()
+            root_path = Path(root)
+            keep_dirs: list[str] = []
+            for dirname in dirs:
+                dir_path = root_path / dirname
+                rel_dir = dir_path.relative_to(source)
+                if dir_path.is_symlink():
+                    plan.skipped.append(
+                        {"path": rel_dir.as_posix(), "reason": "symlink_not_followed"}
+                    )
+                elif _is_hidden(rel_dir):
+                    plan.skipped.append({"path": rel_dir.as_posix(), "reason": "hidden_or_system"})
+                else:
+                    keep_dirs.append(dirname)
+                    all_dirs.append(rel_dir)
+            dirs[:] = keep_dirs
+            for filename in sorted(files):
+                file_path = root_path / filename
+                rel = file_path.relative_to(source)
+                if file_path.is_symlink():
+                    plan.skipped.append({"path": rel.as_posix(), "reason": "symlink_not_followed"})
+                    continue
+                if _is_hidden(rel):
+                    plan.skipped.append({"path": rel.as_posix(), "reason": "hidden_or_system"})
+                    continue
+                folder = rel.parent.as_posix() if rel.parent != Path(".") else None
+                entries.append(
+                    PlanEntry(rel.as_posix(), str(file_path), folder, file_path.stat().st_size)
+                )
+        plan.folders = sorted(d.as_posix() for d in all_dirs)
+        _add_case_warnings(plan, [d.as_posix() for d in all_dirs], [e.path for e in entries])
+
+    plan.total_bytes = sum(e.size_bytes for e in entries)
+
+    for entry in entries:
+        try:
+            kind = sniff(read_header(Path(entry.source_path)), Path(entry.path).name)
+        except OSError as exc:
+            plan.errors.append({"path": entry.path, "reason": f"unreadable: {exc}"})
+            continue
+        if not kind.previewable:
+            reason = (
+                "unrecognized_type_download_only"
+                if kind.kind == "unknown"
+                else "download_only_not_previewable"
+            )
+            plan.unsupported.append({"path": entry.path, "reason": reason})
+        entry._sniff = kind  # type: ignore[attr-defined]
+
+    if hash_files:
+        existing: set[str] = set()
+        if engine is not None:
+            with engine.connect() as conn:
+                existing = set(conn.execute(select(items.c.sha256)).scalars())
+        seen: dict[str, str] = {}
+        for entry in entries:
+            try:
+                sha, _ = hash_file(Path(entry.source_path))
+            except OSError as exc:
+                plan.errors.append({"path": entry.path, "reason": f"hash_failed: {exc}"})
+                continue
+            entry.sha256 = sha
+            if sha in existing or sha in seen:
+                plan.aliases.append(
+                    {
+                        "path": entry.path,
+                        "sha256": sha,
+                        "reason": "exact_duplicate",
+                        "duplicate_of": seen.get(sha),
+                    }
+                )
+            else:
+                seen[sha] = entry.path
+                plan.ingest.append(entry)
+        plan.new_items = len(plan.ingest)
+    else:
+        plan.ingest = entries
+        plan.new_items = len(entries)
+    return plan
+
+
+def _add_case_warnings(plan: ImportPlan, folder_paths: list[str], file_paths: list[str]) -> None:
+    """Warn when distinct paths differ only by case (would merge on Windows/macOS)."""
+    for group in (folder_paths, file_paths):
+        by_fold: dict[str, set[str]] = {}
+        for path in group:
+            by_fold.setdefault(path.casefold(), set()).add(path)
+        for folded in sorted(by_fold):
+            paths = sorted(by_fold[folded])
+            if len(paths) > 1:
+                plan.case_collision_warnings.append(
+                    {"paths": paths, "reason": "case_only_collision", "folded": folded}
+                )
+
+
+def _ensure_folders(
+    library: Path, engine: Engine, folder_paths: list[str]
+) -> tuple[dict[str, str], int]:
+    """Create missing Folders in registry (truth) then DB; return path->id map."""
+    registry = load_registry(library)
+    by_path = {f["path"]: f["id"] for f in registry["folders"]}
+    created = 0
+    wanted: set[str] = set()
+    for path in folder_paths:
+        parts = Path(path).parts
+        for i in range(1, len(parts) + 1):
+            wanted.add("/".join(parts[:i]))
+    for path in sorted(wanted, key=lambda p: (p.count("/"), p)):
+        if path in by_path:
+            continue
+        parent_path = "/".join(Path(path).parts[:-1])
+        folder_id = new_ulid()
+        registry["folders"].append(
+            {
+                "id": folder_id,
+                "name": Path(path).name,
+                "parent_id": by_path.get(parent_path),
+                "path": path,
+            }
+        )
+        by_path[path] = folder_id
+        created += 1
+    if created:
+        save_registry(library, registry)
+    with engine.begin() as conn:
+        existing = {
+            row.path: row.id
+            for row in conn.execute(select(folders.c.id, folders.c.path)).mappings()
+        }
+        for entry in registry["folders"]:
+            if entry["path"] in existing:
+                by_path[entry["path"]] = existing[entry["path"]]
+                continue
+            if entry["path"] not in wanted and created == 0:
+                continue
+            if entry["path"] not in wanted:
+                continue
+            conn.execute(
+                insert(folders).values(
+                    id=entry["id"],
+                    parent_id=by_path.get("/".join(Path(entry["path"]).parts[:-1])),
+                    name=entry["name"],
+                    path=entry["path"],
+                )
+            )
+    return by_path, created
+
+
+def _provenance_entry(source_path: str, batch_id: str) -> dict:
+    """One SourceProvenance record for a submission."""
+    return {
+        "origin_path": source_path,
+        "origin_url": None,
+        "author": None,
+        "site": None,
+        "submitted_at": _now_iso(),
+        "batch_id": batch_id,
+    }
+
+
+def _append_duplicate(
+    library: Path,
+    engine: Engine,
+    row: dict,
+    entry: PlanEntry,
+    batch_id: str,
+    folder_map: dict[str, str],
+) -> None:
+    """Append SourceProvenance + union leaf Folder on the existing Item.
+
+    Meta (truth) is rewritten first; the DB projection follows.
+    """
+    item_dir = item_dir_for(library, str(row["sha256"]), str(row["id"]))
+    meta: dict = json.loads((item_dir / "meta.json").read_text())
+    meta["provenance"] = [
+        *meta.get("provenance", []),
+        _provenance_entry(entry.source_path, batch_id),
+    ]
+    folder_ids: list[str] = list(dict.fromkeys(meta.get("folder_ids", [])))
+    leaf_id = folder_map.get(entry.folder_path) if entry.folder_path else None
+    if leaf_id and leaf_id not in folder_ids:
+        folder_ids.append(leaf_id)
+    meta["folder_ids"] = folder_ids
+    atomic_write_json(item_dir / "meta.json", meta)
+    with engine.begin() as conn:
+        conn.execute(
+            update(items)
+            .where(items.c.id == row["id"])
+            .values(provenance=meta["provenance"], folder_ids=folder_ids)
+        )
+        if leaf_id:
+            _insert_link(conn, str(row["id"]), leaf_id)
+        conn.execute(
+            insert(events).values(
+                id=new_ulid(),
+                actor=None,
+                action="item.duplicate_imported",
+                item_id=row["id"],
+                batch_id=batch_id,
+                payload={"origin_path": entry.source_path},
+            )
+        )
+
+
+def _insert_link(conn: object, item_id: str, folder_id: str) -> None:
+    """Insert item_folders row if absent (pg_insert on_conflict_do_nothing)."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    conn.execute(  # type: ignore[attr-defined]
+        pg_insert(item_folders)
+        .values(item_id=item_id, folder_id=folder_id)
+        .on_conflict_do_nothing()
+    )
+
+
+def execute_import(
+    source: Path, library: Path, engine: Engine, batch_id: str | None = None
+) -> ImportResult:
+    """Execute a lossless import of a file or folder tree into the library."""
+    library = Path(library)
+    (library / "items").mkdir(parents=True, exist_ok=True)
+    (library / "staging").mkdir(parents=True, exist_ok=True)
+    if not (library / "library.json").is_file():
+        save_registry(library, empty_registry())
+    batch = batch_id or new_ulid()
+    result = ImportResult(batch_id=batch)
+
+    plan = build_plan(Path(source), engine=engine, hash_files=True)
+    result.errors.extend(plan.errors)
+    # Unsupported files are still ingested (download-only); aliases append provenance.
+    submissions = [
+        PlanEntry(a["path"], _source_of(plan, a["path"]), _folder_of(plan, a), 0)
+        for a in plan.aliases
+    ]
+    folder_paths = set(plan.folders)
+    for entry in [*plan.ingest, *submissions]:
+        if entry.folder_path:
+            folder_paths.add(entry.folder_path)
+    by_path, created = _ensure_folders(library, engine, sorted(folder_paths))
+    result.folders_created = created
+    ordered = [*plan.ingest, *submissions]
+    for entry in ordered:
+        try:
+            outcome = _submit_one(library, engine, entry, batch, by_path)
+        except Exception as exc:  # per-file isolation: one bad file never blocks the batch
+            result.errors.append({"path": entry.path, "reason": str(exc)})
+            continue
+        if outcome == "new":
+            result.new_items += 1
+        else:
+            result.duplicate_sources.append(entry.path)
+    result.duplicate_sources.sort()
+    return result
+
+
+def _source_of(plan: ImportPlan, rel_path: str) -> str:
+    """Absolute source path for a plan alias relpath."""
+    for entry in [*plan.ingest]:
+        if entry.path == rel_path:
+            return entry.source_path
+    aliases = {a["path"]: a for a in plan.aliases}
+    folder = Path(aliases[rel_path].get("folder") or "")
+    _ = folder
+    return str(Path(plan.source) / rel_path)
+
+
+def _folder_of(plan: ImportPlan, alias: dict) -> str | None:
+    """Leaf folder for an alias relpath."""
+    parent = Path(alias["path"]).parent
+    return None if str(parent) == "." else parent.as_posix()
+
+
+def _submit_one(
+    library: Path, engine: Engine, entry: PlanEntry, batch_id: str, folder_map: dict[str, str]
+) -> str:
+    """Stage-copy+hash one file; new Item or duplicate provenance. Returns outcome."""
+    staging_dir = Path(tempfile.mkdtemp(dir=library / "staging", prefix="incoming-"))
+    try:
+        staged = staging_dir / "payload"
+        sha, size = stream_copy_hash(Path(entry.source_path), staged)
+        sniffed = sniff(read_header(staged), Path(entry.path).name)
+
+        with engine.connect() as conn:
+            hit = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
+        if hit is not None:
+            staged.unlink(missing_ok=True)  # loser copy discarded, provenance appended
+            _append_duplicate(library, engine, dict(hit), entry, batch_id, folder_map)
+            return "duplicate"
+
+        # SHA-256 miss: only now allocate the ULID.
+        ulid = new_ulid()
+        work = staging_dir / ulid
+        work.mkdir()
+        final = work / f"original.{sniffed.ext}"
+        staged.rename(final)
+        (work / "ai").mkdir()
+        submitted_name = Path(entry.path).name
+        suffix = submitted_name.rsplit(".", 1)[-1].lower() if "." in submitted_name else ""
+        mismatch = suffix not in {"", sniffed.ext} and not (
+            suffix == "jpeg" and sniffed.ext == "jpg"
+        )
+        previewable = sniffed.previewable
+        meta = {
+            "schema_version": META_VERSION,
+            "id": ulid,
+            "sha256": sha,
+            "ext": sniffed.ext,
+            "mime": sniffed.mime,
+            "size_bytes": size,
+            "title": Path(submitted_name).stem,
+            "submitted_filename": submitted_name,
+            "filename_mismatch": mismatch,
+            "width": sniffed.width,
+            "height": sniffed.height,
+            "duration_ms": None,
+            "favorite": False,
+            "rating": None,
+            "source_url": None,
+            "notes": None,
+            "provenance": [_provenance_entry(entry.source_path, batch_id)],
+            "media": {"kind": sniffed.kind, "previewable": previewable},
+            "folder_ids": [fid]
+            if entry.folder_path and (fid := folder_map.get(entry.folder_path))
+            else [],
+            "tags": [],
+            "preview_status": "pending" if previewable else "skipped",
+            "thumbhash": None,
+            "created_at": _now_iso(),
+            "imported_at": _now_iso(),
+            "taken_at": None,
+            "deleted_at": None,
+            "stack_id": None,
+        }
+        # meta.json first (inside staging), then atomic publish into the shard.
+        atomic_write_json(work / "meta.json", meta)
+        shard = library / "items" / sha[:2]
+        shard.mkdir(parents=True, exist_ok=True)
+        target = shard / ulid
+        os.rename(work, target)
+        try:
+            _insert_projection(engine, meta, entry, batch_id)
+        except IntegrityError:
+            # DB unique arbitrates a concurrent identical import: loser discards
+            # its copy and appends SourceProvenance to the winner.
+            shutil.rmtree(target, ignore_errors=True)
+            with engine.connect() as conn:
+                winner = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
+            if winner is None:
+                raise
+            _append_duplicate(library, engine, dict(winner), entry, batch_id, folder_map)
+            return "duplicate"
+        return "new"
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def _insert_projection(engine: Engine, meta: dict, entry: PlanEntry, batch_id: str) -> None:
+    """Insert the DB projection for a published Item (plus preview job/event)."""
+    now = _now()
+    with engine.begin() as conn:
+        conn.execute(
+            insert(items).values(
+                id=meta["id"],
+                sha256=meta["sha256"],
+                ext=meta["ext"],
+                mime=meta["mime"],
+                size_bytes=meta["size_bytes"],
+                title=meta["title"],
+                submitted_filename=meta["submitted_filename"],
+                filename_mismatch=meta["filename_mismatch"],
+                width=meta["width"],
+                height=meta["height"],
+                duration_ms=meta["duration_ms"],
+                favorite=meta["favorite"],
+                rating=meta["rating"],
+                source_url=meta["source_url"],
+                notes=meta["notes"],
+                provenance=meta["provenance"],
+                media=meta["media"],
+                preview_status=meta["preview_status"],
+                thumbhash=meta["thumbhash"],
+                folder_ids=meta["folder_ids"],
+                created_at=now,
+                imported_at=now,
+            )
+        )
+        for folder_id in meta["folder_ids"]:
+            _insert_link(conn, meta["id"], folder_id)
+        if meta["preview_status"] == "pending":
+            conn.execute(
+                insert(jobs).values(
+                    id=new_ulid(),
+                    kind="preview",
+                    lane="light",
+                    item_id=meta["id"],
+                    payload={"item_id": meta["id"]},
+                    state="queued",
+                )
+            )
+        conn.execute(
+            insert(events).values(
+                id=new_ulid(),
+                actor=None,
+                action="item.imported",
+                item_id=meta["id"],
+                batch_id=batch_id,
+                payload={"origin_path": entry.source_path},
+            )
+        )
+
+
+def _meta_from_row(row: dict) -> dict:
+    """Rebuild a meta dict from a DB projection row (verify/rewrite repair)."""
+    return {
+        "schema_version": META_VERSION,
+        "id": row["id"],
+        "sha256": row["sha256"],
+        "ext": row["ext"],
+        "mime": row["mime"],
+        "size_bytes": row["size_bytes"],
+        "title": row["title"],
+        "submitted_filename": row["submitted_filename"],
+        "filename_mismatch": row["filename_mismatch"],
+        "width": row["width"],
+        "height": row["height"],
+        "duration_ms": row["duration_ms"],
+        "favorite": row["favorite"],
+        "rating": row["rating"],
+        "source_url": row["source_url"],
+        "notes": row["notes"],
+        "provenance": row["provenance"] or [],
+        "media": row["media"] or {},
+        "folder_ids": row["folder_ids"] or [],
+        "tags": [],
+        "preview_status": row["preview_status"],
+        "thumbhash": row["thumbhash"],
+        "created_at": row["created_at"].isoformat()
+        if hasattr(row["created_at"], "isoformat")
+        else row["created_at"],
+        "imported_at": row["imported_at"].isoformat()
+        if hasattr(row["imported_at"], "isoformat")
+        else row["imported_at"],
+        "taken_at": None,
+        "deleted_at": row["deleted_at"].isoformat()
+        if row.get("deleted_at") and hasattr(row["deleted_at"], "isoformat")
+        else row.get("deleted_at"),
+        "stack_id": row.get("stack_id"),
+    }
+
+
+def rewrite_meta(library: Path, engine: Engine) -> list[str]:
+    """Rewrite corrupt/stale meta.json files from the DB projection. Returns fixed ULIDs."""
+    fixed: list[str] = []
+    report = _scan(library, engine)
+    for ulid in [*report.corrupt_meta, *report.stale_meta]:
+        with engine.connect() as conn:
+            row = conn.execute(select(items).where(items.c.id == ulid)).mappings().first()
+        if row is None:
+            continue
+        item_dir = item_dir_for(library, str(row["sha256"]), ulid)
+        if item_dir.is_dir():
+            atomic_write_json(item_dir / "meta.json", _meta_from_row(dict(row)))
+            fixed.append(ulid)
+    return fixed
+
+
+def _scan(library: Path, engine: Engine | None) -> VerifyReport:
+    """Compare library files against the projection without repairing."""
+    report = VerifyReport(missing_registry=not (library / "library.json").is_file())
+    staging = library / "staging"
+    if staging.is_dir():
+        report.staging_orphans = sorted(p.name for p in staging.iterdir())
+    db_rows: dict[str, dict] = {}
+    if engine is not None:
+        with engine.connect() as conn:
+            db_rows = {str(r["id"]): dict(r) for r in conn.execute(select(items)).mappings()}
+    seen_ids: set[str] = set()
+    for item_dir in list_item_dirs(library):
+        ulid = item_dir.name
+        seen_ids.add(ulid)
+        meta_path = item_dir / "meta.json"
+        try:
+            meta: dict = json.loads(meta_path.read_text())
+        except (OSError, ValueError):
+            report.corrupt_meta.append(ulid)
+            continue
+        originals = [p for p in item_dir.iterdir() if p.name.startswith("original.")]
+        if not originals:
+            report.missing_original.append(ulid)
+            continue
+        sha, _ = hash_file(originals[0])
+        if sha != meta.get("sha256"):
+            report.hash_mismatch.append(ulid)
+            continue
+        row = db_rows.get(ulid)
+        if row is None:
+            if engine is not None:
+                report.unprojected.append(ulid)
+        elif meta.get("provenance") != (row.get("provenance") or []) or meta.get("folder_ids") != (
+            row.get("folder_ids") or []
+        ):
+            report.stale_meta.append(ulid)
+    report.missing_dirs = sorted(set(db_rows) - seen_ids)
+    return report
+
+
+def verify_library(
+    library: Path, engine: Engine | None = None, repair: bool = False
+) -> VerifyReport:
+    """Verify files vs projection; with repair, adopt/rewrite/clean and re-scan."""
+    library = Path(library)
+    report = _scan(library, engine)
+    if not repair or engine is None:
+        return report
+
+    # Adopt valid-but-unprojected Items (crash between publish and DB insert).
+    for ulid in report.unprojected:
+        item_dir = next((d for d in list_item_dirs(library) if d.name == ulid), None)
+        if item_dir is None:
+            continue
+        meta: dict = json.loads((item_dir / "meta.json").read_text())
+        entry = PlanEntry(
+            path=str(meta.get("submitted_filename", "")),
+            source_path=str(item_dir),
+            folder_path=None,
+            size_bytes=int(meta.get("size_bytes", 0)),
+        )
+        with contextlib.suppress(IntegrityError):
+            _insert_projection(engine, meta, entry, batch_id=None)  # type: ignore[arg-type]
+    rewrite_meta(library, engine)
+    if report.missing_registry:
+        registry = _registry_from_db(engine)
+        save_registry(library, registry)
+    staging = library / "staging"
+    if staging.is_dir():
+        for child in staging.iterdir():
+            shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink(
+                missing_ok=True
+            )
+    return _scan(library, engine)
+
+
+def _registry_from_db(engine: Engine) -> dict:
+    """Regenerate library.json from DB taxonomy (registry-loss repair)."""
+    registry = empty_registry()
+    with engine.connect() as conn:
+        registry["folders"] = [
+            dict(r)
+            for r in conn.execute(
+                select(folders.c.id, folders.c.parent_id, folders.c.name, folders.c.path).order_by(
+                    folders.c.path
+                )
+            ).mappings()
+        ]
+        tag_rows = list(
+            conn.execute(select(tags.c.id, tags.c.name).order_by(tags.c.name)).mappings()
+        )
+        aliases: dict[str, list[str]] = {}
+        for r in conn.execute(select(tag_aliases.c.alias, tag_aliases.c.canonical_tag_id)):
+            aliases.setdefault(str(r.canonical_tag_id), []).append(r.alias)
+        registry["tags"] = [
+            {"id": r["id"], "name": r["name"], "aliases": aliases.get(str(r["id"]), [])}
+            for r in tag_rows
+        ]
+    return registry
+
+
+def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
+    """Reconstruct the projection from library files alone (AI sidecars untouched)."""
+    library = Path(library)
+    result = RebuildResult()
+    registry = load_registry(library)
+    metas: list[dict] = []
+    for item_dir in list_item_dirs(library):
+        try:
+            meta: dict = json.loads((item_dir / "meta.json").read_text())
+        except (OSError, ValueError) as exc:
+            result.errors.append(f"{item_dir.name}: unreadable meta: {exc}")
+            continue
+        originals = [p for p in item_dir.iterdir() if p.name.startswith("original.")]
+        if not originals:
+            result.errors.append(f"{item_dir.name}: missing original")
+            continue
+        sha, _ = hash_file(originals[0])
+        if sha != meta.get("sha256"):
+            result.errors.append(f"{item_dir.name}: hash mismatch")
+            continue
+        metas.append(meta)
+
+    with engine.begin() as conn:
+        for table in (
+            item_tags,
+            tag_group_members,
+            item_folders,
+            item_ai_state,
+            embeddings,
+            item_text,
+        ):
+            conn.execute(delete(table))
+        conn.execute(delete(jobs).where(jobs.c.kind == "preview"))
+        conn.execute(delete(items))
+        conn.execute(delete(folders))
+        conn.execute(delete(tag_aliases))
+        conn.execute(delete(tags))
+        conn.execute(delete(tag_groups))
+
+        folder_ids: set[str] = set()
+        for f in sorted(registry.get("folders", []), key=lambda x: x.get("path", "")):
+            conn.execute(
+                insert(folders).values(
+                    id=f["id"], parent_id=f.get("parent_id"), name=f["name"], path=f["path"]
+                )
+            )
+            folder_ids.add(str(f["id"]))
+        result.folders = len(folder_ids)
+
+        tag_by_name: dict[str, str] = {}
+        for tag in registry.get("tags", []):
+            conn.execute(insert(tags).values(id=tag["id"], name=tag["name"]))
+            tag_by_name[tag["name"]] = str(tag["id"])
+            for alias in tag.get("aliases", []):
+                conn.execute(insert(tag_aliases).values(alias=alias, canonical_tag_id=tag["id"]))
+        for group in registry.get("tag_groups", []):
+            conn.execute(insert(tag_groups).values(id=group["id"], name=group["name"]))
+            for tag_name in group.get("tags", []):
+                if tag_name in tag_by_name:
+                    conn.execute(
+                        insert(tag_group_members).values(
+                            group_id=group["id"], tag_id=tag_by_name[tag_name]
+                        )
+                    )
+
+        for meta in metas:
+            conn.execute(
+                insert(items).values(
+                    id=meta["id"],
+                    sha256=meta["sha256"],
+                    ext=meta["ext"],
+                    mime=meta["mime"],
+                    size_bytes=meta["size_bytes"],
+                    title=meta["title"],
+                    submitted_filename=meta["submitted_filename"],
+                    filename_mismatch=meta.get("filename_mismatch", False),
+                    width=meta.get("width"),
+                    height=meta.get("height"),
+                    duration_ms=meta.get("duration_ms"),
+                    favorite=meta.get("favorite", False),
+                    rating=meta.get("rating"),
+                    source_url=meta.get("source_url"),
+                    notes=meta.get("notes"),
+                    provenance=meta.get("provenance", []),
+                    media=meta.get("media", {}),
+                    preview_status=meta.get("preview_status", "pending"),
+                    thumbhash=meta.get("thumbhash"),
+                    folder_ids=meta.get("folder_ids", []),
+                    created_at=_parse_dt(meta.get("created_at")) or _now(),
+                    imported_at=_parse_dt(meta.get("imported_at")) or _now(),
+                    taken_at=_parse_dt(meta.get("taken_at")),
+                    deleted_at=_parse_dt(meta.get("deleted_at")),
+                    stack_id=meta.get("stack_id"),
+                )
+            )
+            for folder_id in meta.get("folder_ids", []):
+                if str(folder_id) in folder_ids:
+                    _insert_link(conn, meta["id"], str(folder_id))
+                else:
+                    result.errors.append(f"{meta['id']}: unknown folder {folder_id}")
+            for tag_entry in meta.get("tags", []):
+                name = tag_entry["name"] if isinstance(tag_entry, dict) else str(tag_entry)
+                if name in tag_by_name:
+                    conn.execute(
+                        insert(item_tags).values(
+                            item_id=meta["id"],
+                            tag_id=tag_by_name[name],
+                            source="import",
+                            term_at_write=name,
+                        )
+                    )
+            if meta.get("preview_status") == "pending":
+                conn.execute(
+                    insert(jobs).values(
+                        id=new_ulid(),
+                        kind="preview",
+                        lane="light",
+                        item_id=meta["id"],
+                        payload={"item_id": meta["id"]},
+                        state="queued",
+                    )
+                )
+        conn.execute(
+            insert(events).values(
+                id=new_ulid(),
+                actor=None,
+                action="library.rebuilt",
+                item_id=None,
+                batch_id=None,
+                payload={"items": len(metas)},
+            )
+        )
+    result.items = len(metas)
+    return result
+
+
+def _parse_dt(value: object) -> datetime | None:
+    """Parse an ISO timestamp from meta.json, or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+class InboxWatcher:
+    """Inbox polling watcher: files drain after stable size+mtime across polls."""
+
+    def __init__(self, inbox: Path, library: Path, stable_polls: int = 2) -> None:
+        """Track sightings of inbox files; stability needs repeated identical polls."""
+        self.inbox = Path(inbox)
+        self.library = Path(library)
+        self.stable_polls = stable_polls
+        self._seen: dict[str, tuple[int, int, int]] = {}
+
+    def poll_once(self) -> list[str]:
+        """One poll; returns POSIX relpaths stable for `stable_polls` sightings."""
+        current: dict[str, tuple[int, int]] = {}
+        if self.inbox.is_dir():
+            for path in sorted(self.inbox.rglob("*")):
+                if not path.is_file() or path.is_symlink():
+                    continue
+                rel = path.relative_to(self.inbox)
+                if _is_hidden(rel):
+                    continue
+                stat = path.stat()
+                current[rel.as_posix()] = (stat.st_size, stat.st_mtime_ns)
+        seen: dict[str, tuple[int, int, int]] = {}
+        for rel, (size, mtime_ns) in current.items():
+            prev = self._seen.get(rel)
+            count = prev[2] + 1 if prev and prev[0] == size and prev[1] == mtime_ns else 1
+            seen[rel] = (size, mtime_ns, count)
+        self._seen = seen
+        return sorted(rel for rel, (_, _, count) in seen.items() if count >= self.stable_polls)
+
+    def drain_ready(self) -> list[Path]:
+        """Atomically move stable files into library/staging/inbox/, preserving relpaths."""
+        ready = self.poll_once()
+        moved: list[Path] = []
+        dest_root = self.library / "staging" / "inbox"
+        for rel in ready:
+            src = self.inbox / rel
+            dst = dest_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.rename(src, dst)
+            except OSError:
+                shutil.move(str(src), str(dst))
+            moved.append(dst)
+            self._seen.pop(rel, None)
+        self._prune_empty_dirs()
+        return moved
+
+    def _prune_empty_dirs(self) -> None:
+        """Remove inbox directories left empty by draining (deepest first)."""
+        if not self.inbox.is_dir():
+            return
+        for path in sorted(self.inbox.rglob("*"), reverse=True):
+            if path.is_dir():
+                with contextlib.suppress(OSError):
+                    path.rmdir()
