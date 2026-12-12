@@ -305,9 +305,20 @@ _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 class TransportResponse(Protocol):
     """One HTTP response at the network edge (real or test double)."""
 
-    status: int
-    headers: Mapping[str, str]
-    body: Iterable[bytes]
+    @property
+    def status(self) -> int:
+        """HTTP status code."""
+        ...
+
+    @property
+    def headers(self) -> Mapping[str, str]:
+        """Response headers (keys may be any case; fetcher normalises)."""
+        ...
+
+    @property
+    def body(self) -> Iterable[bytes]:
+        """Response body blocks."""
+        ...
 
     def close(self) -> None:
         """Release the connection; called always, exactly once by the fetcher."""
@@ -537,10 +548,7 @@ def extract_zip(
             if info.compress_size == 0 and info.file_size > 0:
                 extraction.errors.append({"path": name, "reason": "ratio_exceeded"})
                 continue
-            if (
-                info.compress_size > 0
-                and info.file_size / info.compress_size > limits.max_ratio
-            ):
+            if info.compress_size > 0 and info.file_size / info.compress_size > limits.max_ratio:
                 extraction.errors.append({"path": name, "reason": "ratio_exceeded"})
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -778,8 +786,6 @@ def import_from_url(
                 fetched.filename: {"origin_path_override": fetched.final_url},
             },
         )
-        return ImportOutcome(
-            result=result, disk_level=status.level, size_bytes=fetched.size_bytes
-        )
+        return ImportOutcome(result=result, disk_level=status.level, size_bytes=fetched.size_bytes)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

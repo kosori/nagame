@@ -13,3 +13,9 @@ class Settings(BaseSettings):
     inbox_path: str = "/var/lib/nagame/inbox"
     # True only behind a host-locked origin: session cookie gets the __Host- prefix.
     cookie_host_locked: bool = False
+    # Ingress caps (#10): spec defaults, overridable for tests/ops.
+    upload_max_bytes: int = 1024**3
+    url_max_bytes: int = 200 * 1024**2
+    zip_max_uncompressed_bytes: int = 1024**3
+    zip_max_entries: int = 10_000
+    zip_max_ratio: float = 100.0

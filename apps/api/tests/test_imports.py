@@ -7,11 +7,10 @@ validator itself is also exercised with the real resolver for literal hosts.
 """
 
 import hashlib
-import io
 import json
 import struct
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import pytest
@@ -129,7 +128,9 @@ def test_stream_to_staging_over_cap_aborts_and_cleans_up(tmp_path: Path) -> None
     chunks = [b"x" * 600, b"y" * 600]
     with pytest.raises(UploadTooLargeError):
         stream_to_staging(iter(chunks), tmp_path / "staging", "big.png", max_bytes=1000)
-    leftovers = [p for p in (tmp_path / "staging").rglob("*")] if (tmp_path / "staging").exists() else []
+    leftovers = (
+        [p for p in (tmp_path / "staging").rglob("*")] if (tmp_path / "staging").exists() else []
+    )
     assert leftovers == []
 
 
@@ -142,7 +143,9 @@ def test_stream_to_staging_reader_failure_cleans_up(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="client went away"):
         stream_to_staging(boom(), tmp_path / "staging", "gone.png", max_bytes=10_000)
-    leftovers = [p for p in (tmp_path / "staging").rglob("*")] if (tmp_path / "staging").exists() else []
+    leftovers = (
+        [p for p in (tmp_path / "staging").rglob("*")] if (tmp_path / "staging").exists() else []
+    )
     assert leftovers == []
 
 
@@ -194,18 +197,16 @@ def test_web_upload_into_folder_unions_on_duplicate(
 ) -> None:
     """Folder drop context unions membership on duplicate re-add."""
     body = png_bytes()
-    import_upload(
-        iter([body]), "a.png", library_path, migrated_engine, folder="refs/one"
-    )
-    import_upload(
-        iter([body]), "a.png", library_path, migrated_engine, folder="refs/two"
-    )
+    import_upload(iter([body]), "a.png", library_path, migrated_engine, folder="refs/one")
+    import_upload(iter([body]), "a.png", library_path, migrated_engine, folder="refs/two")
     item = only_item_meta(migrated_engine, library_path)
     folder_ids = item["folder_ids"]
     with migrated_engine.connect() as conn:
         from nagame.tables import folders
 
-        got = set(conn.execute(select(folders.c.path).where(folders.c.id.in_(folder_ids))).scalars())
+        got = set(
+            conn.execute(select(folders.c.path).where(folders.c.id.in_(folder_ids))).scalars()
+        )
     assert got == {"refs/one", "refs/two"}
 
 
@@ -226,9 +227,7 @@ def test_web_upload_over_cap_aborts_with_no_item_and_no_staging(
     assert staging_children(library_path) == []
 
 
-def test_web_upload_refused_at_disk_critical(
-    migrated_engine: Engine, library_path: Path
-) -> None:
+def test_web_upload_refused_at_disk_critical(migrated_engine: Engine, library_path: Path) -> None:
     """At >=85% disk the upload is refused gracefully before any write."""
     with pytest.raises(DiskCriticalError):
         import_upload(
@@ -252,7 +251,7 @@ class FakeResponse:
 
     def __init__(self, status: int, headers: dict[str, str], chunks: list[bytes]) -> None:
         self.status = status
-        self.headers = headers
+        self.headers: Mapping[str, str] = headers
         self._chunks = chunks
         self.closed = False
 
@@ -293,7 +292,9 @@ def fake_resolver(mapping: dict[str, list[str]]):
     return resolve
 
 
-def ok_transport(body: bytes, url: str = "http://public.example/pic.png", **headers: str) -> FakeTransport:
+def ok_transport(
+    body: bytes, url: str = "http://public.example/pic.png", **headers: str
+) -> FakeTransport:
     """Single-route 200 transport serving `body`."""
     merged = {"Content-Type": "image/png", "Content-Length": str(len(body)), **headers}
     return FakeTransport({url: FakeResponse(200, merged, [body])})
@@ -530,7 +531,9 @@ def test_url_duplicate_appends_provenance_and_fills_only_empty_source_url(
     body = png_bytes()
     # First arrival via web upload (no source_url), then URL duplicate fills it.
     import_upload(iter([body]), "a.png", library_path, migrated_engine)
-    resolver = fake_resolver({"public.example": ["93.184.216.34"], "cdn.example": ["93.184.216.35"]})
+    resolver = fake_resolver(
+        {"public.example": ["93.184.216.34"], "cdn.example": ["93.184.216.35"]}
+    )
     first = import_from_url(
         "http://public.example/a.png",
         library_path,
@@ -578,7 +581,9 @@ def test_url_empty_body_rejected(migrated_engine: Engine, library_path: Path) ->
 # --- Zip import: quotas + per-entry isolation ----------------------------------
 
 
-def make_zip(path: Path, entries: dict[str, bytes], compression: int = zipfile.ZIP_DEFLATED) -> Path:
+def make_zip(
+    path: Path, entries: dict[str, bytes], compression: int = zipfile.ZIP_DEFLATED
+) -> Path:
     """Write a zip archive with the given entry bytes."""
     with zipfile.ZipFile(path, "w", compression=compression) as zf:
         for name, data in entries.items():
@@ -604,7 +609,6 @@ def test_zip_import_preserves_structure_and_stamps_provenance(
     outcome = import_zip(archive, library_path, migrated_engine, batch_id="zip-1")
     assert outcome.result.new_items == 2
     assert outcome.result.errors == []
-    item = only_item_meta(migrated_engine, library_path) if outcome.result.new_items == 1 else None
     from nagame.tables import folders
 
     with migrated_engine.connect() as conn:
@@ -693,9 +697,7 @@ def test_zip_cumulative_quota_rejects_later_entries_partial_file_removed(
 ) -> None:
     """Cumulative uncompressed quota: first entry lands, over-quota entries rejected."""
     one, two, three = png_bytes(1, 1), png_bytes(2, 2), png_bytes(3, 3)
-    archive = make_zip(
-        tmp_path / "quota.zip", {"one.png": one, "two.png": two, "three.png": three}
-    )
+    archive = make_zip(tmp_path / "quota.zip", {"one.png": one, "two.png": two, "three.png": three})
     limits = ZipLimits(max_uncompressed_bytes=len(one) + len(two))
     outcome = import_zip(archive, library_path, migrated_engine, limits=limits)
     assert outcome.result.new_items == 2
@@ -785,6 +787,56 @@ def test_zip_folder_prefix_and_disk_critical_refusal(
 
     with migrated_engine.connect() as conn:
         got = set(
-            conn.execute(select(folders.c.path).where(folders.c.id.in_(item["folder_ids"]))).scalars()
+            conn.execute(
+                select(folders.c.path).where(folders.c.id.in_(item["folder_ids"]))
+            ).scalars()
         )
     assert got == {"drops/batch"}
+
+
+def test_pinned_transport_real_socket_roundtrip() -> None:
+    """The real pinned-IP transport serves bytes over a loopback socket.
+
+    The SSRF validator correctly refuses loopback URLs through the public
+    seam, so this exercises the transport plumbing directly (deliberate
+    validator bypass) against a local test server on an ephemeral port.
+    """
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        """Serve one PNG at /x.png, 404 elsewhere."""
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib handler API name
+            """Respond with the PNG fixture or 404."""
+            if self.path == "/x.png":
+                body = png_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Silence test-server logging."""
+            _ = (format, args)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        response = imports._pinned_transport(
+            f"http://127.0.0.1:{port}/x.png", ["127.0.0.1"], 5.0, 30.0
+        )
+        try:
+            assert response.status == 200
+            assert b"".join(response.body) == png_bytes()
+        finally:
+            response.close()
+    finally:
+        server.shutdown()
+        server.server_close()
