@@ -441,6 +441,7 @@ function GalleryTile({
 							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'
 					)}
 					onClick={onSelectClick}
+					tabIndex={active || selected ? 0 : -1}
 					type='button'
 				>
 					{selected ? (
