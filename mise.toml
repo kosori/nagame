@@ -45,6 +45,18 @@ run = "cd apps/api && uv run alembic upgrade head"
 description = "Bring up Compose stack (db/api/worker/caddy); smoke via http://localhost:8080/healthz"
 run = "docker compose --env-file .env -f infra/compose.yaml up -d --build && docker compose --env-file .env -f infra/compose.yaml ps"
 
+[tasks.backup]
+description = "Nightly-style backup: pg_dump-first restic snapshot (env-driven target; DRY_RUN=1 to preview)"
+run = "bash scripts/backup.sh"
+
+[tasks.restore-drill]
+description = "Timed restore drill into scratch Postgres (MODE=dump|rebuild; result vs RTO 2h)"
+run = "bash scripts/restore-drill.sh"
+
+[tasks.check-disk]
+description = "Disk alert probe against /diskz (exit 0 ok / 1 warn>=75% / 2 critical>=85%)"
+run = "bash scripts/check-disk.sh"
+
 [tasks.compose-down]
 description = "Tear down Compose stack (named volumes survive; -v deletes them)"
 run = "docker compose --env-file .env -f infra/compose.yaml down"

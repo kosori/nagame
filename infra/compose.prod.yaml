@@ -1,0 +1,22 @@
+# Production profile (#14): single Tunnel + Access exposure.
+#   docker compose --env-file .env \
+#     -f infra/compose.yaml -f infra/compose.prod.yaml \
+#     --profile prod up -d
+#
+# - No published app ports: Caddy's dev port (8080:80 in infra/compose.yaml)
+#   is reset away; the only egress is cloudflared's outbound tunnel.
+# - Secrets come only from the repo-root .env (600) via env_file - already
+#   wired in the base file; nothing secret belongs in this file.
+# - Host-locked origin: session cookies get the __Host- prefix.
+name: nagame
+
+services:
+  caddy:
+    ports: !reset []
+
+  cloudflared:
+    profiles: !reset ["prod", "tunnel"]
+
+  api:
+    environment:
+      COOKIE_HOST_LOCKED: "true"

@@ -14,7 +14,12 @@ dependencies = [
     "alembic>=1.20",
     "uvicorn[standard]",
     "psycopg[binary]>=3.3",
+    "argon2-cffi>=25.1.0",
+    "python-multipart>=0.0.34",
 ]
+
+[project.scripts]
+nagame = "nagame.cli:main"
 
 [dependency-groups]
 dev = [
@@ -48,3 +53,6 @@ pythonVersion = "3.13"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: manual scale measurement gate (RUN_SEARCH_SCALE=1; not in default CI path)",
+]

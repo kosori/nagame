@@ -29,6 +29,10 @@ mise install
 bun install --frozen-lockfile
 (cd apps/api && uv sync --frozen)
 cp .env.example .env
+(cd apps/api && uv run nagame import --dry-run /path/to/tree)  # pure plan, no writes
+(cd apps/api && uv run nagame import /path/to/tree)            # lossless import
+(cd apps/api && uv run nagame rebuild-index)                   # projection from files only
+(cd apps/api && uv run nagame verify --repair)                 # drift check / repair
 mise run dev     # Vite + uvicorn + light worker (native processes)
 mise run check   # ordered gates: pins, API drift, lint, types, tests
 mise run gen-api # regenerate openapi.json + TS client (no DB needed)
