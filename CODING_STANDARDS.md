@@ -15,6 +15,7 @@
   skeleton; async is a later service-layer decision.
 - Tests: service layer is the primary seam (real Postgres + temp library
   filesystem, never sqlite); browser smoke stays thin (Playwright later).
-- Python version: 3.12 until ticket #3's Phase-0 OCR gate decides on 3.13;
-  flip `requires-python`, `.python-version`, Dockerfile base, and Ruff/Pyright
-  targets together.
+- Python version: 3.13 (ticket #3 Phase-0 gate: RapidOCR stack passes on
+  CPython 3.13.18/aarch64; see `docs/evidence-phase0.md`). Flip
+  `requires-python`, `.python-version`, Dockerfile base, and Ruff/Pyright
+  targets together if it ever moves.
