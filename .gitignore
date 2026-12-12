@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.turbo/
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.pyright-cache/
+*.egg-info/
+.DS_Store

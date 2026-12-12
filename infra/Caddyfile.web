@@ -1,0 +1,7 @@
+# Standalone web image: serve the built SPA with client-side routing fallback.
+:80 {
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

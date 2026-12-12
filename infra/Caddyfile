@@ -1,0 +1,20 @@
+# Placeholder edge: proxy API/health to the api service; abort everything
+# else until web dist wiring lands (webdist volume is declared in compose).
+# Tunnel ingress (ticket #14) must point at http://caddy:80, not localhost.
+:80 {
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle /healthz {
+		reverse_proxy api:8000
+	}
+
+	handle /readyz {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		abort
+	}
+}
