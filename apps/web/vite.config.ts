@@ -23,6 +23,7 @@ export default defineConfig({
 			'/search': 'http://localhost:8000',
 			'/smart-folders': 'http://localhost:8000',
 			'/folders': 'http://localhost:8000',
+			'/tags': 'http://localhost:8000',
 			'/media': 'http://localhost:8000',
 			'/items': {
 				target: 'http://localhost:8000',

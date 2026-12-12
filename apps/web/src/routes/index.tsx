@@ -10,6 +10,12 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import {
+	InspectorHost,
+	InspectorPanel,
+	InspectorTabs,
+	useInspectorMode,
+} from '@/components/item/inspector';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -62,6 +68,11 @@ function LibraryPage() {
 	const queryClient = useQueryClient();
 	const [qInput, setQInput] = useState(search.q);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
+	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+		new Set()
+	);
+	const [inspectorOpen, setInspectorOpen] = useState(false);
+	const inspectorMode = useInspectorMode();
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
 	const me = useQuery(meQueryOptions());
@@ -76,6 +87,10 @@ function LibraryPage() {
 	const items = useMemo(
 		() => loadedPages?.flatMap((page) => page.items) ?? [],
 		[loadedPages]
+	);
+	const selectedItems = useMemo(
+		() => items.filter((item) => selectedIds.has(item.id)),
+		[items, selectedIds]
 	);
 	const total = loadedPages?.[0]?.total;
 	const isLoadingResults: boolean = results.isPending;
@@ -218,6 +233,32 @@ function LibraryPage() {
 		void results.fetchNextPage();
 	}, [results]);
 
+	/** Toggle one Item in the multi-selection and open its inspector (#12). */
+	const onToggleSelect = useCallback((item: { id: string }) => {
+		setSelectedIds((current) => {
+			const next = new Set(current);
+			if (next.has(item.id)) {
+				next.delete(item.id);
+			} else {
+				next.add(item.id);
+			}
+			return next;
+		});
+		setInspectorOpen(true);
+	}, []);
+
+	const onClearSelection = useCallback(() => {
+		setSelectedIds(new Set());
+	}, []);
+
+	const onOpenInspector = useCallback(() => {
+		setInspectorOpen(true);
+	}, []);
+
+	const onCloseInspector = useCallback(() => {
+		setInspectorOpen(false);
+	}, []);
+
 	const filtered = hasActiveFilters(search);
 	const folderOnly =
 		search.folder &&
@@ -236,6 +277,17 @@ function LibraryPage() {
 					</span>
 					<span className='text-meta text-muted-foreground'>{en.tagline}</span>
 					<span className='ml-auto flex items-center gap-2'>
+						{inspectorMode === 'docked' ? null : (
+							<Button
+								onClick={onOpenInspector}
+								size='sm'
+								type='button'
+								variant='outline'
+							>
+								{en.inspector.open}
+								{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+							</Button>
+						)}
 						{me.data ? (
 							<span className='text-meta text-muted-foreground'>
 								{me.data.username}
@@ -326,19 +378,6 @@ function LibraryPage() {
 				</div>
 			</header>
 
-			{facets.data ? (
-				<div className='border-border shrink-0 border-b px-4 py-2'>
-					<FacetChips
-						facets={facets.data}
-						folders={folders.data ?? []}
-						onSelectFolder={onSelectFolder}
-						onSelectType={onSelectType}
-						onToggleTag={onToggleTag}
-						search={search}
-					/>
-				</div>
-			) : null}
-
 			<div
 				aria-live='polite'
 				className='text-meta text-muted-foreground shrink-0 px-4 pt-2'
@@ -350,79 +389,123 @@ function LibraryPage() {
 						: en.search.results(total)}
 			</div>
 
-			{isLoadingResults ? (
-				<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
-					{Array.from({ length: 12 }, (_, index) => (
-						<Skeleton className='rounded-tile h-40' key={index} />
-					))}
-				</div>
-			) : results.isError ? (
-				<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-					<p className='text-sm'>{en.gallery.loadError}</p>
-					<Button onClick={onRetry} type='button' variant='outline'>
-						{en.gallery.retry}
-					</Button>
-				</div>
-			) : items.length === 0 ? (
-				<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-					{filtered ? (
-						folderOnly ? (
-							<>
-								<h1 className='text-base font-semibold'>
-									{en.gallery.emptyFolderTitle}
-								</h1>
-								<p className='text-muted-foreground max-w-prose text-sm'>
-									{en.gallery.emptyFolderBody}
-								</p>
-								<Button onClick={onClearFolder} type='button' variant='outline'>
-									{en.gallery.emptyFolderShowAll}
-								</Button>
-							</>
-						) : (
-							<>
-								<h1 className='text-base font-semibold'>
-									{en.gallery.zeroResultsTitle}
-								</h1>
-								<p className='text-muted-foreground max-w-prose text-sm'>
-									{en.gallery.zeroResultsBody}
-								</p>
-								<Button onClick={clearFilters} type='button' variant='outline'>
-									{en.gallery.zeroResultsClear}
-								</Button>
-							</>
-						)
+			<div className='flex min-h-0 flex-1'>
+				<div className='flex min-w-0 flex-1 flex-col'>
+					{isLoadingResults ? (
+						<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
+							{Array.from({ length: 12 }, (_, index) => (
+								<Skeleton className='rounded-tile h-40' key={index} />
+							))}
+						</div>
+					) : results.isError ? (
+						<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+							<p className='text-sm'>{en.gallery.loadError}</p>
+							<Button onClick={onRetry} type='button' variant='outline'>
+								{en.gallery.retry}
+							</Button>
+						</div>
+					) : items.length === 0 ? (
+						<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+							{filtered ? (
+								folderOnly ? (
+									<>
+										<h1 className='text-base font-semibold'>
+											{en.gallery.emptyFolderTitle}
+										</h1>
+										<p className='text-muted-foreground max-w-prose text-sm'>
+											{en.gallery.emptyFolderBody}
+										</p>
+										<Button
+											onClick={onClearFolder}
+											type='button'
+											variant='outline'
+										>
+											{en.gallery.emptyFolderShowAll}
+										</Button>
+									</>
+								) : (
+									<>
+										<h1 className='text-base font-semibold'>
+											{en.gallery.zeroResultsTitle}
+										</h1>
+										<p className='text-muted-foreground max-w-prose text-sm'>
+											{en.gallery.zeroResultsBody}
+										</p>
+										<Button
+											onClick={clearFilters}
+											type='button'
+											variant='outline'
+										>
+											{en.gallery.zeroResultsClear}
+										</Button>
+									</>
+								)
+							) : (
+								<>
+									<h1 className='text-base font-semibold'>
+										{en.gallery.emptyLibraryTitle}
+									</h1>
+									<p className='text-muted-foreground max-w-prose text-sm'>
+										{en.gallery.emptyLibraryBody}
+									</p>
+								</>
+							)}
+						</div>
 					) : (
-						<>
-							<h1 className='text-base font-semibold'>
-								{en.gallery.emptyLibraryTitle}
-							</h1>
-							<p className='text-muted-foreground max-w-prose text-sm'>
-								{en.gallery.emptyLibraryBody}
-							</p>
-						</>
+						<JustifiedGallery
+							hasNextPage={results.hasNextPage}
+							isFetchingNextPage={results.isFetchingNextPage}
+							items={items}
+							onLoadMore={onLoadMore}
+							onToggleSelect={onToggleSelect}
+							selectedIds={selectedIds}
+							targetRowHeight={density}
+						/>
 					)}
+					{filtered && items.length > 0 ? (
+						<div className='shrink-0 px-4 pb-2'>
+							<Button
+								onClick={clearFilters}
+								size='sm'
+								type='button'
+								variant='ghost'
+							>
+								{en.search.clearFilters}
+							</Button>
+						</div>
+					) : null}
 				</div>
-			) : (
-				<JustifiedGallery
-					hasNextPage={results.hasNextPage}
-					isFetchingNextPage={results.isFetchingNextPage}
-					items={items}
-					onLoadMore={onLoadMore}
-					targetRowHeight={density}
-				/>
-			)}
-			{filtered && items.length > 0 ? (
-				<div className='shrink-0 px-4 pb-2'>
-					<Button
-						onClick={clearFilters}
-						size='sm'
-						type='button'
-						variant='ghost'
-					>
-						{en.search.clearFilters}
-					</Button>
-				</div>
-			) : null}
+				<InspectorHost
+					mode={inspectorMode}
+					onClose={onCloseInspector}
+					open={inspectorOpen}
+				>
+					<InspectorTabs
+						filter={
+							facets.data ? (
+								<FacetChips
+									facets={facets.data}
+									folders={folders.data ?? []}
+									onSelectFolder={onSelectFolder}
+									onSelectType={onSelectType}
+									onToggleTag={onToggleTag}
+									search={search}
+								/>
+							) : (
+								<Skeleton className='rounded-tile h-24' />
+							)
+						}
+						properties={
+							<InspectorPanel
+								items={selectedItems}
+								onClearSelection={
+									selectedIds.size > 0 ? onClearSelection : undefined
+								}
+							/>
+						}
+					/>
+				</InspectorHost>
+			</div>
 		</div>
 	);
 }

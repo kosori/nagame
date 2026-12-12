@@ -1,17 +1,23 @@
 import type {
+	BulkItemsRequest,
+	BulkItemsResponse,
 	FacetsResponse,
 	FolderResponse,
 	ItemResponse,
 	MeResponse,
 	SearchResponse,
+	TagResponse,
 } from '@nagame/api-client';
 import {
+	bulkItemsEndpointItemsBulkPost,
 	facetCountsEndpointSearchFacetsPost,
 	getItemEndpointItemsItemIdGet,
 	listFoldersEndpointFoldersGet,
+	listTagsEndpointTagsGet,
 	loginAuthLoginPost,
 	logoutAuthLogoutPost,
 	meAuthMeGet,
+	patchItemEndpointItemsItemIdPatch,
 	searchItemsEndpointSearchPost,
 } from '@nagame/api-client';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
@@ -180,6 +186,62 @@ export type DerivativeName =
 /** Same-origin cookie-authenticated media URL for one derivative. */
 export function mediaUrl(itemId: string, derivative: DerivativeName): string {
 	return `/media/items/${itemId}/${derivative}`;
+}
+
+/** Inline original URL (range-streamed video, animated GIF; #12). */
+export function originalUrl(itemId: string): string {
+	return `/media/items/${itemId}/original`;
+}
+
+/** Attachment download URL for the byte-identical original (#12). */
+export function downloadUrl(itemId: string): string {
+	return `${originalUrl(itemId)}?download=1`;
+}
+
+/** Canonical tag registry (name + aliases) for alias-resolved suggestions. */
+export function tagsQueryOptions() {
+	return queryOptions({
+		queryKey: ['tags.list'] as const,
+		queryFn: async (): Promise<TagResponse[]> => {
+			const { data } = await listTagsEndpointTagsGet({ throwOnError: true });
+			if (!data) {
+				throw new Error('tags failed');
+			}
+			return data;
+		},
+	});
+}
+
+/** PATCH one Item's editable metadata (write scope + CSRF double-submit). */
+export async function patchItem(
+	itemId: string,
+	patch: Record<string, unknown>
+): Promise<ItemResponse> {
+	const { data } = await patchItemEndpointItemsItemIdPatch({
+		body: patch as never,
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		path: { item_id: itemId },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('patch failed');
+	}
+	return data;
+}
+
+/** Bulk Favorite/tags/Folders over a selection (write scope + CSRF). */
+export async function bulkUpdateItems(
+	body: BulkItemsRequest
+): Promise<BulkItemsResponse> {
+	const { data } = await bulkItemsEndpointItemsBulkPost({
+		body,
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('bulk update failed');
+	}
+	return data;
 }
 
 /** True for sanitized-SVG Items (served as `svg`, loaded via <img> only). */

@@ -1,0 +1,255 @@
+import type { ItemResponse } from '@nagame/api-client';
+import { describe, expect, it } from 'vitest';
+import {
+	aggregateSelection,
+	buildItemPatch,
+	canonicalForTerm,
+	formatBytes,
+	formatDuration,
+	inspectorModeForWidth,
+	parseTagInput,
+	previewKindFor,
+	provenanceOrigins,
+	spriteCellForFraction,
+	tagSuggestions,
+	technicalRows,
+} from './inspector';
+
+function item(overrides: Partial<ItemResponse> = {}): ItemResponse {
+	return {
+		id: '01ITEM',
+		sha256: 'ab'.repeat(32),
+		ext: 'jpg',
+		mime: 'image/jpeg',
+		size_bytes: 2048,
+		title: 'Original title',
+		submitted_filename: 'original.jpg',
+		filename_mismatch: false,
+		width: 800,
+		height: 400,
+		duration_ms: null,
+		favorite: false,
+		rating: null,
+		source_url: null,
+		notes: null,
+		provenance: [],
+		media: { kind: 'image', previewable: true },
+		preview_status: 'ready',
+		thumbhash: null,
+		folder_ids: [],
+		created_at: '2026-01-01T00:00:00Z',
+		imported_at: '2026-01-02T00:00:00Z',
+		taken_at: null,
+		deleted_at: null,
+		stack_id: null,
+		tags: [],
+		...overrides,
+	} as ItemResponse;
+}
+
+describe('inspectorModeForWidth', () => {
+	it('is docked at >=1280, a sheet at 768-1279, a route below 768', () => {
+		expect(inspectorModeForWidth(1280)).toBe('docked');
+		expect(inspectorModeForWidth(1920)).toBe('docked');
+		expect(inspectorModeForWidth(1279)).toBe('sheet');
+		expect(inspectorModeForWidth(768)).toBe('sheet');
+		expect(inspectorModeForWidth(767)).toBe('route');
+		expect(inspectorModeForWidth(390)).toBe('route');
+	});
+});
+
+describe('previewKindFor', () => {
+	it('classifies previews by sniffed type', () => {
+		expect(previewKindFor(item({ ext: 'svg', mime: 'image/svg+xml' }))).toBe(
+			'svg'
+		);
+		expect(previewKindFor(item({ ext: 'gif', mime: 'image/gif' }))).toBe('gif');
+		expect(
+			previewKindFor(item({ ext: 'mp4', mime: 'video/mp4', duration_ms: 5000 }))
+		).toBe('video');
+		expect(previewKindFor(item({ ext: 'pdf', mime: 'application/pdf' }))).toBe(
+			'pdf'
+		);
+		expect(previewKindFor(item())).toBe('image');
+		expect(
+			previewKindFor(item({ ext: 'psd', mime: 'image/vnd.adobe.photoshop' }))
+		).toBe('other');
+	});
+});
+
+describe('aggregateSelection', () => {
+	it('aggregates count, favorite state, combined tags and folders', () => {
+		const aggregate = aggregateSelection([
+			item({
+				id: 'a',
+				favorite: true,
+				tags: ['red', 'blue'],
+				folder_ids: ['f1'],
+			}),
+			item({
+				id: 'b',
+				favorite: false,
+				tags: ['blue', 'green'],
+				folder_ids: ['f1', 'f2'],
+			}),
+			item({ id: 'c', favorite: true, tags: ['blue'], folder_ids: [] }),
+		]);
+		expect(aggregate.count).toBe(3);
+		expect(aggregate.favorite).toBe('mixed');
+		expect(aggregate.tags).toEqual([
+			{ name: 'blue', count: 3 },
+			{ name: 'green', count: 1 },
+			{ name: 'red', count: 1 },
+		]);
+		expect(aggregate.commonTags).toEqual(['blue']);
+		expect(aggregate.folderIds).toEqual(['f1', 'f2']);
+	});
+
+	it('reports uniform favorite states and handles empty selection', () => {
+		expect(aggregateSelection([item({ favorite: true })]).favorite).toBe('all');
+		expect(aggregateSelection([item()]).favorite).toBe('none');
+		expect(aggregateSelection([])).toEqual({
+			count: 0,
+			favorite: 'none',
+			tags: [],
+			commonTags: [],
+			folderIds: [],
+		});
+	});
+});
+
+describe('tag input + suggestions', () => {
+	const tags = [
+		{ id: '1', name: 'wallpaper', aliases: ['wallpapers'] },
+		{ id: '2', name: 'photo', aliases: [] },
+	];
+
+	it('resolves aliases to canonical names', () => {
+		expect(canonicalForTerm(tags, 'wallpapers')).toBe('wallpaper');
+		expect(canonicalForTerm(tags, 'wallpaper')).toBe('wallpaper');
+		expect(canonicalForTerm(tags, 'brand-new')).toBe('brand-new');
+	});
+
+	it('suggests canonical tags by name or alias, case-insensitive', () => {
+		expect(tagSuggestions(tags, 'WALLP')).toEqual([
+			{ canonical: 'wallpaper', matchedAlias: 'wallpapers' },
+		]);
+		expect(tagSuggestions(tags, 'pho')).toEqual([{ canonical: 'photo' }]);
+		expect(tagSuggestions(tags, '')).toEqual([]);
+		expect(tagSuggestions(tags, 'zzz')).toEqual([]);
+	});
+
+	it('parses comma/newline tag input, deduped', () => {
+		expect(parseTagInput(' red, blue\nred, , green ')).toEqual([
+			'red',
+			'blue',
+			'green',
+		]);
+	});
+});
+
+describe('buildItemPatch', () => {
+	it('includes only changed editable fields, clearing text with null', () => {
+		const patch = buildItemPatch(item({ notes: 'old' }), {
+			title: 'Original title',
+			notes: '',
+			sourceUrl: 'https://example.com/a',
+			tags: [],
+			folderIds: [],
+		});
+		expect(patch).toEqual({ notes: null, source_url: 'https://example.com/a' });
+	});
+
+	it('includes changed title/tags/folders and nothing when unchanged', () => {
+		const original = item({ tags: ['a'], folder_ids: ['f1'] });
+		expect(
+			buildItemPatch(original, {
+				title: 'New title',
+				notes: null,
+				sourceUrl: null,
+				tags: ['a', 'b'],
+				folderIds: ['f2'],
+			})
+		).toEqual({ title: 'New title', tags: ['a', 'b'], folder_ids: ['f2'] });
+		expect(
+			buildItemPatch(original, {
+				title: 'Original title',
+				notes: null,
+				sourceUrl: null,
+				tags: ['a'],
+				folderIds: ['f1'],
+			})
+		).toEqual({});
+	});
+});
+
+describe('technicalRows + provenanceOrigins', () => {
+	it('exposes hash/dims/size/dates and scalar EXIF from media JSONB', () => {
+		const rows = technicalRows(
+			item({
+				duration_ms: 65_000,
+				media: {
+					kind: 'video',
+					exif: { make: 'Canon', iso: 200, nested: { gps: 'x' } },
+				},
+			})
+		);
+		const byLabel = new Map(rows.map((row) => [row.label, row.value]));
+		expect(byLabel.get('SHA-256')).toBe('ab'.repeat(32));
+		expect(byLabel.get('Dimensions')).toBe('800 × 400');
+		expect(byLabel.get('Duration')).toBe('1:05');
+		expect(byLabel.get('Size')).toBe('2.0 KB');
+		expect(byLabel.get('EXIF make')).toBe('Canon');
+		expect(byLabel.get('EXIF iso')).toBe('200');
+		expect(byLabel.has('EXIF nested')).toBe(false);
+	});
+
+	it('lists provenance origins read-only, newest data as given', () => {
+		const origins = provenanceOrigins(
+			item({
+				provenance: [
+					{ origin_path: '/inbox/a.jpg', at: '2026-01-01' },
+					{ url: 'https://example.com/b', author: 'Ada' },
+					{ unrelated: true },
+				],
+			})
+		);
+		expect(origins).toEqual([
+			{ primary: '/inbox/a.jpg', secondary: '2026-01-01' },
+			{ primary: 'https://example.com/b', secondary: 'Ada' },
+			{ primary: '', secondary: '' },
+		]);
+	});
+});
+
+describe('formatting + sprite scrub', () => {
+	it('formats bytes and durations', () => {
+		expect(formatBytes(512)).toBe('512 B');
+		expect(formatBytes(2048)).toBe('2.0 KB');
+		expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MB');
+		expect(formatDuration(0)).toBe('0:00');
+		expect(formatDuration(59_000)).toBe('0:59');
+		expect(formatDuration(65_000)).toBe('1:05');
+		expect(formatDuration(3_661_000)).toBe('1:01:01');
+	});
+
+	it('maps a scrub fraction onto the 10-frame 5x2 sprite sheet, clamped', () => {
+		expect(spriteCellForFraction(0)).toMatchObject({
+			index: 0,
+			col: 0,
+			row: 0,
+		});
+		expect(spriteCellForFraction(0.5)).toMatchObject({
+			index: 5,
+			col: 0,
+			row: 1,
+		});
+		expect(spriteCellForFraction(1)).toMatchObject({
+			index: 9,
+			col: 4,
+			row: 1,
+		});
+		expect(spriteCellForFraction(-1)).toMatchObject({ index: 0 });
+		expect(spriteCellForFraction(2)).toMatchObject({ index: 9 });
+	});
+});

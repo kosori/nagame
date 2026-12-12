@@ -1,8 +1,15 @@
 import type { ItemResponse } from '@nagame/api-client';
-import { IconPlayerPlay, IconStarFilled } from '@tabler/icons-react';
+import {
+	IconPlayerPlay,
+	IconSquare,
+	IconSquareCheckFilled,
+	IconStarFilled,
+} from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type * as React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QuickLookOverlay } from '@/components/item/quicklook';
 import type { DerivativeName } from '@/lib/api';
 import {
 	isSvgItem,
@@ -42,6 +49,8 @@ type GalleryProps = {
 	hasNextPage?: boolean;
 	isFetchingNextPage?: boolean;
 	onLoadMore?: () => void;
+	selectedIds?: ReadonlySet<string>;
+	onToggleSelect?: (item: ItemResponse) => void;
 };
 
 /**
@@ -56,10 +65,16 @@ function JustifiedGallery({
 	hasNextPage,
 	isFetchingNextPage,
 	onLoadMore,
+	selectedIds,
+	onToggleSelect,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
 	const [activeIndex, setActiveIndex] = useState(0);
+	const [quickLookItem, setQuickLookItem] = useState<ItemResponse | null>(null);
+	const onCloseQuickLook = useCallback(() => {
+		setQuickLookItem(null);
+	}, []);
 
 	useEffect(() => {
 		const element = scrollRef.current;
@@ -187,6 +202,25 @@ function JustifiedGallery({
 		}
 
 		function onKeyDown(event: KeyboardEvent): void {
+			// Space = QuickLook for the focused tile (never on buttons/inputs).
+			if (event.key === ' ') {
+				const tile = (event.target as HTMLElement).closest<HTMLElement>(
+					'[data-item-index]'
+				);
+				if (
+					tile &&
+					!(event.target as HTMLElement).closest(
+						'button, input, select, textarea'
+					)
+				) {
+					event.preventDefault();
+					const quickLookItem = items[Number(tile.dataset.itemIndex)];
+					if (quickLookItem) {
+						setQuickLookItem(quickLookItem);
+					}
+				}
+				return;
+			}
 			if (!FOCUS_KEYS.has(event.key)) {
 				return;
 			}
@@ -212,55 +246,62 @@ function JustifiedGallery({
 			scroller.removeEventListener('focusin', onFocusIn);
 			scroller.removeEventListener('keydown', onKeyDown);
 		};
-	}, [rows, virtualizer]);
+	}, [items, rows, virtualizer]);
 
 	const tier = thumbTierForHeight(targetRowHeight);
 
 	return (
-		<div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4' ref={scrollRef}>
-			<div
-				className='relative w-full'
-				style={{
-					height: rows.length > 0 ? virtualizer.getTotalSize() - GAP : 0,
-				}}
-			>
-				{virtualItems.map((virtualRow) => {
-					const row = rows[virtualRow.index];
-					if (!row) {
-						return null;
-					}
-					return (
-						<div
-							className='absolute top-0 left-0 flex gap-2'
-							key={virtualRow.key}
-							style={{
-								height: row.height,
-								transform: `translateY(${virtualRow.start}px)`,
-							}}
-						>
-							{row.tiles.map((tile, tileIndex) => {
-								const flatIndex = row.startIndex + tileIndex;
-								const item = items[flatIndex];
-								if (!item) {
-									return null;
-								}
-								return (
-									<GalleryTile
-										active={flatIndex === activeIndex}
-										height={tile.height}
-										index={flatIndex}
-										item={item}
-										key={tile.id}
-										scrub={tier}
-										width={tile.width}
-									/>
-								);
-							})}
-						</div>
-					);
-				})}
+		<>
+			<div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4' ref={scrollRef}>
+				<div
+					className='relative w-full'
+					style={{
+						height: rows.length > 0 ? virtualizer.getTotalSize() - GAP : 0,
+					}}
+				>
+					{virtualItems.map((virtualRow) => {
+						const row = rows[virtualRow.index];
+						if (!row) {
+							return null;
+						}
+						return (
+							<div
+								className='absolute top-0 left-0 flex gap-2'
+								key={virtualRow.key}
+								style={{
+									height: row.height,
+									transform: `translateY(${virtualRow.start}px)`,
+								}}
+							>
+								{row.tiles.map((tile, tileIndex) => {
+									const flatIndex = row.startIndex + tileIndex;
+									const item = items[flatIndex];
+									if (!item) {
+										return null;
+									}
+									return (
+										<GalleryTile
+											active={flatIndex === activeIndex}
+											height={tile.height}
+											index={flatIndex}
+											item={item}
+											key={tile.id}
+											onToggleSelect={onToggleSelect}
+											scrub={tier}
+											selected={selectedIds?.has(item.id) ?? false}
+											width={tile.width}
+										/>
+									);
+								})}
+							</div>
+						);
+					})}
+				</div>
 			</div>
-		</div>
+			{quickLookItem ? (
+				<QuickLookOverlay item={quickLookItem} onClose={onCloseQuickLook} />
+			) : null}
+		</>
 	);
 }
 
@@ -271,10 +312,21 @@ type TileProps = {
 	height: number;
 	scrub: DerivativeName;
 	active: boolean;
+	selected: boolean;
+	onToggleSelect?: (item: ItemResponse) => void;
 };
 
-/** One gallery tile: aspect-ratio box, ThumbHash placeholder, derivative. */
-function GalleryTile({ item, index, width, height, scrub, active }: TileProps) {
+/** One gallery tile: aspect-ratio box, ThumbHash placeholder, derivative, select toggle. */
+function GalleryTile({
+	item,
+	index,
+	width,
+	height,
+	scrub,
+	active,
+	selected,
+	onToggleSelect,
+}: TileProps) {
 	const [loaded, setLoaded] = useState(false);
 	const imgRef = useRef<HTMLImageElement>(null);
 	useEffect(() => {
@@ -301,59 +353,104 @@ function GalleryTile({ item, index, width, height, scrub, active }: TileProps) {
 	const svg = isSvgItem(item);
 	const derivative: DerivativeName = svg ? 'svg' : scrub;
 	const video = isVideoItem(item);
+	const onTileClick = useCallback(
+		(event: React.MouseEvent<HTMLAnchorElement>) => {
+			// Cmd/Ctrl+click toggles multi-select instead of navigating (#12).
+			if ((event.metaKey || event.ctrlKey) && onToggleSelect) {
+				event.preventDefault();
+				onToggleSelect(item);
+			}
+		},
+		[item, onToggleSelect]
+	);
+	const onSelectClick = useCallback(
+		(event: React.MouseEvent<HTMLButtonElement>) => {
+			event.preventDefault();
+			event.stopPropagation();
+			onToggleSelect?.(item);
+		},
+		[item, onToggleSelect]
+	);
 
 	return (
-		<Link
-			aria-label={item.title || en.gallery.itemTitleFallback}
-			className='rounded-tile block shrink-0'
-			data-item-index={index}
-			params={{ itemId: item.id }}
-			style={{ width, height }}
-			tabIndex={active ? 0 : -1}
-			title={item.title}
-			to='/items/$itemId'
-		>
-			<span
-				className='rounded-tile bg-muted relative block overflow-hidden'
+		<div className='relative shrink-0' style={{ width, height }}>
+			<Link
+				aria-label={item.title || en.gallery.itemTitleFallback}
+				className='rounded-tile block'
+				data-item-id={item.id}
+				data-item-index={index}
+				onClick={onTileClick}
+				params={{ itemId: item.id }}
 				style={{ width, height }}
+				tabIndex={active ? 0 : -1}
+				title={item.title}
+				to='/items/$itemId'
 			>
-				{placeholder && !svg ? (
+				<span
+					className={cn(
+						'rounded-tile bg-muted relative block overflow-hidden',
+						selected && 'ring-primary ring-2 ring-inset'
+					)}
+					style={{ width, height }}
+				>
+					{placeholder && !svg ? (
+						<img
+							alt=''
+							aria-hidden='true'
+							className='absolute inset-0 h-full w-full object-cover'
+							height={Math.round(height)}
+							src={placeholder}
+							width={Math.round(width)}
+						/>
+					) : null}
 					<img
 						alt=''
-						aria-hidden='true'
-						className='absolute inset-0 h-full w-full object-cover'
+						className={cn(
+							'absolute inset-0 h-full w-full transition-opacity',
+							svg ? 'bg-stage object-contain' : 'object-cover',
+							loaded ? 'opacity-100' : 'opacity-0'
+						)}
+						decoding='async'
 						height={Math.round(height)}
-						src={placeholder}
+						loading='lazy'
+						ref={imgRef}
+						src={mediaUrl(item.id, derivative)}
 						width={Math.round(width)}
 					/>
-				) : null}
-				<img
-					alt=''
+					{video ? (
+						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
+							<IconPlayerPlay aria-hidden='true' className='size-3' />
+							{en.gallery.videoBadge}
+						</span>
+					) : null}
+					{item.favorite ? (
+						<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
+							<IconStarFilled aria-label='Favorite' className='size-3.5' />
+						</span>
+					) : null}
+				</span>
+			</Link>
+			{onToggleSelect ? (
+				<button
+					aria-label={item.title || en.gallery.itemTitleFallback}
+					aria-pressed={selected}
 					className={cn(
-						'absolute inset-0 h-full w-full transition-opacity',
-						svg ? 'bg-stage object-contain' : 'object-cover',
-						loaded ? 'opacity-100' : 'opacity-0'
+						'bg-background/90 text-primary focus-visible:ring-ring absolute top-1 left-1 rounded-full p-0.5 focus-visible:ring-2',
+						selected
+							? 'opacity-100'
+							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'
 					)}
-					decoding='async'
-					height={Math.round(height)}
-					loading='lazy'
-					ref={imgRef}
-					src={mediaUrl(item.id, derivative)}
-					width={Math.round(width)}
-				/>
-				{video ? (
-					<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
-						<IconPlayerPlay aria-hidden='true' className='size-3' />
-						{en.gallery.videoBadge}
-					</span>
-				) : null}
-				{item.favorite ? (
-					<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
-						<IconStarFilled aria-label='Favorite' className='size-3.5' />
-					</span>
-				) : null}
-			</span>
-		</Link>
+					onClick={onSelectClick}
+					type='button'
+				>
+					{selected ? (
+						<IconSquareCheckFilled aria-hidden='true' className='size-4' />
+					) : (
+						<IconSquare aria-hidden='true' className='size-4' />
+					)}
+				</button>
+			) : null}
+		</div>
 	);
 }
 
