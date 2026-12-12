@@ -146,6 +146,15 @@ Risk recorded: upstream `rapidocr-onnxruntime` metadata still declares
 fallback per spec is 3.12 + direct pinned ONNX OCR models (or a newer
 RapidOCR pin). The flip is one commit and fully revertible.
 
+Integration note: after merging `codingcodax/integration` (#4/#5/#9,
+which added e.g. `argon2-cffi`), the merged lock initially carried
+only cp312 wheels for `cffi` (generated under 3.12) and
+`uv lock --check` still passed — wheel recording is per-interpreter.
+`uv lock --upgrade-package cffi` refreshed it (cffi 2.1.1 ships cp313
+aarch64 wheels); merged tree then syncs and passes ruff/pyright/
+pytest on 3.13. Lesson: regenerate, don't hand-merge, `uv.lock` after
+a requires-python change.
+
 ## 5. pgvector @ 50k × halfvec(512)
 
 Container: `pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd`
