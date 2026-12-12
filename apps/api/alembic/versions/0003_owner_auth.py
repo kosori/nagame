@@ -1,15 +1,15 @@
 """owner auth: users, sessions, api_tokens
 
-Revision ID: 0002_owner_auth
-Revises: 0001
+Revision ID: 0003_owner_auth
+Revises: 0002_ingest_core
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0002_owner_auth"
-down_revision: str | None = "0001"
+revision: str = "0003_owner_auth"
+down_revision: str | None = "0002_ingest_core"
 branch_labels: str | None = None
 depends_on: str | None = None
 

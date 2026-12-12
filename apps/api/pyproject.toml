@@ -15,6 +15,9 @@ dependencies = [
     "argon2-cffi>=25.1.0",
 ]
 
+[project.scripts]
+nagame = "nagame.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9",
@@ -22,9 +25,6 @@ dev = [
     "ruff>=0.17",
     "pyright>=1.1.414",
 ]
-
-[project.scripts]
-nagame = "nagame.cli:main"
 
 [build-system]
 requires = ["hatchling"]
