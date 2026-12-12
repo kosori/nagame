@@ -1,12 +1,22 @@
-import { IconArrowLeft } from '@tabler/icons-react';
+import { IconArrowLeft, IconDownload } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { useCallback, useEffect, useState } from 'react';
+import {
+	InspectorHost,
+	InspectorPanel,
+	useInspectorMode,
+} from '@/components/item/inspector';
+import { ItemPreview } from '@/components/item/item-preview';
+import { QuickLookOverlay } from '@/components/item/quicklook';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { itemQueryOptions, mediaUrl, previewDerivativeFor } from '@/lib/api';
+import { downloadUrl, itemQueryOptions } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
+import { formatBytes } from '@/lib/inspector';
 
-/** Item detail route (read path): large preview + core metadata. */
+/** Item detail route: full preview stage + editable inspector (#12). */
 export const Route = createFileRoute('/items/$itemId')({
 	beforeLoad: async ({ context, location }) => {
 		await requireAuth(context.queryClient, location.href);
@@ -14,70 +24,135 @@ export const Route = createFileRoute('/items/$itemId')({
 	component: ItemPage,
 });
 
-/** Format a byte size compactly for the detail metadata line. */
-function formatBytes(bytes: number): string {
-	if (bytes < 1024) {
-		return `${bytes} B`;
-	}
-	if (bytes < 1024 * 1024) {
-		return `${(bytes / 1024).toFixed(1)} KB`;
-	}
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+/** True when the keyboard target is a form/interactive element (Space types/activates there). */
+function isInteractiveTarget(target: EventTarget | null): boolean {
+	return (
+		target instanceof HTMLElement &&
+		Boolean(
+			target.closest(
+				'input, textarea, select, button, a, video, [contenteditable="true"]'
+			)
+		)
+	);
 }
 
-/** Minimal detail view: preview/poster/sanitized-SVG on the stage token. */
+/**
+ * Detail workspace: stage preview (bg-stage token) beside the inspector —
+ * docked at ≥1280, a right Sheet at 768–1279, a bottom Sheet under the
+ * full-route preview below 768. Space opens QuickLook; the single-Item
+ * original downloads byte-identical from the media endpoint.
+ */
 function ItemPage() {
 	const { itemId } = Route.useParams();
 	const item = useQuery(itemQueryOptions(itemId));
+	const mode = useInspectorMode();
+	const [sheetOpen, setSheetOpen] = useState(false);
+	const [quickLookOpen, setQuickLookOpen] = useState(false);
 	const isLoading: boolean = item.isPending;
 
+	const openQuickLook = useCallback(() => {
+		setQuickLookOpen(true);
+	}, []);
+	const closeQuickLook = useCallback(() => {
+		setQuickLookOpen(false);
+	}, []);
+	const openSheet = useCallback(() => {
+		setSheetOpen(true);
+	}, []);
+	const closeSheet = useCallback(() => {
+		setSheetOpen(false);
+	}, []);
+
+	// Space = QuickLook from detail, unless focus is in a form/control.
+	useEffect(() => {
+		if (!item.data) {
+			return;
+		}
+		function onKeyDown(event: KeyboardEvent): void {
+			if (event.key !== ' ' || event.metaKey || event.ctrlKey || event.altKey) {
+				return;
+			}
+			if (isInteractiveTarget(event.target)) {
+				return;
+			}
+			event.preventDefault();
+			openQuickLook();
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => {
+			window.removeEventListener('keydown', onKeyDown);
+		};
+	}, [item.data, openQuickLook]);
+
+	const { data } = item;
+	const inspector = data ? <InspectorPanel items={[data]} /> : null;
+
 	return (
-		<main className='mx-auto flex max-w-5xl flex-col gap-4 p-6'>
-			<Link
-				className='text-primary flex w-fit items-center gap-1 text-sm hover:underline'
-				to='/'
-			>
-				<IconArrowLeft aria-hidden='true' className='size-4' />
-				{en.detail.back}
-			</Link>
+		<main className='mx-auto flex max-w-6xl flex-col gap-4 p-4 sm:p-6'>
+			<div className='flex flex-wrap items-center gap-2'>
+				<Link
+					className='text-primary flex w-fit items-center gap-1 text-sm hover:underline'
+					to='/'
+				>
+					<IconArrowLeft aria-hidden='true' className='size-4' />
+					{en.detail.back}
+				</Link>
+				{data ? (
+					<span className='ml-auto flex items-center gap-2'>
+						<span className='text-meta text-muted-foreground hidden sm:block'>
+							{en.detail.quickLookHint}
+						</span>
+						{mode === 'docked' ? null : (
+							<Button
+								onClick={openSheet}
+								size='sm'
+								type='button'
+								variant='outline'
+							>
+								{en.inspector.open}
+							</Button>
+						)}
+						<a
+							className={buttonVariants({ size: 'sm' })}
+							download
+							href={downloadUrl(data.id)}
+						>
+							<IconDownload aria-hidden='true' className='size-4' />
+							{en.detail.downloadOriginal}
+						</a>
+					</span>
+				) : null}
+			</div>
+
 			{isLoading ? (
 				<Skeleton className='rounded-panel h-96' />
-			) : item.isError || !item.data ? (
-				<p className='text-muted-foreground text-sm'>{en.detail.notFound}</p>
-			) : (
-				<>
-					<div className='rounded-panel bg-stage p-4'>
-						<img
-							alt={item.data.title || en.gallery.itemTitleFallback}
-							className='rounded-tile mx-auto max-h-[70vh] w-auto object-contain'
-							height={item.data.height ?? 800}
-							src={mediaUrl(item.data.id, previewDerivativeFor(item.data))}
-							width={item.data.width ?? 1200}
-						/>
-					</div>
-					<h1 className='text-xl font-semibold'>
-						{item.data.title || en.gallery.itemTitleFallback}
-					</h1>
-					<p className='text-meta text-muted-foreground'>
-						{item.data.width && item.data.height
-							? `${en.detail.dims(item.data.width, item.data.height)} · `
-							: ''}
-						{item.data.ext} · {formatBytes(item.data.size_bytes)}
-					</p>
-					{item.data.tags.length > 0 ? (
-						<div className='flex flex-wrap gap-1.5'>
-							{item.data.tags.map((tag) => (
-								<span
-									className='rounded-chip border-border text-meta border px-2 py-0.5'
-									key={tag}
-								>
-									{tag}
-								</span>
-							))}
+			) : data ? (
+				<div className='flex items-start gap-4'>
+					<div className='flex min-w-0 flex-1 flex-col gap-3'>
+						<div className='rounded-panel bg-stage p-4'>
+							<ItemPreview item={data} />
 						</div>
-					) : null}
-				</>
+						<h1 className='text-xl font-semibold'>
+							{data.title || en.gallery.itemTitleFallback}
+						</h1>
+						<p className='text-meta text-muted-foreground'>
+							{data.width && data.height
+								? `${en.detail.dims(data.width, data.height)} · `
+								: ''}
+							{data.ext} · {formatBytes(data.size_bytes)}
+						</p>
+					</div>
+					<InspectorHost mode={mode} onClose={closeSheet} open={sheetOpen}>
+						{inspector}
+					</InspectorHost>
+				</div>
+			) : (
+				<p className='text-muted-foreground text-sm'>{en.detail.notFound}</p>
 			)}
+
+			{data && quickLookOpen ? (
+				<QuickLookOverlay item={data} onClose={closeQuickLook} />
+			) : null}
 		</main>
 	);
 }

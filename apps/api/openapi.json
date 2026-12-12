@@ -548,6 +548,57 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Patch Item Endpoint",
+        "description": "Apply an editable-set metadata patch; immutable fields reject whole.",
+        "operationId": "patch_item_endpoint_items__item_id__patch",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/folders": {
@@ -772,6 +823,125 @@
         }
       }
     },
+    "/items/bulk": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Bulk Items Endpoint",
+        "description": "Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).",
+        "operationId": "bulk_items_endpoint_items_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkItemsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tags": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List Tags Endpoint",
+        "description": "Canonical tags with aliases (read scope) \u2014 inspector tag suggestions.",
+        "operationId": "list_tags_endpoint_tags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Tags Endpoint Tags Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/items/{item_id}/original": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Serve Original",
+        "description": "Serve the byte-identical original: sniffed type, nosniff, range-capable.\n\nRead scope (Owner-session cookie or `read` Bearer). Inline by default\n(video playback / animated GIF); `?download=1` forces attachment with\nthe submitted filename. Registered before the derivative route so\n`original` never resolves as a derivative name.",
+        "operationId": "serve_original_media_items__item_id__original_get",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Download"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/media/items/{item_id}/{derivative}": {
       "get": {
         "tags": [
@@ -876,6 +1046,99 @@
           "file"
         ],
         "title": "Body_upload_zip_imports_zip_post"
+      },
+      "BulkItemsRequest": {
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Item Ids"
+          },
+          "favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorite"
+          },
+          "add_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Add Tags"
+          },
+          "remove_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Remove Tags"
+          },
+          "add_folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Add Folder Ids"
+          },
+          "remove_folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Remove Folder Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_ids"
+        ],
+        "title": "BulkItemsRequest",
+        "description": "POST /items/bulk body: aggregate Favorite/tag/Folder membership ops."
+      },
+      "BulkItemsResponse": {
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Item Ids"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorite"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_ids",
+          "count"
+        ],
+        "title": "BulkItemsResponse",
+        "description": "POST /items/bulk result: the Items the ops were applied to."
       },
       "FacetEntry": {
         "properties": {
@@ -1129,6 +1392,86 @@
         ],
         "title": "ItemAIStateResponse",
         "description": "One per-Item AI state row (the partial-index inputs, queryable)."
+      },
+      "ItemPatchRequest": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorite"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "ItemPatchRequest",
+        "description": "PATCH /items/{id} body: editable fields only (extras rejected downstream).\n\n`extra=\"allow\"` keeps unknown/immutable keys visible so the service\nlayer rejects them whole with `immutable_field` instead of the patch\nsilently dropping them."
       },
       "ItemResponse": {
         "properties": {
@@ -1690,6 +2033,34 @@
         ],
         "title": "SmartFolderRunResponse",
         "description": "SmartFolder run: the folder plus its live page."
+      },
+      "TagResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases"
+        ],
+        "title": "TagResponse",
+        "description": "One canonical tag + its TagAliases (inspector suggestions)."
       },
       "TokenCreateRequest": {
         "properties": {

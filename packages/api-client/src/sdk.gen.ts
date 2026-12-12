@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostErrors, CreateSmartFolderEndpointSmartFoldersPostResponses, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostErrors, FacetCountsEndpointSearchFacetsPostResponses, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetErrors, FacetCountsGetEndpointSearchFacetsGetResponses, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetErrors, GetItemEndpointItemsItemIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostErrors, ImportUrlImportsUrlPostResponses, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetErrors, ItemAiStateJobsItemsItemIdAiStateGetResponses, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponses, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponses, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostErrors, SearchItemsEndpointSearchPostResponses, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ServeDerivativeMediaItemsItemIdDerivativeGetResponses, UploadFileImportsUploadPostData, UploadFileImportsUploadPostErrors, UploadFileImportsUploadPostResponses, UploadZipImportsZipPostData, UploadZipImportsZipPostErrors, UploadZipImportsZipPostResponses } from './types.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostErrors, BulkItemsEndpointItemsBulkPostResponses, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostErrors, CreateSmartFolderEndpointSmartFoldersPostResponses, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostErrors, CreateTokenAuthTokensPostResponses, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteErrors, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponses, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostErrors, FacetCountsEndpointSearchFacetsPostResponses, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetErrors, FacetCountsGetEndpointSearchFacetsGetResponses, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetErrors, GetItemEndpointItemsItemIdGetResponses, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetErrors, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostErrors, ImportUrlImportsUrlPostResponses, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetErrors, ItemAiStateJobsItemsItemIdAiStateGetResponses, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponses, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponses, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponses, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponses, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponses, LoginAuthLoginPostData, LoginAuthLoginPostErrors, LoginAuthLoginPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponses, MeAuthMeGetData, MeAuthMeGetResponses, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchErrors, PatchItemEndpointItemsItemIdPatchResponses, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteErrors, RevokeTokenAuthTokensTokenIdDeleteResponses, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostErrors, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponses, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostErrors, SearchItemsEndpointSearchPostResponses, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetErrors, ServeDerivativeMediaItemsItemIdDerivativeGetResponses, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetErrors, ServeOriginalMediaItemsItemIdOriginalGetResponses, UploadFileImportsUploadPostData, UploadFileImportsUploadPostErrors, UploadFileImportsUploadPostResponses, UploadZipImportsZipPostData, UploadZipImportsZipPostErrors, UploadZipImportsZipPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -175,6 +175,20 @@ export const facetCountsEndpointSearchFacetsPost = <ThrowOnError extends boolean
 export const getItemEndpointItemsItemIdGet = <ThrowOnError extends boolean = false>(options: Options<GetItemEndpointItemsItemIdGetData, ThrowOnError>): RequestResult<GetItemEndpointItemsItemIdGetResponses, GetItemEndpointItemsItemIdGetErrors, ThrowOnError> => (options.client ?? client).get<GetItemEndpointItemsItemIdGetResponses, GetItemEndpointItemsItemIdGetErrors, ThrowOnError>({ url: '/items/{item_id}', ...options });
 
 /**
+ * Patch Item Endpoint
+ *
+ * Apply an editable-set metadata patch; immutable fields reject whole.
+ */
+export const patchItemEndpointItemsItemIdPatch = <ThrowOnError extends boolean = false>(options: Options<PatchItemEndpointItemsItemIdPatchData, ThrowOnError>): RequestResult<PatchItemEndpointItemsItemIdPatchResponses, PatchItemEndpointItemsItemIdPatchErrors, ThrowOnError> => (options.client ?? client).patch<PatchItemEndpointItemsItemIdPatchResponses, PatchItemEndpointItemsItemIdPatchErrors, ThrowOnError>({
+    url: '/items/{item_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List Folders Endpoint
  *
  * List Folders by path (read scope) — minimal read path for jump-to-Folder.
@@ -229,6 +243,39 @@ export const runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost = <ThrowOnEr
         ...options.headers
     }
 });
+
+/**
+ * Bulk Items Endpoint
+ *
+ * Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).
+ */
+export const bulkItemsEndpointItemsBulkPost = <ThrowOnError extends boolean = false>(options: Options<BulkItemsEndpointItemsBulkPostData, ThrowOnError>): RequestResult<BulkItemsEndpointItemsBulkPostResponses, BulkItemsEndpointItemsBulkPostErrors, ThrowOnError> => (options.client ?? client).post<BulkItemsEndpointItemsBulkPostResponses, BulkItemsEndpointItemsBulkPostErrors, ThrowOnError>({
+    url: '/items/bulk',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Tags Endpoint
+ *
+ * Canonical tags with aliases (read scope) — inspector tag suggestions.
+ */
+export const listTagsEndpointTagsGet = <ThrowOnError extends boolean = false>(options?: Options<ListTagsEndpointTagsGetData, ThrowOnError>): RequestResult<ListTagsEndpointTagsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListTagsEndpointTagsGetResponses, unknown, ThrowOnError>({ url: '/tags', ...options });
+
+/**
+ * Serve Original
+ *
+ * Serve the byte-identical original: sniffed type, nosniff, range-capable.
+ *
+ * Read scope (Owner-session cookie or `read` Bearer). Inline by default
+ * (video playback / animated GIF); `?download=1` forces attachment with
+ * the submitted filename. Registered before the derivative route so
+ * `original` never resolves as a derivative name.
+ */
+export const serveOriginalMediaItemsItemIdOriginalGet = <ThrowOnError extends boolean = false>(options: Options<ServeOriginalMediaItemsItemIdOriginalGetData, ThrowOnError>): RequestResult<ServeOriginalMediaItemsItemIdOriginalGetResponses, ServeOriginalMediaItemsItemIdOriginalGetErrors, ThrowOnError> => (options.client ?? client).get<ServeOriginalMediaItemsItemIdOriginalGetResponses, ServeOriginalMediaItemsItemIdOriginalGetErrors, ThrowOnError>({ url: '/media/items/{item_id}/original', ...options });
 
 /**
  * Serve Derivative

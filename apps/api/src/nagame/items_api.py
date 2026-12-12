@@ -1,0 +1,205 @@
+"""Item-edit HTTP adapter (#12): metadata PATCH, bulk ops, tag suggestions.
+
+Thin REST adapter over `nagame.taxonomy` (the single metadata write path):
+edits round-trip through `update_item_metadata`, so the editable set
+(Title/tags/folders/notes/Favorite/source_url) and the immutable-field
+rejection are the service layer's, with provenance/events appended there.
+Auth follows the auth seam: mutations need write scope and, for session
+callers, the CSRF double-submit (Bearer mutations are CSRF-exempt); the
+tag list is read scope. Trash is ticket #13 — no delete here.
+"""
+
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Engine, select
+
+from nagame import taxonomy
+from nagame.auth_api import Principal, require_csrf_token, require_token_scope
+from nagame.media_api import get_engine
+from nagame.search_api import ItemResponse, _item_response
+from nagame.tables import folders as folders_table
+from nagame.tables import items as items_table
+from nagame.taxonomy import (
+    ImmutableFieldError,
+    TaxonomyError,
+    TaxonomyNotFoundError,
+)
+
+EngineDep = Annotated[Engine, Depends(get_engine)]
+
+
+def _library_path(request: Request) -> Path:
+    """Configured library root (meta.json truth lives there)."""
+    return Path(request.app.state.settings.library_path)
+
+
+def _taxonomy_http_error(exc: Exception) -> HTTPException:
+    """Map taxonomy errors: immutable/validation 422, not-found 404."""
+    if isinstance(exc, ImmutableFieldError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "immutable_field", "message": str(exc)},
+        )
+    if isinstance(exc, TaxonomyNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": str(exc)},
+        )
+    if isinstance(exc, TaxonomyError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "validation_error", "message": str(exc)},
+        )
+    raise exc
+
+
+def _require_live_item(engine: Engine, item_id: str) -> None:
+    """404 unless the Item exists and is not trashed."""
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(items_table.c.id).where(
+                items_table.c.id == item_id, items_table.c.deleted_at.is_(None)
+            )
+        ).first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="item_not_found")
+
+
+class ItemPatchRequest(BaseModel):
+    """PATCH /items/{id} body: editable fields only (extras rejected downstream).
+
+    `extra="allow"` keeps unknown/immutable keys visible so the service
+    layer rejects them whole with `immutable_field` instead of the patch
+    silently dropping them.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    title: str | None = None
+    notes: str | None = None
+    favorite: bool | None = None
+    source_url: str | None = None
+    tags: list[str] | None = None
+    folder_ids: list[str] | None = None
+
+
+class BulkItemsRequest(BaseModel):
+    """POST /items/bulk body: aggregate Favorite/tag/Folder membership ops."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[str] = Field(min_length=1, max_length=1000)
+    favorite: bool | None = None
+    add_tags: list[str] = Field(default_factory=list)
+    remove_tags: list[str] = Field(default_factory=list)
+    add_folder_ids: list[str] = Field(default_factory=list)
+    remove_folder_ids: list[str] = Field(default_factory=list)
+
+
+class BulkItemsResponse(BaseModel):
+    """POST /items/bulk result: the Items the ops were applied to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[str]
+    count: int
+    favorite: bool | None = None
+
+
+class TagResponse(BaseModel):
+    """One canonical tag + its TagAliases (inspector suggestions)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    aliases: list[str]
+
+
+router = APIRouter(tags=["items"])
+
+
+@router.patch("/items/{item_id}", response_model=ItemResponse)
+def patch_item_endpoint(
+    item_id: str,
+    body: ItemPatchRequest,
+    request: Request,
+    engine: EngineDep,
+    principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> ItemResponse:
+    """Apply an editable-set metadata patch; immutable fields reject whole."""
+    _require_live_item(engine, item_id)
+    fields: dict[str, Any] = dict(body.model_dump(exclude_unset=True))
+    fields.update(body.model_extra or {})
+    try:
+        updated = taxonomy.update_item_metadata(
+            _library_path(request),
+            engine,
+            item_id,
+            fields,
+            actor=str(principal.user.id),
+        )
+    except TaxonomyError as exc:  # noqa: B904 - mapped below
+        raise _taxonomy_http_error(exc) from exc
+    return _item_response(updated)
+
+
+@router.post("/items/bulk", response_model=BulkItemsResponse)
+def bulk_items_endpoint(
+    body: BulkItemsRequest,
+    request: Request,
+    engine: EngineDep,
+    principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> BulkItemsResponse:
+    """Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids)."""
+    library = _library_path(request)
+    actor = str(principal.user.id)
+    item_ids = list(dict.fromkeys(body.item_ids))
+    for item_id in item_ids:
+        _require_live_item(engine, item_id)
+    wanted_folders = [*body.add_folder_ids, *body.remove_folder_ids]
+    if wanted_folders:
+        with engine.connect() as conn:
+            found = set(
+                conn.execute(
+                    select(folders_table.c.id).where(folders_table.c.id.in_(wanted_folders))
+                ).scalars()
+            )
+        if set(wanted_folders) - found:
+            missing = sorted(set(wanted_folders) - found)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "not_found", "message": f"folder not found: {missing[0]}"},
+            )
+    try:
+        for item_id in item_ids:
+            if body.favorite is not None:
+                taxonomy.set_favorite(library, engine, item_id, body.favorite, actor=actor)
+            if body.add_tags:
+                taxonomy.add_item_tags(library, engine, item_id, body.add_tags, actor=actor)
+            if body.remove_tags:
+                taxonomy.remove_item_tags(library, engine, item_id, body.remove_tags, actor=actor)
+            for folder_id in body.add_folder_ids:
+                taxonomy.add_item_to_folder(library, engine, item_id, folder_id)
+            for folder_id in body.remove_folder_ids:
+                taxonomy.remove_item_from_folder(library, engine, item_id, folder_id)
+    except TaxonomyError as exc:  # noqa: B904 - mapped below
+        raise _taxonomy_http_error(exc) from exc
+    return BulkItemsResponse(item_ids=item_ids, count=len(item_ids), favorite=body.favorite)
+
+
+@router.get("/tags", response_model=list[TagResponse])
+def list_tags_endpoint(
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("read"))],
+) -> list[TagResponse]:
+    """Canonical tags with aliases (read scope) — inspector tag suggestions."""
+    return [
+        TagResponse(id=record.id, name=record.name, aliases=list(record.aliases))
+        for record in taxonomy.list_tags(engine)
+    ]
