@@ -8,7 +8,9 @@ from tempfile import NamedTemporaryFile
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
 
+from nagame.auth_api import router as auth_router
 from nagame.config import Settings
 
 
@@ -40,6 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="nagame", lifespan=lifespan, docs_url=None)
     app.state.settings = resolved
+    # Engine/sessionmaker creation never connects (no-DB export stays valid).
+    app.state.session_factory = sessionmaker(
+        bind=create_engine(resolved.database_url), expire_on_commit=False
+    )
+    app.include_router(auth_router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:

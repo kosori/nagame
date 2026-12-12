@@ -3,3 +3,297 @@
 export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
+
+/**
+ * HTTPValidationError
+ */
+export type HttpValidationError = {
+    /**
+     * Detail
+     */
+    detail?: Array<ValidationError>;
+};
+
+/**
+ * LoginRequest
+ *
+ * Login credentials (username is the CLI-provisioned Owner name).
+ */
+export type LoginRequest = {
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
+ * MeResponse
+ *
+ * Current principal as seen by the client.
+ */
+export type MeResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Role
+     */
+    role: string;
+    /**
+     * Auth Kind
+     */
+    auth_kind: string;
+    /**
+     * Scope
+     */
+    scope?: string | null;
+};
+
+/**
+ * TokenCreateRequest
+ *
+ * Create a scoped API token.
+ */
+export type TokenCreateRequest = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Scope
+     */
+    scope: 'read' | 'add' | 'write';
+};
+
+/**
+ * TokenCreateResponse
+ *
+ * Token metadata plus the raw show-once value, returned only here.
+ */
+export type TokenCreateResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Scope
+     */
+    scope: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Used At
+     */
+    last_used_at?: string | null;
+    /**
+     * Revoked At
+     */
+    revoked_at?: string | null;
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
+ * TokenResponse
+ *
+ * Token metadata (never the raw value or its hash).
+ */
+export type TokenResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Scope
+     */
+    scope: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Used At
+     */
+    last_used_at?: string | null;
+    /**
+     * Revoked At
+     */
+    revoked_at?: string | null;
+};
+
+/**
+ * ValidationError
+ */
+export type ValidationError = {
+    /**
+     * Location
+     */
+    loc: Array<string | number>;
+    /**
+     * Message
+     */
+    msg: string;
+    /**
+     * Error Type
+     */
+    type: string;
+    /**
+     * Input
+     */
+    input?: unknown;
+    /**
+     * Context
+     */
+    ctx?: {
+        [key: string]: unknown;
+    };
+};
+
+export type LoginAuthLoginPostData = {
+    body: LoginRequest;
+    path?: never;
+    query?: never;
+    url: '/auth/login';
+};
+
+export type LoginAuthLoginPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LoginAuthLoginPostError = LoginAuthLoginPostErrors[keyof LoginAuthLoginPostErrors];
+
+export type LoginAuthLoginPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type LogoutAuthLogoutPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/logout';
+};
+
+export type LogoutAuthLogoutPostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LogoutAuthLogoutPostResponse = LogoutAuthLogoutPostResponses[keyof LogoutAuthLogoutPostResponses];
+
+export type MeAuthMeGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/me';
+};
+
+export type MeAuthMeGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MeResponse;
+};
+
+export type MeAuthMeGetResponse = MeAuthMeGetResponses[keyof MeAuthMeGetResponses];
+
+export type ListTokensAuthTokensGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/tokens';
+};
+
+export type ListTokensAuthTokensGetResponses = {
+    /**
+     * Response List Tokens Auth Tokens Get
+     *
+     * Successful Response
+     */
+    200: Array<TokenResponse>;
+};
+
+export type ListTokensAuthTokensGetResponse = ListTokensAuthTokensGetResponses[keyof ListTokensAuthTokensGetResponses];
+
+export type CreateTokenAuthTokensPostData = {
+    body: TokenCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/auth/tokens';
+};
+
+export type CreateTokenAuthTokensPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateTokenAuthTokensPostError = CreateTokenAuthTokensPostErrors[keyof CreateTokenAuthTokensPostErrors];
+
+export type CreateTokenAuthTokensPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: TokenCreateResponse;
+};
+
+export type CreateTokenAuthTokensPostResponse = CreateTokenAuthTokensPostResponses[keyof CreateTokenAuthTokensPostResponses];
+
+export type RevokeTokenAuthTokensTokenIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Token Id
+         */
+        token_id: string;
+    };
+    query?: never;
+    url: '/auth/tokens/{token_id}';
+};
+
+export type RevokeTokenAuthTokensTokenIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RevokeTokenAuthTokensTokenIdDeleteError = RevokeTokenAuthTokensTokenIdDeleteErrors[keyof RevokeTokenAuthTokensTokenIdDeleteErrors];
+
+export type RevokeTokenAuthTokensTokenIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RevokeTokenAuthTokensTokenIdDeleteResponse = RevokeTokenAuthTokensTokenIdDeleteResponses[keyof RevokeTokenAuthTokensTokenIdDeleteResponses];
