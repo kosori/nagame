@@ -5,6 +5,34 @@ export type ClientOptions = {
 };
 
 /**
+ * Body_upload_file_imports_upload_post
+ */
+export type BodyUploadFileImportsUploadPost = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+};
+
+/**
+ * Body_upload_zip_imports_zip_post
+ */
+export type BodyUploadZipImportsZipPost = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+};
+
+/**
  * FacetEntry
  *
  * One non-zero facet value + count.
@@ -78,6 +106,78 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * ImportResponse
+ *
+ * Ingest summary returned by every imports endpoint.
+ */
+export type ImportResponse = {
+    /**
+     * Batch Id
+     */
+    batch_id: string;
+    /**
+     * New Items
+     */
+    new_items: number;
+    /**
+     * Duplicates
+     */
+    duplicates: Array<string>;
+    /**
+     * Errors
+     */
+    errors: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Folders Created
+     */
+    folders_created: number;
+    /**
+     * Items
+     */
+    items: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Disk Level
+     */
+    disk_level: string;
+};
+
+/**
+ * ItemAIStateResponse
+ *
+ * One per-Item AI state row (the partial-index inputs, queryable).
+ */
+export type ItemAiStateResponse = {
+    /**
+     * Item Id
+     */
+    item_id: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Model Rev
+     */
+    model_rev?: string | null;
+    /**
+     * Reason
+     */
+    reason?: string | null;
 };
 
 /**
@@ -194,6 +294,40 @@ export type ItemResponse = {
      * Tags
      */
     tags: Array<string>;
+};
+
+/**
+ * JobsStatusResponse
+ *
+ * Status for every lane (light + ai), stable shape even when empty.
+ */
+export type JobsStatusResponse = {
+    /**
+     * Lanes
+     */
+    lanes: Array<LaneStatusResponse>;
+};
+
+/**
+ * LaneStatusResponse
+ *
+ * One lane's counts by state plus its pause flag.
+ */
+export type LaneStatusResponse = {
+    /**
+     * Lane
+     */
+    lane: string;
+    /**
+     * Paused
+     */
+    paused: boolean;
+    /**
+     * Counts
+     */
+    counts: {
+        [key: string]: number;
+    };
 };
 
 /**
@@ -464,6 +598,22 @@ export type TokenResponse = {
 };
 
 /**
+ * UrlImportRequest
+ *
+ * URL import submission (SSRF-validated server-side, never client-trusted).
+ */
+export type UrlImportRequest = {
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+};
+
+/**
  * ValidationError
  */
 export type ValidationError = {
@@ -618,6 +768,129 @@ export type RevokeTokenAuthTokensTokenIdDeleteResponses = {
 };
 
 export type RevokeTokenAuthTokensTokenIdDeleteResponse = RevokeTokenAuthTokensTokenIdDeleteResponses[keyof RevokeTokenAuthTokensTokenIdDeleteResponses];
+
+export type JobsStatusJobsStatusGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/jobs/status';
+};
+
+export type JobsStatusJobsStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobsStatusResponse;
+};
+
+export type JobsStatusJobsStatusGetResponse = JobsStatusJobsStatusGetResponses[keyof JobsStatusJobsStatusGetResponses];
+
+export type ItemAiStateJobsItemsItemIdAiStateGetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/jobs/items/{item_id}/ai-state';
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetError = ItemAiStateJobsItemsItemIdAiStateGetErrors[keyof ItemAiStateJobsItemsItemIdAiStateGetErrors];
+
+export type ItemAiStateJobsItemsItemIdAiStateGetResponses = {
+    /**
+     * Response Item Ai State Jobs Items  Item Id  Ai State Get
+     *
+     * Successful Response
+     */
+    200: Array<ItemAiStateResponse>;
+};
+
+export type ItemAiStateJobsItemsItemIdAiStateGetResponse = ItemAiStateJobsItemsItemIdAiStateGetResponses[keyof ItemAiStateJobsItemsItemIdAiStateGetResponses];
+
+export type UploadFileImportsUploadPostData = {
+    body: BodyUploadFileImportsUploadPost;
+    path?: never;
+    query?: never;
+    url: '/imports/upload';
+};
+
+export type UploadFileImportsUploadPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UploadFileImportsUploadPostError = UploadFileImportsUploadPostErrors[keyof UploadFileImportsUploadPostErrors];
+
+export type UploadFileImportsUploadPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type UploadFileImportsUploadPostResponse = UploadFileImportsUploadPostResponses[keyof UploadFileImportsUploadPostResponses];
+
+export type ImportUrlImportsUrlPostData = {
+    body: UrlImportRequest;
+    path?: never;
+    query?: never;
+    url: '/imports/url';
+};
+
+export type ImportUrlImportsUrlPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ImportUrlImportsUrlPostError = ImportUrlImportsUrlPostErrors[keyof ImportUrlImportsUrlPostErrors];
+
+export type ImportUrlImportsUrlPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type ImportUrlImportsUrlPostResponse = ImportUrlImportsUrlPostResponses[keyof ImportUrlImportsUrlPostResponses];
+
+export type UploadZipImportsZipPostData = {
+    body: BodyUploadZipImportsZipPost;
+    path?: never;
+    query?: never;
+    url: '/imports/zip';
+};
+
+export type UploadZipImportsZipPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UploadZipImportsZipPostError = UploadZipImportsZipPostErrors[keyof UploadZipImportsZipPostErrors];
+
+export type UploadZipImportsZipPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportResponse;
+};
+
+export type UploadZipImportsZipPostResponse = UploadZipImportsZipPostResponses[keyof UploadZipImportsZipPostResponses];
 
 export type SearchItemsEndpointSearchPostData = {
     body: SearchRequest;

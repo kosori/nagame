@@ -185,6 +185,201 @@
         }
       }
     },
+    "/jobs/status": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Jobs Status",
+        "description": "Per-lane queued/running/done/failed/cancelled counts + pause flags.",
+        "operationId": "jobs_status_jobs_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/items/{item_id}/ai-state": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Item Ai State",
+        "description": "AI state rows for one Item (empty list when none exist).",
+        "operationId": "item_ai_state_jobs_items__item_id__ai_state_get",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemAIStateResponse"
+                  },
+                  "title": "Response Item Ai State Jobs Items  Item Id  Ai State Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/upload": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload File",
+        "description": "Single-file web upload (1 GiB cap, streamed). Owner session or add/write token.",
+        "operationId": "upload_file_imports_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_file_imports_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/url": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import Url",
+        "description": "SSRF-guarded URL import. All fetch failures are one generic 400.",
+        "operationId": "import_url_imports_url_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrlImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/zip": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Upload Zip",
+        "description": "Zip upload: streamed to staging under the upload cap, quota-extracted.",
+        "operationId": "upload_zip_imports_zip_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_zip_imports_zip_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/search": {
       "post": {
         "tags": [
@@ -511,6 +706,58 @@
   },
   "components": {
     "schemas": {
+      "Body_upload_file_imports_upload_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_file_imports_upload_post"
+      },
+      "Body_upload_zip_imports_zip_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_zip_imports_zip_post"
+      },
       "FacetEntry": {
         "properties": {
           "value": {
@@ -621,6 +868,112 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportResponse": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "new_items": {
+            "type": "integer",
+            "title": "New Items"
+          },
+          "duplicates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Duplicates"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "folders_created": {
+            "type": "integer",
+            "title": "Folders Created"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "disk_level": {
+            "type": "string",
+            "title": "Disk Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "new_items",
+          "duplicates",
+          "errors",
+          "folders_created",
+          "items",
+          "disk_level"
+        ],
+        "title": "ImportResponse",
+        "description": "Ingest summary returned by every imports endpoint."
+      },
+      "ItemAIStateResponse": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "model_rev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Rev"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "kind",
+          "status",
+          "attempts"
+        ],
+        "title": "ItemAIStateResponse",
+        "description": "One per-Item AI state row (the partial-index inputs, queryable)."
       },
       "ItemResponse": {
         "properties": {
@@ -836,6 +1189,50 @@
         ],
         "title": "ItemResponse",
         "description": "One searched Item (projection fields + canonical tag names)."
+      },
+      "JobsStatusResponse": {
+        "properties": {
+          "lanes": {
+            "items": {
+              "$ref": "#/components/schemas/LaneStatusResponse"
+            },
+            "type": "array",
+            "title": "Lanes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lanes"
+        ],
+        "title": "JobsStatusResponse",
+        "description": "Status for every lane (light + ai), stable shape even when empty."
+      },
+      "LaneStatusResponse": {
+        "properties": {
+          "lane": {
+            "type": "string",
+            "title": "Lane"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lane",
+          "paused",
+          "counts"
+        ],
+        "title": "LaneStatusResponse",
+        "description": "One lane's counts by state plus its pause flag."
       },
       "LoginRequest": {
         "properties": {
@@ -1279,6 +1676,33 @@
         ],
         "title": "TokenResponse",
         "description": "Token metadata (never the raw value or its hash)."
+      },
+      "UrlImportRequest": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "UrlImportRequest",
+        "description": "URL import submission (SSRF-validated server-side, never client-trusted)."
       },
       "ValidationError": {
         "properties": {

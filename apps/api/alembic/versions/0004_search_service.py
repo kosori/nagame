@@ -1,7 +1,7 @@
 """search service: items.search_tsv/tags_text, trgm/GIN indexes, smart_folders
 
 Revision ID: 0004_search_service
-Revises: 0003_owner_auth
+Revises: 0004_jobs_lanes (chained at #9 merge into integration; originally 0003)
 
 `search_tsv` is generated from Title/submitted filename plus `tags_text`,
 a denormalized column maintained by triggers on item_tags (canonical tag
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0004_search_service"
-down_revision: str | None = "0003_owner_auth"
+down_revision: str | None = "0004_jobs_lanes"
 branch_labels: str | None = None
 depends_on: str | None = None
 

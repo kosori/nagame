@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, listSmartFoldersEndpointSmartFoldersGet, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost } from '../sdk.gen';
-import type { CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse } from '../types.gen';
+import { createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listSmartFoldersEndpointSmartFoldersGet, listTokensAuthTokensGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
+import type { CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
 
 /**
  * Login
@@ -145,6 +145,103 @@ export const revokeTokenAuthTokensTokenIdDeleteMutation = (options?: Partial<Opt
     const mutationOptions: UseMutationOptions<RevokeTokenAuthTokensTokenIdDeleteResponse, RevokeTokenAuthTokensTokenIdDeleteError, Options<RevokeTokenAuthTokensTokenIdDeleteData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await revokeTokenAuthTokensTokenIdDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const jobsStatusJobsStatusGetQueryKey = (options?: Options<JobsStatusJobsStatusGetData>) => createQueryKey('jobsStatusJobsStatusGet', options);
+
+/**
+ * Jobs Status
+ *
+ * Per-lane queued/running/done/failed/cancelled counts + pause flags.
+ */
+export const jobsStatusJobsStatusGetOptions = (options?: Options<JobsStatusJobsStatusGetData>) => queryOptions<JobsStatusJobsStatusGetResponse, DefaultError, JobsStatusJobsStatusGetResponse, ReturnType<typeof jobsStatusJobsStatusGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await jobsStatusJobsStatusGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: jobsStatusJobsStatusGetQueryKey(options)
+});
+
+export const itemAiStateJobsItemsItemIdAiStateGetQueryKey = (options: Options<ItemAiStateJobsItemsItemIdAiStateGetData>) => createQueryKey('itemAiStateJobsItemsItemIdAiStateGet', options);
+
+/**
+ * Item Ai State
+ *
+ * AI state rows for one Item (empty list when none exist).
+ */
+export const itemAiStateJobsItemsItemIdAiStateGetOptions = (options: Options<ItemAiStateJobsItemsItemIdAiStateGetData>) => queryOptions<ItemAiStateJobsItemsItemIdAiStateGetResponse, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, ReturnType<typeof itemAiStateJobsItemsItemIdAiStateGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await itemAiStateJobsItemsItemIdAiStateGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: itemAiStateJobsItemsItemIdAiStateGetQueryKey(options)
+});
+
+/**
+ * Upload File
+ *
+ * Single-file web upload (1 GiB cap, streamed). Owner session or add/write token.
+ */
+export const uploadFileImportsUploadPostMutation = (options?: Partial<Options<UploadFileImportsUploadPostData>>): UseMutationOptions<UploadFileImportsUploadPostResponse, UploadFileImportsUploadPostError, Options<UploadFileImportsUploadPostData>> => {
+    const mutationOptions: UseMutationOptions<UploadFileImportsUploadPostResponse, UploadFileImportsUploadPostError, Options<UploadFileImportsUploadPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await uploadFileImportsUploadPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Import Url
+ *
+ * SSRF-guarded URL import. All fetch failures are one generic 400.
+ */
+export const importUrlImportsUrlPostMutation = (options?: Partial<Options<ImportUrlImportsUrlPostData>>): UseMutationOptions<ImportUrlImportsUrlPostResponse, ImportUrlImportsUrlPostError, Options<ImportUrlImportsUrlPostData>> => {
+    const mutationOptions: UseMutationOptions<ImportUrlImportsUrlPostResponse, ImportUrlImportsUrlPostError, Options<ImportUrlImportsUrlPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await importUrlImportsUrlPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Upload Zip
+ *
+ * Zip upload: streamed to staging under the upload cap, quota-extracted.
+ */
+export const uploadZipImportsZipPostMutation = (options?: Partial<Options<UploadZipImportsZipPostData>>): UseMutationOptions<UploadZipImportsZipPostResponse, UploadZipImportsZipPostError, Options<UploadZipImportsZipPostData>> => {
+    const mutationOptions: UseMutationOptions<UploadZipImportsZipPostResponse, UploadZipImportsZipPostError, Options<UploadZipImportsZipPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await uploadZipImportsZipPost({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

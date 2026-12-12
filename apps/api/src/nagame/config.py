@@ -13,3 +13,17 @@ class Settings(BaseSettings):
     inbox_path: str = "/var/lib/nagame/inbox"
     # True only behind a host-locked origin: session cookie gets the __Host- prefix.
     cookie_host_locked: bool = False
+    job_poll_seconds: float = 1.0
+    job_lease_seconds: float = 300.0
+    job_backoff_base_seconds: float = 1.0
+    job_max_attempts: int = 3
+    # worker-ai load gate: pause AI claiming above this load average
+    # (None = one runnable per CPU core); disabled entirely when False.
+    ai_gate_enabled: bool = True
+    ai_max_load_average: float | None = None
+    # Ingress caps (#10): spec defaults, overridable for tests/ops.
+    upload_max_bytes: int = 1024**3
+    url_max_bytes: int = 200 * 1024**2
+    zip_max_uncompressed_bytes: int = 1024**3
+    zip_max_entries: int = 10_000
+    zip_max_ratio: float = 100.0
