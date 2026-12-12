@@ -1,24 +1,34 @@
 import type {
 	BulkItemsRequest,
 	BulkItemsResponse,
+	BulkTrashResponse,
+	EmptyTrashResponse,
 	FacetsResponse,
 	FolderResponse,
 	ItemResponse,
 	MeResponse,
 	SearchResponse,
 	TagResponse,
+	TrashListResponse,
+	TrashPreviewResponse,
 } from '@nagame/api-client';
 import {
 	bulkItemsEndpointItemsBulkPost,
+	bulkTrashEndpointItemsBulkTrashPost,
+	emptyTrashEndpointTrashEmptyPost,
 	facetCountsEndpointSearchFacetsPost,
 	getItemEndpointItemsItemIdGet,
 	listFoldersEndpointFoldersGet,
 	listTagsEndpointTagsGet,
+	listTrashEndpointTrashGet,
 	loginAuthLoginPost,
 	logoutAuthLogoutPost,
 	meAuthMeGet,
 	patchItemEndpointItemsItemIdPatch,
+	restoreItemEndpointItemsItemIdRestorePost,
 	searchItemsEndpointSearchPost,
+	trashItemEndpointItemsItemIdTrashPost,
+	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import type { LibrarySearch } from './search-params';
@@ -240,6 +250,96 @@ export async function bulkUpdateItems(
 	});
 	if (!data) {
 		throw new Error('bulk update failed');
+	}
+	return data;
+}
+
+/** One paginated Trash view page (oldest trashed first, with countdowns). */
+export function trashQueryOptions(limit: number, offset: number) {
+	return queryOptions({
+		queryKey: ['trash.list', limit, offset] as const,
+		queryFn: async (): Promise<TrashListResponse> => {
+			const { data } = await listTrashEndpointTrashGet({
+				query: { limit, offset },
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('trash failed');
+			}
+			return data;
+		},
+	});
+}
+
+/** Empty-trash dry-run preview: total trashed vs 30-day purge eligible. */
+export function trashPreviewQueryOptions() {
+	return queryOptions({
+		queryKey: ['trash.preview'] as const,
+		queryFn: async (): Promise<TrashPreviewResponse> => {
+			const { data } = await trashPreviewEndpointTrashPreviewGet({
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('trash preview failed');
+			}
+			return data;
+		},
+	});
+}
+
+/** Soft-delete one Item (write scope + CSRF; already trashed is a no-op). */
+export async function trashItem(itemId: string): Promise<ItemResponse> {
+	const { data } = await trashItemEndpointItemsItemIdTrashPost({
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		path: { item_id: itemId },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('trash failed');
+	}
+	return data;
+}
+
+/** Restore one trashed Item as-was (write scope + CSRF). */
+export async function restoreItem(itemId: string): Promise<ItemResponse> {
+	const { data } = await restoreItemEndpointItemsItemIdRestorePost({
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		path: { item_id: itemId },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('restore failed');
+	}
+	return data;
+}
+
+/** Soft-delete a whole selection (write scope + CSRF; all-or-404). */
+export async function bulkTrashItems(
+	itemIds: string[]
+): Promise<BulkTrashResponse> {
+	const { data } = await bulkTrashEndpointItemsBulkTrashPost({
+		body: { item_ids: itemIds },
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('bulk trash failed');
+	}
+	return data;
+}
+
+/**
+ * Permanently empty trash (Owner session + CSRF only, never tokens).
+ * The caller gates on the typed confirmation; the server re-checks it.
+ */
+export async function emptyTrash(confirm: string): Promise<EmptyTrashResponse> {
+	const { data } = await emptyTrashEndpointTrashEmptyPost({
+		body: { confirm },
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('empty trash failed');
 	}
 	return data;
 }

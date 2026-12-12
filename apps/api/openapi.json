@@ -599,6 +599,40 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Hard Delete Item Endpoint",
+        "description": "Hard-delete one Item: files+meta+projection (Owner session only, never tokens).\n\nApplies to live or trashed Items alike \u2014 the Owner session is the\ndeliberate, rare path; automated purge flows go through Trash.",
+        "operationId": "hard_delete_item_endpoint_items__item_id__delete",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/folders": {
@@ -991,6 +1025,255 @@
           }
         }
       }
+    },
+    "/items/{item_id}/trash": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Trash Item Endpoint",
+        "description": "Soft-delete one Item (write scope). Already trashed: 200 no-op.",
+        "operationId": "trash_item_endpoint_items__item_id__trash_post",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/items/{item_id}/restore": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Restore Item Endpoint",
+        "description": "Restore one trashed Item as-was (write scope). Live Item: 200 no-op.",
+        "operationId": "restore_item_endpoint_items__item_id__restore_post",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/items/bulk-trash": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Bulk Trash Endpoint",
+        "description": "Soft-delete every Item (write scope; all-or-404 on unknown ids).",
+        "operationId": "bulk_trash_endpoint_items_bulk_trash_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkTrashResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "List Trash Endpoint",
+        "description": "Paginated trashed Items, oldest first, with purge countdowns (read scope).",
+        "operationId": "list_trash_endpoint_trash_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/preview": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Trash Preview Endpoint",
+        "description": "Dry-run counts: all trashed vs 30-day auto-purge eligible (read scope).",
+        "operationId": "trash_preview_endpoint_trash_preview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/empty": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Empty Trash Endpoint",
+        "description": "Hard-delete ALL trashed Items now (Owner session only).\n\nRequires the exact typed confirmation `{\"confirm\": \"empty\"}`; any\nother value is a 422 and purges nothing. Tokens never pass.",
+        "operationId": "empty_trash_endpoint_trash_empty_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyTrashResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1139,6 +1422,87 @@
         ],
         "title": "BulkItemsResponse",
         "description": "POST /items/bulk result: the Items the ops were applied to."
+      },
+      "BulkTrashRequest": {
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Item Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_ids"
+        ],
+        "title": "BulkTrashRequest",
+        "description": "POST /items/bulk-trash body: Items to soft-delete."
+      },
+      "BulkTrashResponse": {
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Item Ids"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_ids",
+          "count"
+        ],
+        "title": "BulkTrashResponse",
+        "description": "POST /items/bulk-trash result (already-trashed ids included, no-op)."
+      },
+      "EmptyTrashRequest": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "EmptyTrashRequest",
+        "description": "POST /trash/empty body: `confirm` must be exactly \"empty\" (typed confirm)."
+      },
+      "EmptyTrashResponse": {
+        "properties": {
+          "purged_count": {
+            "type": "integer",
+            "title": "Purged Count"
+          },
+          "purged_item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Purged Item Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "purged_count",
+          "purged_item_ids"
+        ],
+        "title": "EmptyTrashResponse",
+        "description": "POST /trash/empty result: every trashed Item hard-deleted."
       },
       "FacetEntry": {
         "properties": {
@@ -2202,6 +2566,295 @@
         ],
         "title": "TokenResponse",
         "description": "Token metadata (never the raw value or its hash)."
+      },
+      "TrashItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "ext": {
+            "type": "string",
+            "title": "Ext"
+          },
+          "mime": {
+            "type": "string",
+            "title": "Mime"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "submitted_filename": {
+            "type": "string",
+            "title": "Submitted Filename"
+          },
+          "filename_mismatch": {
+            "type": "boolean",
+            "title": "Filename Mismatch"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "favorite": {
+            "type": "boolean",
+            "title": "Favorite"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Provenance"
+          },
+          "media": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Media"
+          },
+          "preview_status": {
+            "type": "string",
+            "title": "Preview Status"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbhash"
+          },
+          "folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Folder Ids"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "stack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stack Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "days_remaining": {
+            "type": "integer",
+            "title": "Days Remaining"
+          },
+          "purge_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Purge At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "sha256",
+          "ext",
+          "mime",
+          "size_bytes",
+          "title",
+          "submitted_filename",
+          "filename_mismatch",
+          "favorite",
+          "provenance",
+          "media",
+          "preview_status",
+          "folder_ids",
+          "created_at",
+          "imported_at",
+          "tags",
+          "days_remaining",
+          "purge_at"
+        ],
+        "title": "TrashItemResponse",
+        "description": "One trashed Item plus its purge countdown."
+      },
+      "TrashListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrashItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "TrashListResponse",
+        "description": "GET /trash page: trashed Items (oldest first) + total."
+      },
+      "TrashPreviewResponse": {
+        "properties": {
+          "trashed_count": {
+            "type": "integer",
+            "title": "Trashed Count"
+          },
+          "trashed_bytes": {
+            "type": "integer",
+            "title": "Trashed Bytes"
+          },
+          "eligible_count": {
+            "type": "integer",
+            "title": "Eligible Count"
+          },
+          "eligible_bytes": {
+            "type": "integer",
+            "title": "Eligible Bytes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trashed_count",
+          "trashed_bytes",
+          "eligible_count",
+          "eligible_bytes"
+        ],
+        "title": "TrashPreviewResponse",
+        "description": "Dry-run counts before manual empty-trash (total vs 30d-eligible)."
       },
       "UrlImportRequest": {
         "properties": {

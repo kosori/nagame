@@ -17,6 +17,7 @@ export const en = {
 	nav: {
 		library: 'Library',
 		logout: 'Log out',
+		trash: 'Trash',
 	},
 	search: {
 		placeholder: 'Search',
@@ -110,13 +111,46 @@ export const en = {
 		bulkAddTag: 'Add tag to all',
 		bulkAddFolder: 'Add folder to all',
 		bulkTrash: 'Move to trash',
-		bulkTrashUnavailable:
-			'Trash arrives soon — this action is not available yet.',
+		trashItem: 'Move to trash',
+		trashFailed: 'Could not move to trash — please retry.',
 		clearSelection: 'Clear selection',
 	},
 	quickLook: {
 		close: 'Close QuickLook',
 		label: 'QuickLook preview',
+	},
+	trash: {
+		title: 'Trash',
+		back: 'Back to library',
+		emptyTitle: 'Trash is empty',
+		emptyBody:
+			'Items you move to trash stay here for 30 days, then are permanently deleted. Nothing is in trash right now.',
+		restore: 'Restore',
+		restoring: 'Restoring…',
+		restoreFailed: 'Could not restore — please retry.',
+		daysRemaining: (count: number) =>
+			count === 1
+				? '1 day left before purge'
+				: `${count} days left before purge`,
+		purgeDue: 'Due for purge',
+		trashedOn: 'Trashed',
+		previousPage: 'Previous',
+		nextPage: 'Next',
+		page: (offset: number, total: number) =>
+			`Showing ${offset + 1}–${Math.min(offset + 50, total)} of ${total}`,
+		emptyTrashTitle: 'Empty trash now',
+		emptyTrashBody:
+			'Permanent deletion of every trashed item, files included. First, the preview:',
+		previewTotal: (count: number, bytes: string) =>
+			`${count} trashed (${bytes})`,
+		previewEligible: (count: number) =>
+			`${count} past the 30-day retention (auto-purge eligible)`,
+		confirmLabel: 'Type "empty" to confirm',
+		confirmPlaceholder: 'empty',
+		emptyTrash: 'Empty trash permanently',
+		emptying: 'Emptying…',
+		emptyFailed: 'Could not empty trash — please retry.',
+		loadError: 'Could not load trash. Check the connection and retry.',
 	},
 	notFound: {
 		title: 'Not found',

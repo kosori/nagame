@@ -85,6 +85,62 @@ export type BulkItemsResponse = {
 };
 
 /**
+ * BulkTrashRequest
+ *
+ * POST /items/bulk-trash body: Items to soft-delete.
+ */
+export type BulkTrashRequest = {
+    /**
+     * Item Ids
+     */
+    item_ids: Array<string>;
+};
+
+/**
+ * BulkTrashResponse
+ *
+ * POST /items/bulk-trash result (already-trashed ids included, no-op).
+ */
+export type BulkTrashResponse = {
+    /**
+     * Item Ids
+     */
+    item_ids: Array<string>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * EmptyTrashRequest
+ *
+ * POST /trash/empty body: `confirm` must be exactly "empty" (typed confirm).
+ */
+export type EmptyTrashRequest = {
+    /**
+     * Confirm
+     */
+    confirm: string;
+};
+
+/**
+ * EmptyTrashResponse
+ *
+ * POST /trash/empty result: every trashed Item hard-deleted.
+ */
+export type EmptyTrashResponse = {
+    /**
+     * Purged Count
+     */
+    purged_count: number;
+    /**
+     * Purged Item Ids
+     */
+    purged_item_ids: Array<string>;
+};
+
+/**
  * FacetEntry
  *
  * One non-zero facet value + count.
@@ -731,6 +787,178 @@ export type TokenResponse = {
 };
 
 /**
+ * TrashItemResponse
+ *
+ * One trashed Item plus its purge countdown.
+ */
+export type TrashItemResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Sha256
+     */
+    sha256: string;
+    /**
+     * Ext
+     */
+    ext: string;
+    /**
+     * Mime
+     */
+    mime: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Submitted Filename
+     */
+    submitted_filename: string;
+    /**
+     * Filename Mismatch
+     */
+    filename_mismatch: boolean;
+    /**
+     * Width
+     */
+    width?: number | null;
+    /**
+     * Height
+     */
+    height?: number | null;
+    /**
+     * Duration Ms
+     */
+    duration_ms?: number | null;
+    /**
+     * Favorite
+     */
+    favorite: boolean;
+    /**
+     * Rating
+     */
+    rating?: number | null;
+    /**
+     * Source Url
+     */
+    source_url?: string | null;
+    /**
+     * Notes
+     */
+    notes?: string | null;
+    /**
+     * Provenance
+     */
+    provenance: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Media
+     */
+    media: {
+        [key: string]: unknown;
+    };
+    /**
+     * Preview Status
+     */
+    preview_status: string;
+    /**
+     * Thumbhash
+     */
+    thumbhash?: string | null;
+    /**
+     * Folder Ids
+     */
+    folder_ids: Array<string>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Imported At
+     */
+    imported_at: string;
+    /**
+     * Taken At
+     */
+    taken_at?: string | null;
+    /**
+     * Deleted At
+     */
+    deleted_at?: string | null;
+    /**
+     * Stack Id
+     */
+    stack_id?: string | null;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
+     * Days Remaining
+     */
+    days_remaining: number;
+    /**
+     * Purge At
+     */
+    purge_at: string;
+};
+
+/**
+ * TrashListResponse
+ *
+ * GET /trash page: trashed Items (oldest first) + total.
+ */
+export type TrashListResponse = {
+    /**
+     * Items
+     */
+    items: Array<TrashItemResponse>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+};
+
+/**
+ * TrashPreviewResponse
+ *
+ * Dry-run counts before manual empty-trash (total vs 30d-eligible).
+ */
+export type TrashPreviewResponse = {
+    /**
+     * Trashed Count
+     */
+    trashed_count: number;
+    /**
+     * Trashed Bytes
+     */
+    trashed_bytes: number;
+    /**
+     * Eligible Count
+     */
+    eligible_count: number;
+    /**
+     * Eligible Bytes
+     */
+    eligible_bytes: number;
+};
+
+/**
  * UrlImportRequest
  *
  * URL import submission (SSRF-validated server-side, never client-trusted).
@@ -1107,6 +1335,36 @@ export type FacetCountsEndpointSearchFacetsPostResponses = {
 
 export type FacetCountsEndpointSearchFacetsPostResponse = FacetCountsEndpointSearchFacetsPostResponses[keyof FacetCountsEndpointSearchFacetsPostResponses];
 
+export type HardDeleteItemEndpointItemsItemIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}';
+};
+
+export type HardDeleteItemEndpointItemsItemIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type HardDeleteItemEndpointItemsItemIdDeleteError = HardDeleteItemEndpointItemsItemIdDeleteErrors[keyof HardDeleteItemEndpointItemsItemIdDeleteErrors];
+
+export type HardDeleteItemEndpointItemsItemIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type HardDeleteItemEndpointItemsItemIdDeleteResponse = HardDeleteItemEndpointItemsItemIdDeleteResponses[keyof HardDeleteItemEndpointItemsItemIdDeleteResponses];
+
 export type GetItemEndpointItemsItemIdGetData = {
     body?: never;
     path: {
@@ -1425,3 +1683,163 @@ export type ServeDerivativeMediaItemsItemIdDerivativeGetResponses = {
      */
     200: unknown;
 };
+
+export type TrashItemEndpointItemsItemIdTrashPostData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}/trash';
+};
+
+export type TrashItemEndpointItemsItemIdTrashPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TrashItemEndpointItemsItemIdTrashPostError = TrashItemEndpointItemsItemIdTrashPostErrors[keyof TrashItemEndpointItemsItemIdTrashPostErrors];
+
+export type TrashItemEndpointItemsItemIdTrashPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ItemResponse;
+};
+
+export type TrashItemEndpointItemsItemIdTrashPostResponse = TrashItemEndpointItemsItemIdTrashPostResponses[keyof TrashItemEndpointItemsItemIdTrashPostResponses];
+
+export type RestoreItemEndpointItemsItemIdRestorePostData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}/restore';
+};
+
+export type RestoreItemEndpointItemsItemIdRestorePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RestoreItemEndpointItemsItemIdRestorePostError = RestoreItemEndpointItemsItemIdRestorePostErrors[keyof RestoreItemEndpointItemsItemIdRestorePostErrors];
+
+export type RestoreItemEndpointItemsItemIdRestorePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ItemResponse;
+};
+
+export type RestoreItemEndpointItemsItemIdRestorePostResponse = RestoreItemEndpointItemsItemIdRestorePostResponses[keyof RestoreItemEndpointItemsItemIdRestorePostResponses];
+
+export type BulkTrashEndpointItemsBulkTrashPostData = {
+    body: BulkTrashRequest;
+    path?: never;
+    query?: never;
+    url: '/items/bulk-trash';
+};
+
+export type BulkTrashEndpointItemsBulkTrashPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BulkTrashEndpointItemsBulkTrashPostError = BulkTrashEndpointItemsBulkTrashPostErrors[keyof BulkTrashEndpointItemsBulkTrashPostErrors];
+
+export type BulkTrashEndpointItemsBulkTrashPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: BulkTrashResponse;
+};
+
+export type BulkTrashEndpointItemsBulkTrashPostResponse = BulkTrashEndpointItemsBulkTrashPostResponses[keyof BulkTrashEndpointItemsBulkTrashPostResponses];
+
+export type ListTrashEndpointTrashGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/trash';
+};
+
+export type ListTrashEndpointTrashGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListTrashEndpointTrashGetError = ListTrashEndpointTrashGetErrors[keyof ListTrashEndpointTrashGetErrors];
+
+export type ListTrashEndpointTrashGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TrashListResponse;
+};
+
+export type ListTrashEndpointTrashGetResponse = ListTrashEndpointTrashGetResponses[keyof ListTrashEndpointTrashGetResponses];
+
+export type TrashPreviewEndpointTrashPreviewGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/trash/preview';
+};
+
+export type TrashPreviewEndpointTrashPreviewGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: TrashPreviewResponse;
+};
+
+export type TrashPreviewEndpointTrashPreviewGetResponse = TrashPreviewEndpointTrashPreviewGetResponses[keyof TrashPreviewEndpointTrashPreviewGetResponses];
+
+export type EmptyTrashEndpointTrashEmptyPostData = {
+    body: EmptyTrashRequest;
+    path?: never;
+    query?: never;
+    url: '/trash/empty';
+};
+
+export type EmptyTrashEndpointTrashEmptyPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type EmptyTrashEndpointTrashEmptyPostError = EmptyTrashEndpointTrashEmptyPostErrors[keyof EmptyTrashEndpointTrashEmptyPostErrors];
+
+export type EmptyTrashEndpointTrashEmptyPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: EmptyTrashResponse;
+};
+
+export type EmptyTrashEndpointTrashEmptyPostResponse = EmptyTrashEndpointTrashEmptyPostResponses[keyof EmptyTrashEndpointTrashEmptyPostResponses];

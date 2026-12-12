@@ -5,7 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from '@tanstack/react-query';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
@@ -293,6 +293,9 @@ function LibraryPage() {
 								{me.data.username}
 							</span>
 						) : null}
+						<Link className='text-primary text-sm hover:underline' to='/trash'>
+							{en.nav.trash}
+						</Link>
 						<Button
 							onClick={onLogout}
 							size='sm'
