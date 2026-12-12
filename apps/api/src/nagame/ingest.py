@@ -4,7 +4,8 @@ Truth order per submission: stream-copy to staging while hashing -> SHA-256
 miss allocates a ULID and publishes `meta.json` + `original.<ext>` by atomic
 rename into the shard -> DB projection insert (UNIQUE sha256 arbitrates
 races; the loser discards its staged copy and appends SourceProvenance).
-Duplicates never create a second Item dir; memberships union by leaf Folder.
+Duplicates never create a second Item dir; the taxonomy duplicate-merge
+service unions leaf Folder/tag memberships and fills only empty fields.
 """
 
 import contextlib
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import Engine, delete, insert, select, update
+from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from nagame.store import (
@@ -48,6 +49,7 @@ from nagame.tables import (
     tag_groups,
     tags,
 )
+from nagame.taxonomy import merge_duplicate, resolve_or_create_tag_entries
 
 HIDDEN_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
@@ -383,41 +385,30 @@ def _append_duplicate(
     entry: PlanEntry,
     batch_id: str,
     folder_map: dict[str, str],
+    *,
+    tag_terms: list[str] | None = None,
+    notes: str | None = None,
+    source_url: str | None = None,
 ) -> None:
-    """Append SourceProvenance + union leaf Folder on the existing Item.
+    """Duplicate re-add: delegate to the taxonomy merge service.
 
-    Meta (truth) is rewritten first; the DB projection follows.
+    Unions the leaf Folder (ancestors derive from the tree) plus any
+    drop-context tags, fills empty notes/source_url only, and appends
+    one SourceProvenance entry. Meta (truth) rewrites before the DB.
     """
-    item_dir = item_dir_for(library, str(row["sha256"]), str(row["id"]))
-    meta: dict = json.loads((item_dir / "meta.json").read_text())
-    meta["provenance"] = [
-        *meta.get("provenance", []),
-        _provenance_entry(entry.source_path, batch_id),
-    ]
-    folder_ids: list[str] = list(dict.fromkeys(meta.get("folder_ids", [])))
     leaf_id = folder_map.get(entry.folder_path) if entry.folder_path else None
-    if leaf_id and leaf_id not in folder_ids:
-        folder_ids.append(leaf_id)
-    meta["folder_ids"] = folder_ids
-    atomic_write_json(item_dir / "meta.json", meta)
-    with engine.begin() as conn:
-        conn.execute(
-            update(items)
-            .where(items.c.id == row["id"])
-            .values(provenance=meta["provenance"], folder_ids=folder_ids)
-        )
-        if leaf_id:
-            _insert_link(conn, str(row["id"]), leaf_id)
-        conn.execute(
-            insert(events).values(
-                id=new_ulid(),
-                actor=None,
-                action="item.duplicate_imported",
-                item_id=row["id"],
-                batch_id=batch_id,
-                payload={"origin_path": entry.source_path},
-            )
-        )
+    merge_duplicate(
+        library,
+        engine,
+        str(row["id"]),
+        provenance_entry=_provenance_entry(entry.source_path, batch_id),
+        folder_ids=[leaf_id] if leaf_id else [],
+        tag_terms=tag_terms or [],
+        notes=notes,
+        source_url=source_url,
+        source="import",
+        batch_id=batch_id,
+    )
 
 
 def _insert_link(conn: object, item_id: str, folder_id: str) -> None:
@@ -432,9 +423,20 @@ def _insert_link(conn: object, item_id: str, folder_id: str) -> None:
 
 
 def execute_import(
-    source: Path, library: Path, engine: Engine, batch_id: str | None = None
+    source: Path,
+    library: Path,
+    engine: Engine,
+    batch_id: str | None = None,
+    *,
+    tags: list[str] | None = None,
+    notes: str | None = None,
+    source_url: str | None = None,
 ) -> ImportResult:
-    """Execute a lossless import of a file or folder tree into the library."""
+    """Execute a lossless import of a file or folder tree into the library.
+
+    tags/notes/source_url are drop context: new Items receive them, and
+    duplicate re-adds union/fill through the taxonomy merge service.
+    """
     library = Path(library)
     (library / "items").mkdir(parents=True, exist_ok=True)
     (library / "staging").mkdir(parents=True, exist_ok=True)
@@ -457,9 +459,23 @@ def execute_import(
     by_path, created = _ensure_folders(library, engine, sorted(folder_paths))
     result.folders_created = created
     ordered = [*plan.ingest, *submissions]
+    drop_tag_entries = (
+        resolve_or_create_tag_entries(library, engine, tags, source="import")
+        if tags and ordered
+        else []
+    )
     for entry in ordered:
         try:
-            outcome = _submit_one(library, engine, entry, batch, by_path)
+            outcome = _submit_one(
+                library,
+                engine,
+                entry,
+                batch,
+                by_path,
+                drop_tag_entries=drop_tag_entries,
+                notes=notes,
+                source_url=source_url,
+            )
         except Exception as exc:  # per-file isolation: one bad file never blocks the batch
             result.errors.append({"path": entry.path, "reason": str(exc)})
             continue
@@ -489,7 +505,15 @@ def _folder_of(plan: ImportPlan, alias: dict) -> str | None:
 
 
 def _submit_one(
-    library: Path, engine: Engine, entry: PlanEntry, batch_id: str, folder_map: dict[str, str]
+    library: Path,
+    engine: Engine,
+    entry: PlanEntry,
+    batch_id: str,
+    folder_map: dict[str, str],
+    *,
+    drop_tag_entries: list[dict] | None = None,
+    notes: str | None = None,
+    source_url: str | None = None,
 ) -> str:
     """Stage-copy+hash one file; new Item or duplicate provenance. Returns outcome."""
     staging_dir = Path(tempfile.mkdtemp(dir=library / "staging", prefix="incoming-"))
@@ -502,7 +526,19 @@ def _submit_one(
             hit = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
         if hit is not None:
             staged.unlink(missing_ok=True)  # loser copy discarded, provenance appended
-            _append_duplicate(library, engine, dict(hit), entry, batch_id, folder_map)
+            _append_duplicate(
+                library,
+                engine,
+                dict(hit),
+                entry,
+                batch_id,
+                folder_map,
+                tag_terms=[
+                    str(e.get("term_at_write", e.get("name", ""))) for e in (drop_tag_entries or [])
+                ],
+                notes=notes,
+                source_url=source_url,
+            )
             return "duplicate"
 
         # SHA-256 miss: only now allocate the ULID.
@@ -533,14 +569,14 @@ def _submit_one(
             "duration_ms": None,
             "favorite": False,
             "rating": None,
-            "source_url": None,
-            "notes": None,
+            "source_url": source_url,
+            "notes": notes,
             "provenance": [_provenance_entry(entry.source_path, batch_id)],
             "media": {"kind": sniffed.kind, "previewable": previewable},
             "folder_ids": [fid]
             if entry.folder_path and (fid := folder_map.get(entry.folder_path))
             else [],
-            "tags": [],
+            "tags": [dict(e) for e in (drop_tag_entries or [])],
             "preview_status": "pending" if previewable else "skipped",
             "thumbhash": None,
             "created_at": _now_iso(),
@@ -565,7 +601,19 @@ def _submit_one(
                 winner = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
             if winner is None:
                 raise
-            _append_duplicate(library, engine, dict(winner), entry, batch_id, folder_map)
+            _append_duplicate(
+                library,
+                engine,
+                dict(winner),
+                entry,
+                batch_id,
+                folder_map,
+                tag_terms=[
+                    str(e.get("term_at_write", e.get("name", ""))) for e in (drop_tag_entries or [])
+                ],
+                notes=notes,
+                source_url=source_url,
+            )
             return "duplicate"
         return "new"
     finally:
@@ -604,6 +652,24 @@ def _insert_projection(engine: Engine, meta: dict, entry: PlanEntry, batch_id: s
         )
         for folder_id in meta["folder_ids"]:
             _insert_link(conn, meta["id"], folder_id)
+        for tag_entry in meta.get("tags", []):
+            tag_id = tag_entry.get("tag_id") if isinstance(tag_entry, dict) else None
+            if tag_id:
+                from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                conn.execute(
+                    pg_insert(item_tags)
+                    .values(
+                        item_id=meta["id"],
+                        tag_id=str(tag_id),
+                        source=str(tag_entry.get("source", "import")),
+                        actor=tag_entry.get("actor"),
+                        term_at_write=str(
+                            tag_entry.get("term_at_write", tag_entry.get("name", ""))
+                        ),
+                    )
+                    .on_conflict_do_nothing()
+                )
         if meta["preview_status"] == "pending":
             conn.execute(
                 insert(jobs).values(
@@ -627,7 +693,44 @@ def _insert_projection(engine: Engine, meta: dict, entry: PlanEntry, batch_id: s
         )
 
 
-def _meta_from_row(row: dict) -> dict:
+def _tag_entries_for_item(engine: Engine, item_id: str) -> list[dict]:
+    """Canonical tag entries for one Item from the projection (meta mirror)."""
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                select(
+                    tags.c.id.label("tag_id"),
+                    tags.c.name.label("tag_name"),
+                    item_tags.c.term_at_write,
+                    item_tags.c.source,
+                    item_tags.c.actor,
+                )
+                .join(item_tags, item_tags.c.tag_id == tags.c.id)
+                .where(item_tags.c.item_id == item_id)
+                .order_by(tags.c.name)
+            )
+            .mappings()
+            .all()
+        )
+    return [
+        {
+            "tag_id": str(r["tag_id"]),
+            "name": str(r["tag_name"]),
+            "term_at_write": str(r["term_at_write"]),
+            "source": str(r["source"]),
+            "actor": r["actor"],
+        }
+        for r in rows
+    ]
+
+
+def _meta_tag_names(meta: dict) -> list[str]:
+    """Sorted canonical tag names from a meta.json tags list (names only)."""
+    names = [str(e["name"]) if isinstance(e, dict) else str(e) for e in meta.get("tags", [])]
+    return sorted(names)
+
+
+def _meta_from_row(row: dict, tag_entries: list[dict] | None = None) -> dict:
     """Rebuild a meta dict from a DB projection row (verify/rewrite repair)."""
     return {
         "schema_version": META_VERSION,
@@ -649,7 +752,7 @@ def _meta_from_row(row: dict) -> dict:
         "provenance": row["provenance"] or [],
         "media": row["media"] or {},
         "folder_ids": row["folder_ids"] or [],
-        "tags": [],
+        "tags": tag_entries or [],
         "preview_status": row["preview_status"],
         "thumbhash": row["thumbhash"],
         "created_at": row["created_at"].isoformat()
@@ -677,7 +780,10 @@ def rewrite_meta(library: Path, engine: Engine) -> list[str]:
             continue
         item_dir = item_dir_for(library, str(row["sha256"]), ulid)
         if item_dir.is_dir():
-            atomic_write_json(item_dir / "meta.json", _meta_from_row(dict(row)))
+            atomic_write_json(
+                item_dir / "meta.json",
+                _meta_from_row(dict(row), _tag_entries_for_item(engine, ulid)),
+            )
             fixed.append(ulid)
     return fixed
 
@@ -689,9 +795,16 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
     if staging.is_dir():
         report.staging_orphans = sorted(p.name for p in staging.iterdir())
     db_rows: dict[str, dict] = {}
+    db_tag_names: dict[str, list[str]] = {}
     if engine is not None:
         with engine.connect() as conn:
             db_rows = {str(r["id"]): dict(r) for r in conn.execute(select(items)).mappings()}
+            for r in conn.execute(
+                select(item_tags.c.item_id, tags.c.name)
+                .join(tags, tags.c.id == item_tags.c.tag_id)
+                .order_by(tags.c.name)
+            ).mappings():
+                db_tag_names.setdefault(str(r["item_id"]), []).append(str(r["name"]))
     seen_ids: set[str] = set()
     for item_dir in list_item_dirs(library):
         ulid = item_dir.name
@@ -714,8 +827,14 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
         if row is None:
             if engine is not None:
                 report.unprojected.append(ulid)
-        elif meta.get("provenance") != (row.get("provenance") or []) or meta.get("folder_ids") != (
-            row.get("folder_ids") or []
+        elif (
+            meta.get("provenance") != (row.get("provenance") or [])
+            or meta.get("folder_ids") != (row.get("folder_ids") or [])
+            or meta.get("title") != row.get("title")
+            or meta.get("notes") != row.get("notes")
+            or meta.get("source_url") != row.get("source_url")
+            or bool(meta.get("favorite", False)) != bool(row.get("favorite", False))
+            or _meta_tag_names(meta) != db_tag_names.get(ulid, [])
         ):
             report.stale_meta.append(ulid)
     report.missing_dirs = sorted(set(db_rows) - seen_ids)
@@ -777,8 +896,27 @@ def _registry_from_db(engine: Engine) -> dict:
         for r in conn.execute(select(tag_aliases.c.alias, tag_aliases.c.canonical_tag_id)):
             aliases.setdefault(str(r.canonical_tag_id), []).append(r.alias)
         registry["tags"] = [
-            {"id": r["id"], "name": r["name"], "aliases": aliases.get(str(r["id"]), [])}
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "aliases": sorted(aliases.get(str(r["id"]), [])),
+            }
             for r in tag_rows
+        ]
+        group_members: dict[str, list[str]] = {}
+        for r in conn.execute(
+            select(tag_group_members.c.group_id, tags.c.name)
+            .join(tags, tags.c.id == tag_group_members.c.tag_id)
+            .order_by(tags.c.name)
+        ).mappings():
+            group_members.setdefault(str(r["group_id"]), []).append(str(r["name"]))
+        registry["tag_groups"] = [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "tags": group_members.get(str(r["id"]), []),
+            }
+            for r in conn.execute(select(tag_groups).order_by(tag_groups.c.name)).mappings()
         ]
     return registry
 
@@ -833,11 +971,13 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
         result.folders = len(folder_ids)
 
         tag_by_name: dict[str, str] = {}
+        alias_to_canonical: dict[str, str] = {}
         for tag in registry.get("tags", []):
             conn.execute(insert(tags).values(id=tag["id"], name=tag["name"]))
             tag_by_name[tag["name"]] = str(tag["id"])
             for alias in tag.get("aliases", []):
                 conn.execute(insert(tag_aliases).values(alias=alias, canonical_tag_id=tag["id"]))
+                alias_to_canonical[str(alias)] = str(tag["name"])
         for group in registry.get("tag_groups", []):
             conn.execute(insert(tag_groups).values(id=group["id"], name=group["name"]))
             for tag_name in group.get("tags", []):
@@ -883,16 +1023,31 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                     _insert_link(conn, meta["id"], str(folder_id))
                 else:
                     result.errors.append(f"{meta['id']}: unknown folder {folder_id}")
+            seen_tags: set[str] = set()
             for tag_entry in meta.get("tags", []):
+                raw_term = (
+                    str(tag_entry.get("term_at_write", tag_entry.get("name", "")))
+                    if isinstance(tag_entry, dict)
+                    else str(tag_entry)
+                )
                 name = tag_entry["name"] if isinstance(tag_entry, dict) else str(tag_entry)
-                if name in tag_by_name:
+                canonical = _resolve_registry_tag_name(name, alias_to_canonical)
+                if canonical in tag_by_name and canonical not in seen_tags:
+                    seen_tags.add(canonical)
+                    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
                     conn.execute(
-                        insert(item_tags).values(
+                        pg_insert(item_tags)
+                        .values(
                             item_id=meta["id"],
-                            tag_id=tag_by_name[name],
-                            source="import",
-                            term_at_write=name,
+                            tag_id=tag_by_name[canonical],
+                            source=str(tag_entry.get("source", "import"))
+                            if isinstance(tag_entry, dict)
+                            else "import",
+                            actor=tag_entry.get("actor") if isinstance(tag_entry, dict) else None,
+                            term_at_write=raw_term or canonical,
                         )
+                        .on_conflict_do_nothing()
                     )
             if meta.get("preview_status") == "pending":
                 conn.execute(
@@ -917,6 +1072,16 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
         )
     result.items = len(metas)
     return result
+
+
+def _resolve_registry_tag_name(name: str, alias_to_canonical: dict[str, str]) -> str:
+    """Resolve a registry alias chain to its canonical tag name (cycle-safe)."""
+    current = name
+    seen: set[str] = set()
+    while current in alias_to_canonical and current not in seen:
+        seen.add(current)
+        current = alias_to_canonical[current]
+    return current
 
 
 def _parse_dt(value: object) -> datetime | None:
