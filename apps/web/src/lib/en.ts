@@ -62,6 +62,8 @@ export const en = {
 		cancel: 'Cancel',
 		dateLabel: 'Added after',
 		clearFilters: 'Clear filters',
+		smartFolderNotice: 'SmartFolder links open in a later version',
+		smartFolderClear: 'Dismiss',
 		clearFolder: 'All folders',
 		results: (count: number) => (count === 1 ? '1 item' : `${count} items`),
 	},

@@ -11,6 +11,38 @@ import { en } from './en';
 /** Inspector presentation mode for a viewport width (spec breakpoints). */
 export type InspectorMode = 'docked' | 'sheet' | 'route';
 
+/**
+ * Items to show in the gallery inspector panel (#34): loaded Items in
+ * the effective selection win — local bulk `selectedIds` union the URL
+ * `selectedItem`. When nothing selected is loaded (deep-link/reload),
+ * the by-id detail Item for `selectedItem` is the fallback; a detail
+ * Item for any other id is ignored.
+ */
+export function inspectorPanelItems<T extends Pick<ItemResponse, 'id'>>(input: {
+	loadedItems: readonly T[];
+	selectedIds: ReadonlySet<string>;
+	selectedItem?: string;
+	detailItem?: T;
+}): T[] {
+	const loaded = Array.isArray(input.loadedItems) ? input.loadedItems : [];
+	const effective = new Set(input.selectedIds);
+	if (input.selectedItem) {
+		effective.add(input.selectedItem);
+	}
+	const selected = loaded.filter((entry) => effective.has(entry.id));
+	if (selected.length > 0) {
+		return selected;
+	}
+	if (
+		input.selectedItem &&
+		input.detailItem &&
+		input.detailItem.id === input.selectedItem
+	) {
+		return [input.detailItem];
+	}
+	return [];
+}
+
 /** ≥1280 docked always-on; 768–1279 right Sheet; <768 full route + Sheets. */
 export function inspectorModeForWidth(width: number): InspectorMode {
 	if (width >= 1280) {
