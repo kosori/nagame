@@ -304,6 +304,30 @@ function JustifiedGallery({
 				}
 				return;
 			}
+			// x = toggle selection for the focused tile (never on
+			// buttons/form fields, where keys type or activate).
+			if (event.key.toLowerCase() === 'x') {
+				if (event.metaKey || event.ctrlKey || event.altKey) {
+					return;
+				}
+				const tile = (event.target as HTMLElement).closest<HTMLElement>(
+					'[data-item-index]'
+				);
+				if (
+					tile &&
+					onToggleSelect &&
+					!(event.target as HTMLElement).closest(
+						'button, input, select, textarea, [contenteditable="true"]'
+					)
+				) {
+					event.preventDefault();
+					const toggleItem = items[Number(tile.dataset.itemIndex)];
+					if (toggleItem) {
+						onToggleSelect(toggleItem);
+					}
+				}
+				return;
+			}
 			if (!FOCUS_KEYS.has(event.key)) {
 				return;
 			}
@@ -329,7 +353,7 @@ function JustifiedGallery({
 			scroller.removeEventListener('focusin', onFocusIn);
 			scroller.removeEventListener('keydown', onKeyDown);
 		};
-	}, [items, rows, virtualizer]);
+	}, [items, onToggleSelect, rows, virtualizer]);
 
 	const tier = thumbTierForHeight(targetRowHeight);
 
@@ -544,7 +568,7 @@ function GalleryTile({
 							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'
 					)}
 					onClick={onSelectClick}
-					tabIndex={active || selected ? 0 : -1}
+					tabIndex={-1}
 					type='button'
 				>
 					{selected ? (
