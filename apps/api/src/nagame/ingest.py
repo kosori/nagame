@@ -195,13 +195,22 @@ class RebuildResult:
 
 @dataclass
 class VerifyReport:
-    """Drift between library files (truth) and the DB projection."""
+    """Drift between library files (truth) and the DB projection.
+
+    `orphan_dirs` are unadoptable Item dirs with no DB row (corrupt
+    meta, missing original, or sha mismatch — e.g. a partial-rmtree
+    leftover); `verify --repair` removes and lists them in
+    `removed_orphans` (#28). `removed_orphans` records what a repair
+    pass deleted, so it never counts against `ok`.
+    """
 
     corrupt_meta: list[str] = field(default_factory=list)
     stale_meta: list[str] = field(default_factory=list)
     missing_original: list[str] = field(default_factory=list)
     hash_mismatch: list[str] = field(default_factory=list)
     unprojected: list[str] = field(default_factory=list)
+    orphan_dirs: list[str] = field(default_factory=list)
+    removed_orphans: list[str] = field(default_factory=list)
     missing_dirs: list[str] = field(default_factory=list)
     staging_orphans: list[str] = field(default_factory=list)
     missing_registry: bool = False
@@ -219,6 +228,7 @@ class VerifyReport:
                 self.missing_original,
                 self.hash_mismatch,
                 self.unprojected,
+                self.orphan_dirs,
                 self.missing_dirs,
                 self.staging_orphans,
                 bool(self.missing_registry),
@@ -237,6 +247,8 @@ class VerifyReport:
             "missing_original": self.missing_original,
             "hash_mismatch": self.hash_mismatch,
             "unprojected": self.unprojected,
+            "orphan_dirs": self.orphan_dirs,
+            "removed_orphans": self.removed_orphans,
             "missing_dirs": self.missing_dirs,
             "staging_orphans": self.staging_orphans,
             "missing_registry": self.missing_registry,
@@ -1080,6 +1092,12 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
                 .order_by(tags.c.name)
             ).mappings():
                 db_tag_names.setdefault(str(r["item_id"]), []).append(str(r["name"]))
+
+    def _mark_orphan(ulid: str) -> None:
+        """Record an unadoptable dir with no DB row: reaped on repair (#28)."""
+        if engine is not None and ulid not in db_rows:
+            report.orphan_dirs.append(ulid)
+
     seen_ids: set[str] = set()
     for item_dir in list_item_dirs(library):
         ulid = item_dir.name
@@ -1089,6 +1107,7 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
             meta: dict = json.loads(meta_path.read_text())
         except (OSError, ValueError):
             report.corrupt_meta.append(ulid)
+            _mark_orphan(ulid)
             continue
         if (
             not isinstance(meta, dict)
@@ -1096,14 +1115,17 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
             or not set(meta) >= REQUIRED_META_KEYS
         ):
             report.corrupt_meta.append(ulid)
+            _mark_orphan(ulid)
             continue
         originals = [p for p in item_dir.iterdir() if p.name.startswith("original.")]
         if not originals:
             report.missing_original.append(ulid)
+            _mark_orphan(ulid)
             continue
         sha, _ = hash_file(originals[0])
         if sha != meta.get("sha256"):
             report.hash_mismatch.append(ulid)
+            _mark_orphan(ulid)
             continue
         row = db_rows.get(ulid)
         if row is None:
@@ -1127,10 +1149,39 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
     return report
 
 
+def _reap_orphan_dirs(library: Path, engine: Engine, ulids: list[str]) -> list[str]:
+    """Remove unadoptable orphan Item dirs with no DB row; return removed ULIDs.
+
+    Candidates come from `_scan`'s `orphan_dirs` (corrupt meta / missing
+    original / sha mismatch AND no DB row — a partial-rmtree leftover,
+    #28). Valid unprojected dirs are adopted by the caller, never
+    candidates. The no-row check is repeated under the per-Item lock
+    so a row projected since the scan is never reaped.
+    """
+    removed: list[str] = []
+    dirs = {d.name: d for d in list_item_dirs(library)}
+    for ulid in ulids:
+        item_dir = dirs.get(ulid)
+        if item_dir is None:
+            continue
+        with item_lock(library, ulid):
+            with engine.connect() as conn:
+                has_row = (
+                    conn.execute(select(items.c.id).where(items.c.id == ulid)).first() is not None
+                )
+            if has_row:
+                continue
+            with contextlib.suppress(OSError):
+                shutil.rmtree(item_dir)
+            if not item_dir.exists():
+                removed.append(ulid)
+    return removed
+
+
 def verify_library(
     library: Path, engine: Engine | None = None, repair: bool = False
 ) -> VerifyReport:
-    """Verify files vs projection; with repair, adopt/rewrite/clean and re-scan."""
+    """Verify files vs projection; with repair, adopt/rewrite/reap/clean and re-scan."""
     library = Path(library)
     report = _scan(library, engine)
     if not repair or engine is None:
@@ -1165,6 +1216,9 @@ def verify_library(
             if isinstance(fresh, dict) and str(fresh.get("id")) == ulid:
                 _reproject_meta(engine, fresh)
     rewrite_meta(library, engine)
+    # Reap unadoptable orphans (no DB row, invalid meta/sha) after the
+    # DB-backed rewrite above (#28): partial-rmtree leftovers, listed.
+    removed_orphans = _reap_orphan_dirs(library, engine, report.orphan_dirs)
     if report.missing_registry:
         registry = _registry_from_db(engine)
 
@@ -1180,7 +1234,9 @@ def verify_library(
             shutil.rmtree(child, ignore_errors=True) if child.is_dir() else child.unlink(
                 missing_ok=True
             )
-    return _scan(library, engine)
+    final = _scan(library, engine)
+    final.removed_orphans = removed_orphans
+    return final
 
 
 def _registry_from_db(engine: Engine) -> dict:
