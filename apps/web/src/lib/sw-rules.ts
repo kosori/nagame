@@ -12,7 +12,11 @@
 /** Shell cache name; bump to invalidate every cached shell asset. */
 export const SW_CACHE_VERSION = 'nagame-shell-v2';
 
-/** Path prefixes the SW must never cache or intercept (non-navigations). */
+/**
+ * Path prefixes the SW must never cache or intercept (non-navigations).
+ * `'/api/'` is kept (#19) though no API route uses an `/api` prefix:
+ * bypass-by-default is harmless there, and dropping it gains nothing.
+ */
 export const SW_DENIED_PREFIXES: readonly string[] = [
 	'/api/',
 	'/media/',

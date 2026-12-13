@@ -5,8 +5,9 @@
 #
 # Trust model:
 # - App auth is authoritative. Cloudflare Access is an outer gate only.
-# - Cf-Access-* assertions are stripped here and NEVER forwarded to the API,
-#   so a spoofed assertion can never become app identity.
+# - The Cf-Access headers enumerated at the strip directives below are
+#   stripped here and NEVER forwarded to the API, so a spoofed assertion
+#   can never become app identity.
 # - X-Forwarded-* is honored only from private Docker-bridge peers
 #   (trusted_proxies below); in prod the only peer is cloudflared on
 #   nagame-net. Direct-origin access cannot spoof them because no origin
@@ -28,9 +29,19 @@
 		max_size 1GB
 	}
 
+	# Strip all Cloudflare Access headers that could reach the API
+	# (defense in depth; app auth stays authoritative):
+	# Cf-Access-Jwt-Assertion, Cf-Access-Authenticated-User-Email,
+	# Cf-Access-Authenticated-User-Id, Cf-Access-Client-Id,
+	# Cf-Access-Client-Secret, Cf-Access-Token.
+	# Residual: the CF_Authorization cookie is not stripped here — the
+	# app never reads it, and cookie surgery is out of scope (#19).
 	request_header -Cf-Access-Jwt-Assertion
 	request_header -Cf-Access-Authenticated-User-Email
 	request_header -Cf-Access-Authenticated-User-Id
+	request_header -Cf-Access-Client-Id
+	request_header -Cf-Access-Client-Secret
+	request_header -Cf-Access-Token
 
 	# Security headers (tightened from the kiban baseline: no unsafe-eval,
 	# no unsafe-inline scripts in prod).
@@ -55,12 +66,6 @@
 	header @docNav Cache-Control "no-cache"
 
 	encode gzip
-
-	handle /api/* {
-		reverse_proxy api:8000 {
-			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
-		}
-	}
 
 	handle /healthz {
 		reverse_proxy api:8000
