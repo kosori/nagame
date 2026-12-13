@@ -201,6 +201,8 @@ export const en = {
 		done: 'Done',
 		failed: 'Failed',
 		empty: 'No files chosen yet.',
+		chosen: 'Chosen files',
+		removeFile: (name: string) => `Remove ${name}`,
 		failuresTitle: 'Per-file failures',
 		oneNewItem: '1 new item',
 		newItems: (count: number) => `${count} new items`,

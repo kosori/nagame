@@ -38,6 +38,32 @@ function endpointFor(file: File): '/imports/upload' | '/imports/zip' {
 		: '/imports/upload';
 }
 
+/** One chosen file before Start: name + size, removable pre-start. */
+function ChosenFileRow({
+	file,
+	onRemove,
+}: {
+	file: File;
+	onRemove: (file: File) => void;
+}) {
+	const onClick = useCallback(() => {
+		onRemove(file);
+	}, [file, onRemove]);
+	return (
+		<li className='border-border rounded-panel flex flex-wrap items-center gap-2 border p-3'>
+			<span className='min-w-0 flex-1 truncate text-sm font-medium'>
+				{file.name}
+			</span>
+			<span className='text-meta text-muted-foreground'>
+				{formatBytes(file.size)}
+			</span>
+			<Button onClick={onClick} size='sm' type='button' variant='ghost'>
+				{en.importPage.removeFile(file.name)}
+			</Button>
+		</li>
+	);
+}
+
 /** One upload row: name, progress bar while active, result/failures after. */
 function UploadRowView({ row }: { row: UploadRow }) {
 	const percent = Math.round(row.progress * 100);
@@ -100,6 +126,13 @@ function ImportPage() {
 	const [files, setFiles] = useState<File[]>([]);
 	const [rows, setRows] = useState<UploadRow[]>([]);
 	const [running, setRunning] = useState(false);
+	const [inputEpoch, setInputEpoch] = useState(0);
+
+	const onRemoveFile = useCallback((file: File) => {
+		setFiles((current) => current.filter((candidate) => candidate !== file));
+		// Remount the uncontrolled input so it no longer holds the removed file.
+		setInputEpoch((epoch) => epoch + 1);
+	}, []);
 
 	const onFilesChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -185,6 +218,7 @@ function ImportPage() {
 						accept='image/*,video/*,application/pdf,.zip,.svg,.gif'
 						className='sr-only'
 						id='import-files'
+						key={inputEpoch}
 						multiple
 						onChange={onFilesChange}
 						type='file'
@@ -198,8 +232,23 @@ function ImportPage() {
 					{running ? en.importPage.importing : en.importPage.start}
 				</Button>
 			</div>
-			{rows.length === 0 ? (
+			{rows.length === 0 && files.length === 0 ? (
 				<p className='text-muted-foreground text-sm'>{en.importPage.empty}</p>
+			) : rows.length === 0 ? (
+				<div className='flex flex-col gap-2'>
+					<p className='text-meta text-muted-foreground font-medium'>
+						{en.importPage.chosen}
+					</p>
+					<ul className='flex flex-col gap-2'>
+						{files.map((file) => (
+							<ChosenFileRow
+								file={file}
+								key={`${file.name}-${file.size}-${file.lastModified}`}
+								onRemove={onRemoveFile}
+							/>
+						))}
+					</ul>
+				</div>
 			) : (
 				<ul className='flex flex-col gap-2'>
 					{rows.map((row) => (
