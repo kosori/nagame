@@ -73,7 +73,8 @@ until it has been executed.
 ## Disk alerts (75% warn / 85% critical)
 
 The thresholds live in one place (`disk_status` in the app, ticket #10:
-75% warn reported, ≥85% refuses writes). Ops surfaces:
+75% warn reported, ≥85% refuses writes). Capacity envelope: see README
+"Capacity". Ops surfaces:
 
 - `GET /diskz` — full `{level, used_percent, free_bytes, total_bytes}` for
   read-scoped callers (Owner session or a token covering `read`); coarse
