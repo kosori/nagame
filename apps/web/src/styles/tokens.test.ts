@@ -12,6 +12,14 @@ const globalsCss = readFileSync(
 	new URL('./globals.css', import.meta.url),
 	'utf8'
 );
+const buttonTsx = readFileSync(
+	new URL('../components/ui/button.tsx', import.meta.url),
+	'utf8'
+);
+const inputTsx = readFileSync(
+	new URL('../components/ui/input.tsx', import.meta.url),
+	'utf8'
+);
 
 describe('semantic token translation (Doop literals -> shadcn tokens)', () => {
 	it('maps the radius scale to named theme tokens', () => {
@@ -33,6 +41,15 @@ describe('semantic token translation (Doop literals -> shadcn tokens)', () => {
 
 	it('provides the 11px meta text size token', () => {
 		expect(globalsCss).toContain('--text-meta: 11px');
+	});
+
+	it('keeps vendored button/input focus rings at 2px (no ring-3)', () => {
+		for (const source of [buttonTsx, inputTsx]) {
+			expect(source).not.toContain('ring-3');
+			expect(source).toContain('focus-visible:ring-2');
+			expect(source).toContain('aria-invalid:ring-2');
+		}
+		expect(tokensCss).toContain('focus-visible:ring-2');
 	});
 
 	it('loads tokens.css from globals.css before utilities', () => {

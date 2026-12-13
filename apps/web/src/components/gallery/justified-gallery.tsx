@@ -527,7 +527,8 @@ function GalleryTile({
 					) : null}
 					{item.favorite ? (
 						<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
-							<IconStarFilled aria-label='Favorite' className='size-3.5' />
+							<IconStarFilled aria-hidden='true' className='size-3.5' />
+							<span className='sr-only'>{en.gallery.favoriteBadge}</span>
 						</span>
 					) : null}
 				</span>
