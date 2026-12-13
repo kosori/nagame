@@ -95,17 +95,23 @@ The thresholds live in one place (`disk_status` in the app, ticket #10:
   `{level}`-only for unauthenticated callers (P6 — no byte detail leaks,
   alerting still works). 503 at critical either way so plain pollers
   alarm, 200 with `level:"warn"` at warn. Caddy passes `/diskz` through.
-- `scripts/check-disk.sh` — exit 0 ok / 1 warn / 2 critical. Set
-  `NAGAME_DISKZ_TOKEN` to a read-scoped token for the full body; unset
-  gets coarse `{level}` (enough for the exit-code alert); localhost
-  internal probes may instead present an Owner session cookie. Wire a timer:
+- `scripts/check-disk.sh` — exit 0 ok / 1 warn / 2 critical (also 2, with a
+  distinct `probe unreachable` message, when the probe cannot reach the
+  API at all). Mode is explicit via `CHECK_DISK_MODE` (no auto-detection):
+  prod sets `exec`, which probes `/diskz` inside the api container over
+  loopback via `docker compose exec` (the prod topology publishes no host
+  ports, so there is nothing to curl on the host); dev defaults to `http`
+  against `BASE_URL`. Set `NAGAME_DISKZ_TOKEN` to a read-scoped token for
+  the full body (passed into the container via `exec -e` in exec mode);
+  unset gets coarse `{level}` (enough for the exit-code alert). Wire a timer:
 
 ```ini
 # /etc/systemd/system/nagame-disk.service
 [Service]
 Type=oneshot
+WorkingDirectory=/opt/nagame
 ExecStart=/usr/bin/bash scripts/check-disk.sh
-Environment=BASE_URL=http://localhost:8080
+Environment=CHECK_DISK_MODE=exec
 
 # /etc/systemd/system/nagame-disk.timer
 [Timer]

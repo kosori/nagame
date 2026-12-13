@@ -64,7 +64,7 @@ description = "Timed restore drill into scratch Postgres (MODE=dump|rebuild; res
 run = "bash scripts/restore-drill.sh"
 
 [tasks.check-disk]
-description = "Disk alert probe against /diskz (exit 0 ok / 1 warn>=75% / 2 critical>=85%)"
+description = "Disk alert probe against /diskz: exec into api container in prod (CHECK_DISK_MODE=exec), http BASE_URL for dev (exit 0 ok / 1 warn>=75% / 2 critical>=85%)"
 run = "bash scripts/check-disk.sh"
 
 [tasks.compose-down]
