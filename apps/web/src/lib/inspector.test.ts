@@ -7,6 +7,7 @@ import {
 	formatBytes,
 	formatDuration,
 	inspectorModeForWidth,
+	inspectorPanelItems,
 	parseTagInput,
 	previewKindFor,
 	provenanceOrigins,
@@ -55,6 +56,74 @@ describe('inspectorModeForWidth', () => {
 		expect(inspectorModeForWidth(768)).toBe('sheet');
 		expect(inspectorModeForWidth(767)).toBe('route');
 		expect(inspectorModeForWidth(390)).toBe('route');
+	});
+});
+
+describe('inspectorPanelItems (#34 URL selection)', () => {
+	const a = item({ id: 'A' });
+	const b = item({ id: 'B' });
+	const loaded = [a, b];
+
+	it('bulk local selection wins from loaded pages', () => {
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(['B']),
+			}).map((entry) => entry.id)
+		).toEqual(['B']);
+	});
+
+	it('URL selectedItem resolves from loaded pages when present', () => {
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(),
+				selectedItem: 'A',
+			}).map((entry) => entry.id)
+		).toEqual(['A']);
+	});
+
+	it('selectedItem not loaded falls back to the by-id detail Item', () => {
+		const detail = item({ id: 'Z' });
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(),
+				selectedItem: 'Z',
+				detailItem: detail,
+			})
+		).toEqual([detail]);
+		// No detail yet (fetch pending/failed) or mismatched id -> empty.
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(),
+				selectedItem: 'Z',
+			})
+		).toEqual([]);
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(),
+				selectedItem: 'Z',
+				detailItem: a,
+			})
+		).toEqual([]);
+	});
+
+	it('loaded selection beats the detail fallback; empty stays empty', () => {
+		const detail = item({ id: 'Z' });
+		expect(
+			inspectorPanelItems({
+				loadedItems: loaded,
+				selectedIds: new Set(['A']),
+				selectedItem: 'Z',
+				detailItem: detail,
+			}).map((entry) => entry.id)
+		).toEqual(['A']);
+		expect(
+			inspectorPanelItems({ loadedItems: loaded, selectedIds: new Set() })
+		).toEqual([]);
 	});
 });
 

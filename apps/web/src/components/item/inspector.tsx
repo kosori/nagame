@@ -25,6 +25,7 @@ import {
 	tagSuggestions,
 	technicalRows,
 } from '@/lib/inspector';
+import type { LibraryInspectorTab } from '@/lib/search-params';
 import { cn } from '@/lib/utils';
 
 const inputClass =
@@ -897,33 +898,48 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 type TabsProps = {
 	properties: React.ReactNode;
 	filter: React.ReactNode;
+	/** Controlled tab (URL-backed in the gallery); omit for local state. */
+	tab?: LibraryInspectorTab;
+	/** Controlled tab-change reporter; omit for local state. */
+	onTabChange?: (tab: LibraryInspectorTab) => void;
 };
 
-/** Properties | Filter tab bar for the gallery inspector host (spec ≥1280). */
-function InspectorTabs({ properties, filter }: TabsProps) {
-	const [tab, setTab] = useState<'properties' | 'filter'>('properties');
+/**
+ * Properties | Filter tab bar for the gallery inspector host (spec ≥1280).
+ * Controlled via `tab`/`onTabChange` when provided (the gallery backs the
+ * tab with the `inspectorTab` URL param); uncontrolled fallback otherwise.
+ */
+function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
+	const [localTab, setLocalTab] = useState<LibraryInspectorTab>('properties');
+	const activeTab = tab ?? localTab;
 	const onSelectProperties = useCallback(() => {
-		setTab('properties');
-	}, []);
+		onTabChange?.('properties');
+		if (tab === undefined) {
+			setLocalTab('properties');
+		}
+	}, [onTabChange, tab]);
 	const onSelectFilter = useCallback(() => {
-		setTab('filter');
-	}, []);
+		onTabChange?.('filter');
+		if (tab === undefined) {
+			setLocalTab('filter');
+		}
+	}, [onTabChange, tab]);
 	return (
 		<div className='flex flex-col gap-3'>
 			<div className='flex gap-1' role='tablist'>
 				<TabButton
 					label={en.inspector.properties}
 					onSelect={onSelectProperties}
-					selected={tab === 'properties'}
+					selected={activeTab === 'properties'}
 				/>
 				<TabButton
 					label={en.inspector.filter}
 					onSelect={onSelectFilter}
-					selected={tab === 'filter'}
+					selected={activeTab === 'filter'}
 				/>
 			</div>
-			{tab === 'properties' ? <div>{properties}</div> : null}
-			{tab === 'filter' ? <div>{filter}</div> : null}
+			{activeTab === 'properties' ? <div>{properties}</div> : null}
+			{activeTab === 'filter' ? <div>{filter}</div> : null}
 		</div>
 	);
 }

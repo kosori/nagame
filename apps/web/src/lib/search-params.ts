@@ -9,7 +9,18 @@ import { z } from 'zod';
  * Params: q (keyword), tags (comma-separated), type, folder (Folder id;
  * scope mode `folderScope` direct|subtree, default subtree), after (ISO
  * date, jump-to-date filter), sort, view, shape (landscape|portrait|
- * square), favorite (yes|no), ext (single file extension facet).
+ * square), favorite (yes|no), ext (single file extension facet),
+ * selectedItem (singular Item id for the in-place inspector; the plural
+ * `selectedItems` alias is accepted on parse only — first valid id wins,
+ * bulk multi-select stays local state and never enters the URL),
+ * inspectorTab (properties|filter; presence signals an open inspector
+ * sheet below 1280). Selection/tab are excluded from the Query AST, the
+ * items query key, and active-filter checks.
+ *
+ * `smartFolder` is a RAW pass-through only: never part of the normalized
+ * LibrarySearch, AST, query key, or filters — parsed from the raw search
+ * and preserved through `toSearchParams` so shared URLs are not silently
+ * stripped. It is not executed in v1 (notice chip in the gallery).
  */
 
 export const LIBRARY_TYPES = ['image', 'video', 'audio', 'pdf'] as const;
@@ -32,30 +43,105 @@ export const LIBRARY_SORTS = [
 ] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
-const rawSearchSchema = z.object({
-	q: z.string().trim().max(512).optional(),
-	tags: z.string().trim().max(1024).optional(),
-	type: z.enum(LIBRARY_TYPES).optional(),
-	folder: z.string().trim().min(1).max(64).optional(),
-	folderScope: z.enum(LIBRARY_FOLDER_SCOPES).optional(),
-	after: z
-		.string()
-		.regex(/^\d{4}-\d{2}-\d{2}$/u)
-		.optional(),
-	sort: z.enum(LIBRARY_SORTS).optional(),
-	view: z.literal('gallery').optional(),
-	shape: z.enum(LIBRARY_SHAPES).optional(),
-	favorite: z.enum(LIBRARY_FAVORITES).optional(),
+export const LIBRARY_INSPECTOR_TABS = ['properties', 'filter'] as const;
+export type LibraryInspectorTab = (typeof LIBRARY_INSPECTOR_TABS)[number];
+
+/** ULID-ish Item id: the Folder-id pattern (trim, 1–64) + id characters. */
+const itemIdSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(64)
+	.regex(/^[A-Za-z0-9_-]+$/u);
+
+/** Per-field schemas: parsing is field-tolerant (one bad field drops alone). */
+const fieldSchemas = {
+	q: z.string().trim().max(512),
+	tags: z.string().trim().max(1024),
+	type: z.enum(LIBRARY_TYPES),
+	folder: z.string().trim().min(1).max(64),
+	folderScope: z.enum(LIBRARY_FOLDER_SCOPES),
+	after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+	sort: z.enum(LIBRARY_SORTS),
+	view: z.literal('gallery'),
+	shape: z.enum(LIBRARY_SHAPES),
+	favorite: z.enum(LIBRARY_FAVORITES),
 	ext: z
 		.string()
 		.trim()
 		.toLowerCase()
 		.transform((value) => value.replace(/^\./u, ''))
-		.pipe(z.string().regex(/^[a-z0-9]{1,16}$/u))
-		.optional(),
-});
+		.pipe(z.string().regex(/^[a-z0-9]{1,16}$/u)),
+	selectedItem: itemIdSchema,
+	inspectorTab: z.enum(LIBRARY_INSPECTOR_TABS),
+};
 
-/** Raw URL shape (all optional) — the router's search type for `/`. */
+/** Parse one field with its schema; invalid input yields `undefined`. */
+function parseField<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
+	const parsed = schema.safeParse(value);
+	return parsed.success ? parsed.data : undefined;
+}
+
+/** Raw source object, or `{}` for non-object router search values. */
+function searchSource(raw: Record<string, unknown>): Record<string, unknown> {
+	return raw && typeof raw === 'object' ? raw : {};
+}
+
+/**
+ * Resolve the singular `selectedItem` from raw params: the first valid
+ * id from `selectedItem`, else from the legacy plural `selectedItems`
+ * comma list (deduped, order-preserving).
+ */
+function resolveSelectedItem(raw: Record<string, unknown>): string | undefined {
+	const seen = new Set<string>();
+	const candidates: string[] = [];
+	for (const key of ['selectedItem', 'selectedItems']) {
+		const value = raw[key];
+		const parts =
+			typeof value === 'string'
+				? value.split(',')
+				: Array.isArray(value)
+					? value.flatMap((entry) =>
+							typeof entry === 'string' ? entry.split(',') : []
+						)
+					: [];
+		for (const part of parts) {
+			const candidate = part.trim();
+			if (candidate && !seen.has(candidate)) {
+				seen.add(candidate);
+				candidates.push(candidate);
+			}
+		}
+	}
+	for (const candidate of candidates) {
+		const valid = parseField(itemIdSchema, candidate);
+		if (valid) {
+			return valid;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Raw `smartFolder` pass-through value (trimmed non-empty string), or
+ * `undefined`. Never validated into normalized search state.
+ */
+export function smartFolderFromRaw(
+	raw: Record<string, unknown>
+): string | undefined {
+	const value = searchSource(raw).smartFolder;
+	if (typeof value !== 'string') {
+		return undefined;
+	}
+	const trimmed = value.trim();
+	return trimmed || undefined;
+}
+
+/**
+ * Raw URL shape (all optional) — the router's search type for `/`.
+ * `selectedItems` is a parse-only alias (never serialized); `smartFolder`
+ * is a raw pass-through (never normalized into `LibrarySearch`).
+ */
 export type RawLibrarySearch = {
 	q?: string;
 	tags?: string;
@@ -68,6 +154,10 @@ export type RawLibrarySearch = {
 	shape?: LibraryShape;
 	favorite?: LibraryFavorite;
 	ext?: string;
+	selectedItem?: string;
+	selectedItems?: string;
+	inspectorTab?: LibraryInspectorTab;
+	smartFolder?: string;
 };
 
 export type LibrarySearch = {
@@ -82,6 +172,10 @@ export type LibrarySearch = {
 	shape?: LibraryShape;
 	favorite?: boolean;
 	ext?: string;
+	/** Single in-place inspector selection (URL); bulk stays local. */
+	selectedItem?: string;
+	/** Inspector tab (URL); presence = sheet-open signal below 1280. */
+	inspectorTab?: LibraryInspectorTab;
 };
 
 export const DEFAULT_LIBRARY_SEARCH: LibrarySearch = {
@@ -109,43 +203,71 @@ function splitTags(raw: string | undefined): string[] {
 
 /**
  * Validate raw URL search params into normalized library search state.
- * Any schema failure drops to defaults rather than crashing the route:
- * a hand-typed bad param must never brick the gallery.
+ * Field-tolerant: each field parses independently and an invalid value
+ * falls back to its default alone, so a hand-typed bad param (e.g. a
+ * bogus `selectedItem`) never wipes the valid filters around it.
  */
 export function parseLibrarySearch(
 	raw: Record<string, unknown>
 ): LibrarySearch {
-	const parsed = rawSearchSchema.safeParse(raw);
-	if (!parsed.success) {
-		return { ...DEFAULT_LIBRARY_SEARCH, tags: [] };
-	}
-	const value = parsed.data;
+	const source = searchSource(raw);
+	const favorite = parseField(fieldSchemas.favorite, source.favorite);
 	return {
-		q: value.q ?? '',
-		tags: splitTags(value.tags),
-		type: value.type,
-		folder: value.folder,
-		folderScope: value.folderScope ?? 'subtree',
-		after: value.after,
-		sort: value.sort ?? 'created_desc',
+		q: parseField(fieldSchemas.q, source.q) ?? '',
+		tags: splitTags(parseField(fieldSchemas.tags, source.tags)),
+		type: parseField(fieldSchemas.type, source.type),
+		folder: parseField(fieldSchemas.folder, source.folder),
+		folderScope:
+			parseField(fieldSchemas.folderScope, source.folderScope) ?? 'subtree',
+		after: parseField(fieldSchemas.after, source.after),
+		sort: parseField(fieldSchemas.sort, source.sort) ?? 'created_desc',
 		view: 'gallery',
-		shape: value.shape,
-		favorite: value.favorite ? value.favorite === 'yes' : undefined,
-		ext: value.ext,
+		shape: parseField(fieldSchemas.shape, source.shape),
+		favorite: favorite ? favorite === 'yes' : undefined,
+		ext: parseField(fieldSchemas.ext, source.ext),
+		selectedItem: resolveSelectedItem(source),
+		inspectorTab: parseField(fieldSchemas.inspectorTab, source.inspectorTab),
 	};
 }
 
 /**
  * Validate raw router search into the raw URL shape (all optional).
- * Invalid input drops to `{}`; `parseLibrarySearch` then applies
- * defaults. Keeping the route type all-optional lets links to `/`
- * omit search entirely.
+ * Field-tolerant like `parseLibrarySearch`: invalid fields are omitted,
+ * valid neighbours survive. `smartFolder` passes through raw and the
+ * plural alias normalizes to singular `selectedItem`. Keeping the route
+ * type all-optional lets links to `/` omit search entirely.
  */
 export function rawLibrarySearch(
 	raw: Record<string, unknown>
 ): RawLibrarySearch {
-	const parsed = rawSearchSchema.safeParse(raw);
-	return parsed.success ? { ...parsed.data } : {};
+	const source = searchSource(raw);
+	const parsed = parseLibrarySearch(source);
+	const result: RawLibrarySearch = {
+		q: parsed.q || undefined,
+		tags: parsed.tags.length > 0 ? parsed.tags.join(',') : undefined,
+		type: parsed.type,
+		folder: parsed.folder,
+		folderScope: parsed.folderScope === 'direct' ? 'direct' : undefined,
+		after: parsed.after,
+		sort: parsed.sort === 'created_desc' ? undefined : parsed.sort,
+		shape: parsed.shape,
+		favorite:
+			parsed.favorite === undefined
+				? undefined
+				: parsed.favorite
+					? 'yes'
+					: 'no',
+		ext: parsed.ext,
+		selectedItem: parsed.selectedItem,
+		inspectorTab: parsed.inspectorTab,
+		smartFolder: smartFolderFromRaw(source),
+	};
+	for (const key of Object.keys(result) as (keyof RawLibrarySearch)[]) {
+		if (result[key] === undefined) {
+			delete result[key];
+		}
+	}
+	return result;
 }
 
 export type QueryCond = { field: string; op: string; value: unknown };
@@ -232,8 +354,20 @@ export function toggleTag(tags: readonly string[], tag: string): string[] {
  * Serialize normalized state back to URL params, omitting defaults so
  * the bare library URL stays `/`. Typing uses replace+debounce (the
  * caller decides), facet/open changes push history.
+ *
+ * `smartFolder` is raw pass-through only: pass it explicitly (from
+ * `smartFolderFromRaw`) or carry it on the search object; either way it
+ * survives the round-trip without entering normalized state.
  */
-export function toSearchParams(search: LibrarySearch): RawLibrarySearch {
+export function toSearchParams(
+	search: LibrarySearch,
+	smartFolder?: string
+): RawLibrarySearch {
+	const carried =
+		smartFolder ??
+		(typeof (search as { smartFolder?: unknown }).smartFolder === 'string'
+			? (search as { smartFolder?: string }).smartFolder?.trim() || undefined
+			: undefined);
 	return {
 		q: search.q || undefined,
 		tags: search.tags.length > 0 ? search.tags.join(',') : undefined,
@@ -251,6 +385,9 @@ export function toSearchParams(search: LibrarySearch): RawLibrarySearch {
 					? 'yes'
 					: 'no',
 		ext: search.ext,
+		selectedItem: search.selectedItem || undefined,
+		inspectorTab: search.inspectorTab,
+		smartFolder: carried,
 	};
 }
 
