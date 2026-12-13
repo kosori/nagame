@@ -55,8 +55,12 @@ function nagameSwPlugin(): Plugin {
 }
 
 // Same-origin API prefixes (#11 read path, #15 jobs/imports/trash).
-// `/items` is shared with the SPA page route `/items/$itemId`: only JSON
-// fetches proxy to the API, document navigations fall to the SPA shell.
+// `/items`, `/jobs`, `/trash` are shared with SPA page routes: only
+// non-document fetches proxy to the API, navigations fall to the shell.
+function spaBypass(request: { headers: { accept?: string } }) {
+	return request.headers.accept?.includes('text/html') ? '/index.html' : undefined;
+}
+
 const apiProxy = {
 	'/api': 'http://localhost:8000',
 	'/auth': 'http://localhost:8000',
@@ -65,16 +69,12 @@ const apiProxy = {
 	'/folders': 'http://localhost:8000',
 	'/tags': 'http://localhost:8000',
 	'/media': 'http://localhost:8000',
-	'/jobs': 'http://localhost:8000',
+	'/jobs': { target: 'http://localhost:8000', bypass: spaBypass },
 	'/imports': 'http://localhost:8000',
-	'/trash': 'http://localhost:8000',
+	'/trash': { target: 'http://localhost:8000', bypass: spaBypass },
 	'/items': {
 		target: 'http://localhost:8000',
-		bypass(request: { headers: { accept?: string } }) {
-			return request.headers.accept?.includes('text/html')
-				? '/index.html'
-				: undefined;
-		},
+		bypass: spaBypass,
 	},
 	'/healthz': 'http://localhost:8000',
 	'/readyz': 'http://localhost:8000',

@@ -11,3 +11,7 @@ __pycache__/
 .DS_Store
 .tools/
 .drill-14/
+.e2e/
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/e2e/.auth-state.json
