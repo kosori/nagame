@@ -8,7 +8,8 @@ import { z } from 'zod';
  *
  * Params: q (keyword), tags (comma-separated), type, folder (Folder id;
  * scope mode `folderScope` direct|subtree, default subtree), after (ISO
- * date, jump-to-date filter), sort, view.
+ * date, jump-to-date filter), sort, view, shape (landscape|portrait|
+ * square), favorite (yes|no), ext (single file extension facet).
  */
 
 export const LIBRARY_TYPES = ['image', 'video', 'audio', 'pdf'] as const;
@@ -16,6 +17,12 @@ export type LibraryType = (typeof LIBRARY_TYPES)[number];
 
 export const LIBRARY_FOLDER_SCOPES = ['subtree', 'direct'] as const;
 export type LibraryFolderScope = (typeof LIBRARY_FOLDER_SCOPES)[number];
+
+export const LIBRARY_SHAPES = ['landscape', 'portrait', 'square'] as const;
+export type LibraryShape = (typeof LIBRARY_SHAPES)[number];
+
+export const LIBRARY_FAVORITES = ['yes', 'no'] as const;
+export type LibraryFavorite = (typeof LIBRARY_FAVORITES)[number];
 
 export const LIBRARY_SORTS = [
 	'created_desc',
@@ -37,6 +44,15 @@ const rawSearchSchema = z.object({
 		.optional(),
 	sort: z.enum(LIBRARY_SORTS).optional(),
 	view: z.literal('gallery').optional(),
+	shape: z.enum(LIBRARY_SHAPES).optional(),
+	favorite: z.enum(LIBRARY_FAVORITES).optional(),
+	ext: z
+		.string()
+		.trim()
+		.toLowerCase()
+		.transform((value) => value.replace(/^\./u, ''))
+		.pipe(z.string().regex(/^[a-z0-9]{1,16}$/u))
+		.optional(),
 });
 
 /** Raw URL shape (all optional) — the router's search type for `/`. */
@@ -49,6 +65,9 @@ export type RawLibrarySearch = {
 	after?: string;
 	sort?: LibrarySort;
 	view?: 'gallery';
+	shape?: LibraryShape;
+	favorite?: LibraryFavorite;
+	ext?: string;
 };
 
 export type LibrarySearch = {
@@ -60,6 +79,9 @@ export type LibrarySearch = {
 	after?: string;
 	sort: LibrarySort;
 	view: 'gallery';
+	shape?: LibraryShape;
+	favorite?: boolean;
+	ext?: string;
 };
 
 export const DEFAULT_LIBRARY_SEARCH: LibrarySearch = {
@@ -107,6 +129,9 @@ export function parseLibrarySearch(
 		after: value.after,
 		sort: value.sort ?? 'created_desc',
 		view: 'gallery',
+		shape: value.shape,
+		favorite: value.favorite ? value.favorite === 'yes' : undefined,
+		ext: value.ext,
 	};
 }
 
@@ -145,6 +170,15 @@ export function buildQueryAST(search: LibrarySearch): QueryAST {
 	if (search.type) {
 		all.push({ field: 'type', op: 'is', value: search.type });
 	}
+	if (search.shape) {
+		all.push({ field: 'shape', op: 'is', value: search.shape });
+	}
+	if (search.favorite !== undefined) {
+		all.push({ field: 'favorite', op: 'is', value: search.favorite });
+	}
+	if (search.ext) {
+		all.push({ field: 'ext', op: 'is', value: search.ext });
+	}
 	if (search.after) {
 		all.push({ field: 'date_added', op: 'gte', value: search.after });
 	}
@@ -182,7 +216,10 @@ export function hasActiveFilters(search: LibrarySearch): boolean {
 			search.tags.length > 0 ||
 			search.type ||
 			search.folder ||
-			search.after
+			search.after ||
+			search.shape ||
+			search.favorite !== undefined ||
+			search.ext
 	);
 }
 
@@ -206,6 +243,14 @@ export function toSearchParams(search: LibrarySearch): RawLibrarySearch {
 		after: search.after,
 		sort: search.sort === 'created_desc' ? undefined : search.sort,
 		view: undefined,
+		shape: search.shape,
+		favorite:
+			search.favorite === undefined
+				? undefined
+				: search.favorite
+					? 'yes'
+					: 'no',
+		ext: search.ext,
 	};
 }
 

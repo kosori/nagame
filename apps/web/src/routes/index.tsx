@@ -170,6 +170,9 @@ function LibraryPage() {
 			folder: undefined,
 			folderScope: 'subtree',
 			after: undefined,
+			shape: undefined,
+			favorite: undefined,
+			ext: undefined,
 		});
 	}, [applySearch]);
 
@@ -280,6 +283,27 @@ function LibraryPage() {
 		[applySearch]
 	);
 
+	const onSelectShape = useCallback(
+		(shape: LibrarySearch['shape']) => {
+			applySearch({ shape });
+		},
+		[applySearch]
+	);
+
+	const onSelectFavorite = useCallback(
+		(favorite: boolean | undefined) => {
+			applySearch({ favorite });
+		},
+		[applySearch]
+	);
+
+	const onSelectExt = useCallback(
+		(ext: string | undefined) => {
+			applySearch({ ext });
+		},
+		[applySearch]
+	);
+
 	const onClearFolder = useCallback(() => {
 		applySearch({ folder: undefined });
 	}, [applySearch]);
@@ -324,7 +348,10 @@ function LibraryPage() {
 		!search.q &&
 		search.tags.length === 0 &&
 		!search.type &&
-		!search.after;
+		!search.after &&
+		!search.shape &&
+		search.favorite === undefined &&
+		!search.ext;
 
 	return (
 		<div className='flex h-dvh flex-col'>
@@ -609,7 +636,10 @@ function LibraryPage() {
 								<FacetChips
 									facets={facets.data}
 									folders={folders.data ?? []}
+									onSelectExt={onSelectExt}
+									onSelectFavorite={onSelectFavorite}
 									onSelectFolder={onSelectFolder}
+									onSelectShape={onSelectShape}
 									onSelectType={onSelectType}
 									onToggleTag={onToggleTag}
 									search={search}

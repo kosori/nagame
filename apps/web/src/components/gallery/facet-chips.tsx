@@ -15,9 +15,14 @@ type FacetChipsProps = {
 	onToggleTag: (tag: string) => void;
 	onSelectType: (type: LibrarySearch['type']) => void;
 	onSelectFolder: (folderId: string | undefined) => void;
+	onSelectShape: (shape: LibrarySearch['shape']) => void;
+	onSelectFavorite: (favorite: boolean | undefined) => void;
+	onSelectExt: (ext: string | undefined) => void;
 };
 
-type FacetKind = 'tag' | 'type' | 'folder';
+type FacetKind = 'tag' | 'type' | 'folder' | 'shape' | 'favorite' | 'ext';
+
+const LIBRARY_SHAPES: readonly string[] = ['landscape', 'portrait', 'square'];
 
 type FacetActivate = (
 	kind: FacetKind,
@@ -92,6 +97,9 @@ function FacetChips({
 	onToggleTag,
 	onSelectType,
 	onSelectFolder,
+	onSelectShape,
+	onSelectFavorite,
+	onSelectExt,
 }: FacetChipsProps) {
 	const folderByPath = new Map(folders.map((folder) => [folder.path, folder]));
 
@@ -101,11 +109,28 @@ function FacetChips({
 				onToggleTag(value);
 			} else if (kind === 'type') {
 				onSelectType(selected ? undefined : (value as LibrarySearch['type']));
+			} else if (kind === 'shape') {
+				onSelectShape(
+					selected || !LIBRARY_SHAPES.includes(value)
+						? undefined
+						: (value as LibrarySearch['shape'])
+				);
+			} else if (kind === 'favorite') {
+				onSelectFavorite(selected ? undefined : value === 'true');
+			} else if (kind === 'ext') {
+				onSelectExt(selected ? undefined : value);
 			} else {
 				onSelectFolder(selected ? undefined : folderId);
 			}
 		},
-		[onSelectFolder, onSelectType, onToggleTag]
+		[
+			onSelectExt,
+			onSelectFavorite,
+			onSelectFolder,
+			onSelectShape,
+			onSelectType,
+			onToggleTag,
+		]
 	);
 
 	return (
@@ -153,6 +178,75 @@ function FacetChips({
 								onActivate={onActivate}
 								selected={search.type === type}
 								value={type}
+							/>
+						);
+					})}
+				</div>
+			) : null}
+			{facets.extensions.length > 0 ? (
+				<div className='flex flex-wrap items-center gap-1.5'>
+					<span className='text-meta text-muted-foreground font-medium'>
+						{en.facets.extensions}
+					</span>
+					{facets.extensions.map((entry) => {
+						const ext = facetValue(entry);
+						return (
+							<FacetChip
+								count={entry.count}
+								key={ext}
+								kind='ext'
+								label={ext}
+								onActivate={onActivate}
+								selected={search.ext === ext}
+								value={ext}
+							/>
+						);
+					})}
+				</div>
+			) : null}
+			{facets.shapes.length > 0 ? (
+				<div className='flex flex-wrap items-center gap-1.5'>
+					<span className='text-meta text-muted-foreground font-medium'>
+						{en.facets.shapes}
+					</span>
+					{facets.shapes.map((entry) => {
+						const shape = facetValue(entry);
+						const known = LIBRARY_SHAPES.includes(shape);
+						return (
+							<FacetChip
+								count={entry.count}
+								disabled={!known}
+								key={shape}
+								kind='shape'
+								label={en.facets.shapeNames[shape] ?? shape}
+								onActivate={onActivate}
+								selected={search.shape === shape}
+								value={shape}
+							/>
+						);
+					})}
+				</div>
+			) : null}
+			{facets.favorite.length > 0 ? (
+				<div className='flex flex-wrap items-center gap-1.5'>
+					<span className='text-meta text-muted-foreground font-medium'>
+						{en.facets.favorite}
+					</span>
+					{facets.favorite.map((entry) => {
+						const favorite = entry.value === true ? 'true' : 'false';
+						return (
+							<FacetChip
+								count={entry.count}
+								key={favorite}
+								kind='favorite'
+								label={
+									entry.value === true
+										? en.facets.favoriteYes
+										: en.facets.favoriteNo
+								}
+								onActivate={onActivate}
+								selected={search.favorite === (entry.value === true)}
+								value={favorite}
 							/>
 						);
 					})}

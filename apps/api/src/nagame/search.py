@@ -1001,10 +1001,10 @@ def _facet_rows(conn: Connection, sql: str, ids: list[str]) -> list[dict[str, An
 def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[str, Any]:
     """Live facet counts over the exact filtered set of `query` (zero counts pruned).
 
-    Dimensions: total, tags (canonical names), types (ext-groups), shapes,
-    favorite, folders (direct membership paths), source_domains (provenance
-    origin_url/site + source_url hosts). Every returned count is > 0:
-    values absent from the filtered set are omitted entirely.
+    Dimensions: total, tags (canonical names), types (ext-groups), extensions,
+    shapes, favorite, folders (direct membership paths), source_domains
+    (provenance origin_url/site + source_url hosts). Every returned count
+    is > 0: values absent from the filtered set are omitted entirely.
     """
     ast = parse_query(query)
     with engine.connect() as conn:
@@ -1038,6 +1038,10 @@ def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[st
         type_rows = rows_for(
             f"SELECT {type_case} AS value, count(*)::int AS count FROM items "
             "WHERE id = ANY(:ids) GROUP BY 1 ORDER BY count DESC, value"
+        )
+        ext_rows = rows_for(
+            "SELECT ext AS value, count(*)::int AS count FROM items "
+            "WHERE id = ANY(:ids) AND ext <> '' GROUP BY ext ORDER BY count DESC, ext"
         )
         shape_rows = rows_for(
             "SELECT CASE WHEN width > height THEN 'landscape' "
@@ -1080,6 +1084,7 @@ def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[st
         "total": total,
         "tags": shaped(tag_rows),
         "types": shaped(type_rows),
+        "extensions": shaped(ext_rows),
         "shapes": shaped(shape_rows),
         "favorite": shaped(favorite_rows),
         "folders": shaped(folder_rows),

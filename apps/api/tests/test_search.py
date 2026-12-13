@@ -377,6 +377,11 @@ def test_facet_counts_prune_zero_and_reflect_filtered_set(
         "urban": 1,
     }
     assert {t["value"]: t["count"] for t in facets["types"]} == {"image": 3}  # video/pdf pruned
+    assert {t["value"]: t["count"] for t in facets["extensions"]} == {
+        "jpg": 1,
+        "png": 1,
+        "svg": 1,
+    }
     assert {t["value"]: t["count"] for t in facets["shapes"]} == {
         "landscape": 1,
         "portrait": 1,
@@ -393,7 +398,13 @@ def test_facet_counts_prune_zero_and_reflect_filtered_set(
     # Zero-count facet entirely absent when the filtered set has none of it.
     only_wallpaper = facet_counts(e, query(all_=[cond("tags", "any", ["wallpaper"])]))
     assert {t["value"]: t["count"] for t in only_wallpaper["types"]} == {"image": 2}
+    assert {t["value"]: t["count"] for t in only_wallpaper["extensions"]} == {
+        "jpg": 1,
+        "svg": 1,
+    }
     assert all(t["count"] > 0 for t in only_wallpaper["tags"])
+    # The ext facet chips filter through the existing `ext` cond (#9 compiler).
+    assert ids_of(search_items(e, query(all_=[cond("ext", "is", "png")]))) == {seeded["b"]}
 
 
 # --- Pagination stability ------------------------------------------------------

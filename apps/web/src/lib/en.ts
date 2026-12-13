@@ -68,6 +68,11 @@ export const en = {
 	facets: {
 		tags: 'Tags',
 		types: 'Type',
+		extensions: 'Extension',
+		shapes: 'Shape',
+		favorite: 'Favorite',
+		favoriteYes: 'Yes',
+		favoriteNo: 'No',
 		folders: 'Folders',
 		typeNames: {
 			image: 'Images',
@@ -75,6 +80,11 @@ export const en = {
 			audio: 'Audio',
 			pdf: 'PDFs',
 			other: 'Other',
+		} as Record<string, string>,
+		shapeNames: {
+			landscape: 'Landscape',
+			portrait: 'Portrait',
+			square: 'Square',
 		} as Record<string, string>,
 	},
 	gallery: {
