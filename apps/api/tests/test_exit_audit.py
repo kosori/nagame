@@ -39,7 +39,7 @@ def test_tree_is_deterministic_and_recounts_exactly(tmp_path: Path) -> None:
         len(truth["hidden_files"])
         + len(truth["unreadable"])
         + len(truth["new_paths"])
-        + len(truth["alias_paths"])
+        + len(truth["duplicate_paths"])
         == 300
     )
     assert "specials/unreadable.png" in truth["unreadable"]

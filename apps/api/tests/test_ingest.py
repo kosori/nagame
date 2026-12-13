@@ -108,9 +108,9 @@ def test_plan_is_pure_and_reports_everything(
 
     assert as_dict["total_bytes"] > 0
     assert as_dict["new_items"] == 3  # png, jpg-bytes (x2 files collapse), blob
-    aliases = as_dict["aliases"]
-    assert len(aliases) == 2  # within-tree copies of shot.png and JPEG bytes
-    assert {a["reason"] for a in aliases} == {"exact_duplicate"}
+    duplicates = as_dict["duplicates"]
+    assert len(duplicates) == 2  # within-tree copies of shot.png and JPEG bytes
+    assert {a["reason"] for a in duplicates} == {"exact_duplicate"}
     assert [u["path"] for u in as_dict["unsupported"]] == ["blob.bin"]
     skipped = {s["path"]: s["reason"] for s in as_dict["skipped"]}
     assert skipped == {"Photos/.DS_Store": "hidden_or_system"}

@@ -104,7 +104,7 @@ class ImportPlan:
 
     source: str
     ingest: list[PlanEntry] = field(default_factory=list)
-    aliases: list[dict] = field(default_factory=list)
+    duplicates: list[dict] = field(default_factory=list)
     unsupported: list[dict] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
@@ -119,7 +119,7 @@ class ImportPlan:
         return {
             "source": self.source,
             "ingest": [e.to_dict() for e in self.ingest],
-            "aliases": self.aliases,
+            "duplicates": self.duplicates,
             "unsupported": self.unsupported,
             "skipped": self.skipped,
             "errors": self.errors,
@@ -290,7 +290,7 @@ def build_plan(source: Path, engine: Engine | None = None, hash_files: bool = Fa
                 continue
             entry.sha256 = sha
             if sha in existing or sha in seen:
-                plan.aliases.append(
+                plan.duplicates.append(
                     {
                         "path": entry.path,
                         "sha256": sha,
@@ -484,10 +484,10 @@ def execute_import(
 
     plan = build_plan(Path(source), engine=engine, hash_files=True)
     result.errors.extend(plan.errors)
-    # Unsupported files are still ingested (download-only); aliases append provenance.
+    # Unsupported files are still ingested (download-only); duplicates append provenance.
     submissions = [
         PlanEntry(a["path"], _source_of(plan, a["path"]), _folder_of(plan, a), 0)
-        for a in plan.aliases
+        for a in plan.duplicates
     ]
     ordered = [*plan.ingest, *submissions]
     for entry in ordered:
@@ -539,18 +539,18 @@ def execute_import(
 
 
 def _source_of(plan: ImportPlan, rel_path: str) -> str:
-    """Absolute source path for a plan alias relpath."""
+    """Absolute source path for a plan duplicate relpath."""
     for entry in [*plan.ingest]:
         if entry.path == rel_path:
             return entry.source_path
     if Path(plan.source).is_file():
-        return plan.source  # single-file source: alias relpath is its basename
+        return plan.source  # single-file source: duplicate relpath is its basename
     return str(Path(plan.source) / rel_path)
 
 
-def _folder_of(plan: ImportPlan, alias: dict) -> str | None:
-    """Leaf folder for an alias relpath."""
-    parent = Path(alias["path"]).parent
+def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
+    """Leaf folder for a duplicate relpath."""
+    parent = Path(duplicate["path"]).parent
     return None if str(parent) == "." else parent.as_posix()
 
 

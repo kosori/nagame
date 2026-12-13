@@ -273,11 +273,11 @@ def ground_truth(root: Path) -> dict[str, Any]:
             unsupported.append({"path": rel, "reason": reason})
     seen: dict[str, str] = {}
     new_paths: list[str] = []
-    alias_paths: list[str] = []
+    duplicate_paths: list[str] = []
     for rel in readable:
         sha = sha_by_path[rel]
         if sha in seen:
-            alias_paths.append(rel)
+            duplicate_paths.append(rel)
         else:
             seen[sha] = rel
             new_paths.append(rel)
@@ -289,7 +289,7 @@ def ground_truth(root: Path) -> dict[str, Any]:
         "submitted": readable,
         "unreadable": sorted(unreadable),
         "new_paths": new_paths,
-        "alias_paths": sorted(alias_paths),
+        "duplicate_paths": sorted(duplicate_paths),
         "unsupported": sorted(unsupported, key=lambda e: e["path"]),
         "sha_by_path": sha_by_path,
         "distinct_shas": sorted(seen),
@@ -363,9 +363,9 @@ def run_audit(
         _diff_sample(set(truth["new_paths"]), {e.path for e in plan.ingest}),
     )
     check(
-        "plan_aliases_match_duplicates",
-        sorted(a["path"] for a in plan.aliases) == truth["alias_paths"],
-        _diff_sample(set(truth["alias_paths"]), {a["path"] for a in plan.aliases}),
+        "plan_duplicates_match_truth",
+        sorted(a["path"] for a in plan.duplicates) == truth["duplicate_paths"],
+        _diff_sample(set(truth["duplicate_paths"]), {a["path"] for a in plan.duplicates}),
     )
     check(
         "plan_unsupported_matches_truth",
@@ -398,8 +398,8 @@ def run_audit(
     )
     check(
         "execute_duplicates",
-        sorted(result.duplicate_sources) == truth["alias_paths"],
-        _diff_sample(set(truth["alias_paths"]), set(result.duplicate_sources)),
+        sorted(result.duplicate_sources) == truth["duplicate_paths"],
+        _diff_sample(set(truth["duplicate_paths"]), set(result.duplicate_sources)),
     )
     check(
         "execute_errors",
@@ -489,7 +489,7 @@ def run_audit(
         "unreadable_files": len(truth["unreadable"]),
         "submitted": len(truth["submitted"]),
         "stored_new_items": len(truth["new_paths"]),
-        "aliased_duplicates": len(truth["alias_paths"]),
+        "exact_duplicates": len(truth["duplicate_paths"]),
         "distinct_stored_items": len(truth["distinct_shas"]),
         "unsupported_download_only_subset": len(unsupported_paths),
         "previewable_subset": len(truth["submitted"]) - len(unsupported_paths),
@@ -502,7 +502,7 @@ def run_audit(
         counts["hidden_or_system_files"]
         + counts["unreadable_files"]
         + counts["stored_new_items"]
-        + counts["aliased_duplicates"]
+        + counts["exact_duplicates"]
         == counts["regular_files_on_disk"]
     )
     check("partition_sums_exactly", partition_ok, counts)
@@ -520,7 +520,7 @@ def run_audit(
         "counts": counts,
         "plan": {
             "ingest": len(plan_dict["ingest"]),
-            "aliases": len(plan_dict["aliases"]),
+            "duplicates": len(plan_dict["duplicates"]),
             "unsupported": len(plan_dict["unsupported"]),
             "skipped": len(plan_dict["skipped"]),
             "errors": plan_dict["errors"],
