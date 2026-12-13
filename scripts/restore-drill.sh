@@ -67,7 +67,7 @@ echo "[drill] library=$LIBRARY mode=$MODE dump=${DUMP:-<none>}"
 
 echo "[drill] starting scratch Postgres ($PG_CONTAINER, port $PG_PORT)"
 docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
-docker run -d --name "$PG_CONTAINER" \
+docker run -d --name "$PG_CONTAINER" --shm-size=1gb \
 	-e "POSTGRES_USER=$PGUSER" -e "POSTGRES_PASSWORD=$PGPASS" -e "POSTGRES_DB=$PGDB" \
 	-p "$PG_PORT:5432" "$PG_IMAGE" >/dev/null
 for _ in $(seq 1 30); do
