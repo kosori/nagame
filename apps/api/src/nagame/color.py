@@ -81,14 +81,10 @@ def filter_histogram_bins(
     `fallback_keep` heaviest bins instead — documented deviation, ADR 0003
     addendum. Ordering is fully deterministic: weight desc, then (l,a,b).
     """
-    items = [
-        {"l": b["l"], "a": b["a"], "b": b["b"], "w": b["w"]} for b in bins
-    ]
+    items = [{"l": b["l"], "a": b["a"], "b": b["b"], "w": b["w"]} for b in bins]
     kept = [b for b in items if float(b["w"]) >= min_weight]
     if not kept and items:
-        kept = sorted(
-            items, key=lambda b: (-float(b["w"]), *_bin_key_sort(b))
-        )[:fallback_keep]
+        kept = sorted(items, key=lambda b: (-float(b["w"]), *_bin_key_sort(b)))[:fallback_keep]
     kept.sort(key=lambda b: (-float(b["w"]), *_bin_key_sort(b)))
     return kept[:max_bins]
 
@@ -139,10 +135,13 @@ def _init_centers(points: list[_Point], k: int) -> list[tuple[float, float, floa
 def _assign(points: list[_Point], centers: list[tuple[float, float, float]]) -> list[int]:
     """Nearest-center index per point; ties keep the lowest center index."""
     assignments: list[int] = []
-    for point in points:
-        best_index, best_dist = 0, _dist2(point[:3], centers[0])
+    for pl, pa, pb, _w in points:
+        cl, ca, cb = centers[0]
+        best_index = 0
+        best_dist = (pl - cl) ** 2 + (pa - ca) ** 2 + (pb - cb) ** 2
         for index in range(1, len(centers)):
-            dist = _dist2(point[:3], centers[index])
+            cl, ca, cb = centers[index]
+            dist = (pl - cl) ** 2 + (pa - ca) ** 2 + (pb - cb) ** 2
             if dist < best_dist:
                 best_index, best_dist = index, dist
         assignments.append(best_index)
@@ -200,9 +199,7 @@ def kmeans_palette(
     centers = _init_centers(points, k)
     for _ in range(KMEANS_MAX_ITERS):
         updated = _update(points, centers, _assign(points, centers))
-        shift = max(
-            math.sqrt(_dist2(old, new)) for old, new in zip(centers, updated, strict=True)
-        )
+        shift = max(math.sqrt(_dist2(old, new)) for old, new in zip(centers, updated, strict=True))
         centers = updated
         if shift < KMEANS_TOLERANCE:
             break

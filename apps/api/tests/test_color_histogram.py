@@ -423,28 +423,39 @@ def test_rebuild_repopulates_palette_from_backfilled_sidecar(
 
 @pytest.mark.slow
 def test_kmeans_perf_probe_100_images() -> None:
-    """100 synthetic 512-bin histograms: p95 added time per image <=250ms.
+    """100 mass-conserving 512-bin histograms: p95 added time <=250ms asserted.
 
-    Target is <=100ms p95 (bins-level, never pixels); the asserted bound is
-    loose so CI jitter cannot flake it. Gated like the scale gate.
+    Target is <=100ms p95 per image (bins-level, never pixels); the asserted
+    bound is loose so CI jitter cannot flake it. Probe bins mirror real
+    child input: weights sum <=1, so after the 2% filter at most ~50 bins
+    survive (45 kept + 467 tiny here = 512 pre-filter). Gated like scale.
     """
     import os
 
     if os.environ.get("RUN_COLOR_PERF") != "1":
         pytest.skip("RUN_COLOR_PERF=1 required for the color perf probe")
     rng = random.Random(42)
-    histograms = [
-        [
+
+    def _histogram() -> list[dict]:
+        """One realistic histogram: 45 bins >=2% (sum ~0.92) + 467 tiny bins."""
+        raw = [rng.random() for _ in range(45)]
+        total = sum(raw)
+        bins = [
             _bin(
                 rng.uniform(0, 1),
                 rng.uniform(-0.4, 0.4),
                 rng.uniform(-0.4, 0.4),
-                rng.uniform(0.02, 0.05),
+                0.02 + r / total * 0.02,
             )
-            for _ in range(HISTOGRAM_MAX_BINS)
+            for r in raw
         ]
-        for _ in range(100)
-    ]
+        bins += [
+            _bin(rng.uniform(0, 1), rng.uniform(-0.4, 0.4), rng.uniform(-0.4, 0.4), 0.0001)
+            for _ in range(HISTOGRAM_MAX_BINS - 45)
+        ]
+        return bins
+
+    histograms = [_histogram() for _ in range(100)]
     samples_ms: list[float] = []
     for bins in histograms:
         start = time.perf_counter()
