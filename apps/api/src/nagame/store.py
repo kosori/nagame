@@ -187,6 +187,18 @@ def atomic_write_json(path: Path, payload: dict) -> None:
         raise
 
 
+def ensure_library_dirs(library: Path) -> None:
+    """Ensure library init dirs exist, incl. `.tmp` spool on the library volume (#33).
+
+    Starlette's multipart spool honors TMPDIR; compose points TMPDIR at
+    `<library>/.tmp` so a >256MB upload spools to the library filesystem
+    instead of dying ENOSPC on the 256m /tmp tmpfs.
+    """
+    library = Path(library)
+    for name in ("items", "staging", ".tmp"):
+        (library / name).mkdir(parents=True, exist_ok=True)
+
+
 def empty_registry() -> dict:
     """Fresh versioned registry: folders, tags, SmartFolders, Boards."""
     return {

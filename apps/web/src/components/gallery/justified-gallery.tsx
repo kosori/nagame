@@ -51,9 +51,13 @@ type GalleryProps = {
 	onLoadMore?: () => void;
 	selectedIds?: ReadonlySet<string>;
 	onToggleSelect?: (item: ItemResponse) => void;
-	/** Jump-to-date target Item id (P4): scrolls its row into view once.
-	 * Best-effort: only scrolls when the Item is in the loaded pages. */
+	/** Jump-to-date target Item id (#36): scrolls its row into view
+	 * once. The caller pages until the Item is loaded (bounded loop),
+	 * so this only fires after it has entered the loaded items. */
 	scrollToItemId?: string | null;
+	/** User scroll input (wheel / navigation keys) during a jump: the
+	 * caller cancels the jump loop on this signal. */
+	onUserScroll?: () => void;
 	/** Return-from-detail target Item id (router state): scrolls to its
 	 * tile and focuses it once; absent Items (e.g. just trashed) focus
 	 * the gallery container instead. */
@@ -75,6 +79,7 @@ function JustifiedGallery({
 	selectedIds,
 	onToggleSelect,
 	scrollToItemId,
+	onUserScroll,
 	focusItemId,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -151,13 +156,17 @@ function JustifiedGallery({
 		getItemKey: (index) => rows[index]?.tiles[0]?.id ?? index,
 	});
 
-	// Jump-to-date (P4): scroll to the target Item's row via the row
-	// virtualizer once per distinct target. Limitation: targets beyond
-	// the loaded pages are not scrolled to (no speculative page fetches);
-	// the after-filter still applies, so loaded items all satisfy it.
+	// Jump-to-date (#36): scroll to the target Item's row via the row
+	// virtualizer once per distinct target, only after the target has
+	// entered the loaded items (the caller's bounded loop fetches pages
+	// until it has). Clearing the target re-arms the next jump.
 	const scrolledToRef = useRef<string | null>(null);
 	useEffect(() => {
-		if (!scrollToItemId || scrolledToRef.current === scrollToItemId) {
+		if (!scrollToItemId) {
+			scrolledToRef.current = null;
+			return;
+		}
+		if (scrolledToRef.current === scrollToItemId) {
 			return;
 		}
 		const flatIndex = items.findIndex((item) => item.id === scrollToItemId);
@@ -304,9 +313,35 @@ function JustifiedGallery({
 				}
 				return;
 			}
+			// x = toggle selection for the focused tile (never on
+			// buttons/form fields, where keys type or activate).
+			if (event.key.toLowerCase() === 'x') {
+				if (event.metaKey || event.ctrlKey || event.altKey) {
+					return;
+				}
+				const tile = (event.target as HTMLElement).closest<HTMLElement>(
+					'[data-item-index]'
+				);
+				if (
+					tile &&
+					onToggleSelect &&
+					!(event.target as HTMLElement).closest(
+						'button, input, select, textarea, [contenteditable="true"]'
+					)
+				) {
+					event.preventDefault();
+					const toggleItem = items[Number(tile.dataset.itemIndex)];
+					if (toggleItem) {
+						onToggleSelect(toggleItem);
+					}
+				}
+				return;
+			}
 			if (!FOCUS_KEYS.has(event.key)) {
 				return;
 			}
+			// Navigation keys are user scroll input: cancel any jump (#36).
+			onUserScroll?.();
 			const tile = (event.target as HTMLElement).closest<HTMLElement>(
 				'[data-item-index]'
 			);
@@ -329,7 +364,7 @@ function JustifiedGallery({
 			scroller.removeEventListener('focusin', onFocusIn);
 			scroller.removeEventListener('keydown', onKeyDown);
 		};
-	}, [items, rows, virtualizer]);
+	}, [items, onToggleSelect, onUserScroll, rows, virtualizer]);
 
 	const tier = thumbTierForHeight(targetRowHeight);
 
@@ -337,6 +372,7 @@ function JustifiedGallery({
 		<>
 			<div
 				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				onWheel={onUserScroll}
 				ref={scrollRef}
 				tabIndex={-1}
 			>
@@ -544,7 +580,7 @@ function GalleryTile({
 							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'
 					)}
 					onClick={onSelectClick}
-					tabIndex={active || selected ? 0 : -1}
+					tabIndex={-1}
 					type='button'
 				>
 					{selected ? (

@@ -61,6 +61,14 @@ export const en = {
 		createFolder: 'Create folder',
 		cancel: 'Cancel',
 		dateLabel: 'Added after',
+		jumpToDate: 'Jump to date',
+		jumping: 'Jumping…',
+		jumpTitleSortNotice:
+			'Jump to date needs a date sort — switch to Newest or Oldest first.',
+		jumpNoTargetNotice: 'No item on or after that date.',
+		jumpCapNotice:
+			'Jump stopped — that item is too far to page to. Narrow the filters and try again.',
+		jumpFailedNotice: 'Could not jump to that date. Try again.',
 		clearFilters: 'Clear filters',
 		smartFolderNotice: 'SmartFolder links open in a later version',
 		smartFolderClear: 'Dismiss',

@@ -24,6 +24,7 @@ from nagame.imports import (
     DiskCriticalError,
     DiskInsufficientError,
     ZipImportError,
+    ensure_disk_capacity,
     import_zip,
 )
 from nagame.ingest import (
@@ -162,7 +163,15 @@ def main(argv: list[str] | None = None) -> int:
             plan = build_plan(source, engine=engine, hash_files=not args.no_hash)
             _print(plan.to_dict())
             return 1 if plan.errors else 0
-        result = execute_import(source, library=library, engine=engine, batch_id=args.batch_id)
+        try:
+            # #33: hashed plan first — capacity preflight on projected new
+            # bytes before execute writes anything.
+            plan = build_plan(source, engine=engine, hash_files=True)
+            ensure_disk_capacity(library, plan.projected_bytes)
+            result = execute_import(source, library=library, engine=engine, batch_id=args.batch_id)
+        except (DiskCriticalError, DiskInsufficientError) as exc:
+            _print({"error": "disk_refused", "detail": str(exc)})
+            return 1
         _print(result.to_dict())
         return 1 if result.errors else 0
 
@@ -212,9 +221,17 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             moved = watcher.drain_ready()
             if moved:
-                result = execute_import(
-                    library / "staging" / "inbox", library=library, engine=engine
-                )
+                try:
+                    result = execute_import(
+                        library / "staging" / "inbox", library=library, engine=engine
+                    )
+                except (DiskCriticalError, DiskInsufficientError) as exc:
+                    # Files stay staged; next poll retries after space frees.
+                    _print({"error": "disk_refused", "detail": str(exc)})
+                    if args.once:
+                        return 1
+                    time.sleep(args.interval)
+                    continue
                 _print(result.to_dict())
                 for path in moved:
                     path.unlink(missing_ok=True)
