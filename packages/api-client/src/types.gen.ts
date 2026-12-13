@@ -539,6 +539,66 @@ export type ItemResponse = {
 };
 
 /**
+ * JobResponse
+ *
+ * One JobRecord minus its internal payload.
+ *
+ * The raw `payload` is deliberately never exposed: no existing surface
+ * (lane status, AI state) returns job payloads, and payloads are
+ * worker-internal (e.g. purge triggers/results) of unbounded shape.
+ */
+export type JobResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Lane
+     */
+    lane: string;
+    /**
+     * State
+     */
+    state: string;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Last Error
+     */
+    last_error?: string | null;
+    /**
+     * Item Id
+     */
+    item_id?: string | null;
+    /**
+     * Lease Until
+     */
+    lease_until?: string | null;
+    /**
+     * Lease Owner
+     */
+    lease_owner?: string | null;
+    /**
+     * Run After
+     */
+    run_after?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
  * JobsStatusResponse
  *
  * Status for every lane (light + ai), stable shape even when empty.
@@ -1295,6 +1355,156 @@ export type ItemAiStateJobsItemsItemIdAiStateGetResponses = {
 
 export type ItemAiStateJobsItemsItemIdAiStateGetResponse = ItemAiStateJobsItemsItemIdAiStateGetResponses[keyof ItemAiStateJobsItemsItemIdAiStateGetResponses];
 
+export type PauseLaneJobsLanesLanePausePostData = {
+    body?: never;
+    path: {
+        /**
+         * Lane
+         */
+        lane: string;
+    };
+    query?: never;
+    url: '/jobs/lanes/{lane}/pause';
+};
+
+export type PauseLaneJobsLanesLanePausePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PauseLaneJobsLanesLanePausePostError = PauseLaneJobsLanesLanePausePostErrors[keyof PauseLaneJobsLanesLanePausePostErrors];
+
+export type PauseLaneJobsLanesLanePausePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LaneStatusResponse;
+};
+
+export type PauseLaneJobsLanesLanePausePostResponse = PauseLaneJobsLanesLanePausePostResponses[keyof PauseLaneJobsLanesLanePausePostResponses];
+
+export type ResumeLaneJobsLanesLaneResumePostData = {
+    body?: never;
+    path: {
+        /**
+         * Lane
+         */
+        lane: string;
+    };
+    query?: never;
+    url: '/jobs/lanes/{lane}/resume';
+};
+
+export type ResumeLaneJobsLanesLaneResumePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ResumeLaneJobsLanesLaneResumePostError = ResumeLaneJobsLanesLaneResumePostErrors[keyof ResumeLaneJobsLanesLaneResumePostErrors];
+
+export type ResumeLaneJobsLanesLaneResumePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LaneStatusResponse;
+};
+
+export type ResumeLaneJobsLanesLaneResumePostResponse = ResumeLaneJobsLanesLaneResumePostResponses[keyof ResumeLaneJobsLanesLaneResumePostResponses];
+
+export type GetJobEndpointJobsJobIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Job Id
+         */
+        job_id: string;
+    };
+    query?: never;
+    url: '/jobs/{job_id}';
+};
+
+export type GetJobEndpointJobsJobIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetJobEndpointJobsJobIdGetError = GetJobEndpointJobsJobIdGetErrors[keyof GetJobEndpointJobsJobIdGetErrors];
+
+export type GetJobEndpointJobsJobIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobResponse;
+};
+
+export type GetJobEndpointJobsJobIdGetResponse = GetJobEndpointJobsJobIdGetResponses[keyof GetJobEndpointJobsJobIdGetResponses];
+
+export type RetryJobEndpointJobsJobIdRetryPostData = {
+    body?: never;
+    path: {
+        /**
+         * Job Id
+         */
+        job_id: string;
+    };
+    query?: never;
+    url: '/jobs/{job_id}/retry';
+};
+
+export type RetryJobEndpointJobsJobIdRetryPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RetryJobEndpointJobsJobIdRetryPostError = RetryJobEndpointJobsJobIdRetryPostErrors[keyof RetryJobEndpointJobsJobIdRetryPostErrors];
+
+export type RetryJobEndpointJobsJobIdRetryPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobResponse;
+};
+
+export type RetryJobEndpointJobsJobIdRetryPostResponse = RetryJobEndpointJobsJobIdRetryPostResponses[keyof RetryJobEndpointJobsJobIdRetryPostResponses];
+
+export type ClearJobEndpointJobsJobIdClearPostData = {
+    body?: never;
+    path: {
+        /**
+         * Job Id
+         */
+        job_id: string;
+    };
+    query?: never;
+    url: '/jobs/{job_id}/clear';
+};
+
+export type ClearJobEndpointJobsJobIdClearPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ClearJobEndpointJobsJobIdClearPostError = ClearJobEndpointJobsJobIdClearPostErrors[keyof ClearJobEndpointJobsJobIdClearPostErrors];
+
+export type ClearJobEndpointJobsJobIdClearPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobResponse;
+};
+
+export type ClearJobEndpointJobsJobIdClearPostResponse = ClearJobEndpointJobsJobIdClearPostResponses[keyof ClearJobEndpointJobsJobIdClearPostResponses];
+
 export type DuplicateCheckImportsDuplicateCheckPostData = {
     body: DuplicateCheckRequest;
     path?: never;
@@ -1857,6 +2067,36 @@ export type BulkItemsEndpointItemsBulkPostResponses = {
 };
 
 export type BulkItemsEndpointItemsBulkPostResponse = BulkItemsEndpointItemsBulkPostResponses[keyof BulkItemsEndpointItemsBulkPostResponses];
+
+export type RetryItemPreviewEndpointItemsItemIdPreviewRetryPostData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         */
+        item_id: string;
+    };
+    query?: never;
+    url: '/items/{item_id}/preview/retry';
+};
+
+export type RetryItemPreviewEndpointItemsItemIdPreviewRetryPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RetryItemPreviewEndpointItemsItemIdPreviewRetryPostError = RetryItemPreviewEndpointItemsItemIdPreviewRetryPostErrors[keyof RetryItemPreviewEndpointItemsItemIdPreviewRetryPostErrors];
+
+export type RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobResponse;
+};
+
+export type RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponse = RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponses[keyof RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponses];
 
 export type ListTagsEndpointTagsGetData = {
     body?: never;
