@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildQueryAST,
-	firstItemAtOrAfter,
 	hasActiveFilters,
 	itemsQueryKey,
 	parseLibrarySearch,
@@ -299,19 +298,5 @@ describe('query keys and filters', () => {
 		expect(toggleTag(base, 'b')).toEqual(['a', 'b']);
 		expect(toggleTag(base, 'a')).toEqual([]);
 		expect(base).toEqual(['a']);
-	});
-});
-
-describe('firstItemAtOrAfter (jump-to-date, P4)', () => {
-	it('returns the chronologically first loaded item at/after the date', () => {
-		const items = [
-			{ id: 'newest', created_at: '2026-03-01T00:00:00Z' },
-			{ id: 'before', created_at: '2026-01-15T00:00:00Z' },
-			{ id: 'first-after', created_at: '2026-02-01T09:00:00Z' },
-			{ id: 'later-after', created_at: '2026-02-20T00:00:00Z' },
-		];
-		expect(firstItemAtOrAfter(items, '2026-02-01')?.id).toBe('first-after');
-		expect(firstItemAtOrAfter(items, '2027-01-01')).toBeNull();
-		expect(firstItemAtOrAfter([], '2026-02-01')).toBeNull();
 	});
 });

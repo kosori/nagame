@@ -30,19 +30,25 @@ import {
 	itemQueryOptions,
 	logout,
 	meQueryOptions,
+	searchFirstItemId,
 	searchInfiniteOptions,
 } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 import { inspectorPanelItems } from '@/lib/inspector';
+import {
+	isCreatedSort,
+	pageUntilJumpTarget,
+	resolveJumpTarget,
+} from '@/lib/jump-to-date';
 import type {
 	LibraryInspectorTab,
 	LibrarySearch,
 	LibrarySort,
 } from '@/lib/search-params';
 import {
-	firstItemAtOrAfter,
 	hasActiveFilters,
+	itemsQueryKey,
 	LIBRARY_FOLDER_SCOPES,
 	LIBRARY_SORTS,
 	parseLibrarySearch,
@@ -108,14 +114,20 @@ function LibraryPage() {
 		() => loadedPages?.flatMap((page) => page.items) ?? [],
 		[loadedPages]
 	);
-	// Jump-to-date (P4): first loaded Item at/after the date filter.
-	const jumpTargetId = useMemo(
-		() =>
-			search.after
-				? (firstItemAtOrAfter(items, search.after)?.id ?? null)
-				: null,
-		[items, search.after]
-	);
+	// Jump-to-date (#36): separate from the `after` FILTER (which stays
+	// an imported_at filter). A jump resolves the target server-side,
+	// pages to it (bounded, generation-cancelled), then the gallery
+	// scrolls once the target is loaded. Jumping never writes `after`.
+	const [jumpPending, setJumpPending] = useState(false);
+	const [jumpNotice, setJumpNotice] = useState<string | null>(null);
+	const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
+	const jumpGenerationRef = useRef(0);
+	const jumpPendingRef = useRef<boolean>(false);
+	const resultsRef = useRef(results);
+	// Latest infinite-query handle for the jump loop's fetchNextPage.
+	useEffect(() => {
+		resultsRef.current = results;
+	}, [results]);
 	// URL single selection (#34): inspector selection/tab live in the URL,
 	// bulk multi-select stays local. Effective selection = local ∪ URL id.
 	const effectiveSelectedIds = useMemo(() => {
@@ -306,6 +318,109 @@ function LibraryPage() {
 		},
 		[applySearch]
 	);
+
+	/** Cancel an in-flight jump (generation bump); no-op when idle. */
+	const cancelJump = useCallback(() => {
+		if (!jumpPendingRef.current) {
+			return;
+		}
+		jumpGenerationRef.current += 1;
+		jumpPendingRef.current = false;
+		setJumpPending(false);
+	}, []);
+
+	// Any filter/sort/search change supersedes an in-flight jump (#36):
+	// the generation bump stops the loop, and stale notice/target clear.
+	const queryKeyId = JSON.stringify(itemsQueryKey(search));
+	const prevQueryKeyIdRef = useRef(queryKeyId);
+	useEffect(() => {
+		if (prevQueryKeyIdRef.current === queryKeyId) {
+			return;
+		}
+		prevQueryKeyIdRef.current = queryKeyId;
+		jumpGenerationRef.current += 1;
+		jumpPendingRef.current = false;
+		setJumpPending(false);
+		setJumpNotice(null);
+		setJumpTargetId(null);
+	}, [queryKeyId]);
+
+	/**
+	 * Jump to the picked date (#36): resolve the target server-side
+	 * under the active filters, then page to it. Title sorts are a
+	 * notice no-op; cap/exhaustion/failure always surface a notice.
+	 */
+	const onJumpToDate = useCallback(async () => {
+		const pickedDate = search.after;
+		if (!pickedDate || jumpPendingRef.current) {
+			return;
+		}
+		jumpGenerationRef.current += 1;
+		const generation = jumpGenerationRef.current;
+		const isCancelled = () => jumpGenerationRef.current !== generation;
+		setJumpNotice(null);
+		setJumpTargetId(null);
+		if (!isCreatedSort(search.sort)) {
+			setJumpNotice(en.search.jumpTitleSortNotice);
+			return;
+		}
+		jumpPendingRef.current = true;
+		setJumpPending(true);
+		try {
+			const resolved = await resolveJumpTarget({
+				search,
+				localDate: pickedDate,
+				fetchFirstItemId: searchFirstItemId,
+			});
+			if (isCancelled()) {
+				return;
+			}
+			if (resolved.kind === 'no-target') {
+				setJumpNotice(en.search.jumpNoTargetNotice);
+				return;
+			}
+			if (resolved.kind !== 'found') {
+				setJumpNotice(en.search.jumpFailedNotice);
+				return;
+			}
+			const outcome = await pageUntilJumpTarget({
+				targetId: resolved.targetId,
+				initialItemIds: items.map((item) => item.id),
+				isCancelled,
+				fetchNextPage: async () => {
+					const pageResult = await resultsRef.current.fetchNextPage();
+					const pages = pageResult.data?.pages ?? [];
+					return {
+						hasNextPage: pageResult.hasNextPage,
+						itemIds: pages.flatMap((page) => page.items.map((item) => item.id)),
+					};
+				},
+			});
+			if (isCancelled()) {
+				return;
+			}
+			if (outcome === 'found') {
+				setJumpTargetId(resolved.targetId);
+			} else if (outcome === 'cap') {
+				setJumpNotice(en.search.jumpCapNotice);
+			} else if (outcome === 'exhausted') {
+				setJumpNotice(en.search.jumpNoTargetNotice);
+			}
+		} catch {
+			if (!isCancelled()) {
+				setJumpNotice(en.search.jumpFailedNotice);
+			}
+		} finally {
+			if (!isCancelled()) {
+				jumpPendingRef.current = false;
+				setJumpPending(false);
+			}
+		}
+	}, [items, search]);
+
+	const onJumpClick = useCallback(() => {
+		void onJumpToDate();
+	}, [onJumpToDate]);
 
 	const onDensityChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -602,11 +717,21 @@ function LibraryPage() {
 						<input
 							aria-label={en.search.dateLabel}
 							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
+							disabled={jumpPending}
 							onChange={onDateChange}
 							type='date'
 							value={search.after ?? ''}
 						/>
 					</label>
+					<Button
+						disabled={!search.after || jumpPending}
+						onClick={onJumpClick}
+						size='sm'
+						type='button'
+						variant='outline'
+					>
+						{en.search.jumpToDate}
+					</Button>
 					<label className='text-meta text-muted-foreground flex items-center gap-1'>
 						{en.search.densityLabel}
 						<input
@@ -627,12 +752,22 @@ function LibraryPage() {
 				aria-live='polite'
 				className='text-meta text-muted-foreground shrink-0 px-4 pt-2'
 			>
-				{isLoadingResults
-					? en.gallery.loading
-					: total === undefined
-						? ''
-						: en.search.results(total)}
+				{jumpPending
+					? en.search.jumping
+					: isLoadingResults
+						? en.gallery.loading
+						: total === undefined
+							? ''
+							: en.search.results(total)}
 			</div>
+
+			{jumpNotice ? (
+				<div className='shrink-0 px-4 pt-2'>
+					<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
+						{jumpNotice}
+					</span>
+				</div>
+			) : null}
 
 			{smartFolder ? (
 				<div className='flex shrink-0 items-center gap-2 px-4 pt-2'>
@@ -720,6 +855,7 @@ function LibraryPage() {
 							items={items}
 							onLoadMore={onLoadMore}
 							onToggleSelect={onToggleSelect}
+							onUserScroll={cancelJump}
 							scrollToItemId={jumpTargetId}
 							selectedIds={effectiveSelectedIds}
 							targetRowHeight={density}
