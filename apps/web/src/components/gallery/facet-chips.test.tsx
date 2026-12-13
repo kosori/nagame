@@ -26,7 +26,11 @@ function facets(overrides: Partial<FacetsResponse> = {}): FacetsResponse {
 
 /** Render facet chips to static markup (node harness: no DOM queries). */
 function render(
-	search = parseLibrarySearch({ shape: 'landscape', favorite: 'yes', ext: 'jpg' }),
+	search = parseLibrarySearch({
+		shape: 'landscape',
+		favorite: 'yes',
+		ext: 'jpg',
+	}),
 	data: FacetsResponse = facets()
 ): string {
 	return renderToStaticMarkup(
