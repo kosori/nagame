@@ -3,8 +3,9 @@
 Thin REST adapter over `nagame.search` (the single compile+execute path).
 Auth follows the auth seam: session cookie (GET/POST search is read-only)
 or a Bearer token with read scope for search/run/list/get; SmartFolder
-create/delete are mutations requiring write scope and, for session
-callers, the CSRF double-submit (Bearer mutations are CSRF-exempt).
+create/delete/refresh are mutations requiring write scope and, for session
+callers, the CSRF double-submit (Bearer mutations are CSRF-exempt). Run is
+a pure read: it never moves the cached count (explicit refresh does).
 """
 
 import json
@@ -200,7 +201,12 @@ class FolderPatchRequest(BaseModel):
 
 
 class SmartFolderResponse(BaseModel):
-    """One SmartFolder record."""
+    """One SmartFolder record.
+
+    `count_stale` is derived on read (never persisted): true when the count
+    was never refreshed or the live total differs from the cached one —
+    the #26 deviation from the spec's TTL wording (no write-on-GET).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -208,13 +214,17 @@ class SmartFolderResponse(BaseModel):
     name: str
     query: dict[str, Any]
     cached_count: int | None = None
+    count_refreshed_at: datetime | None = None
+    live_count: int | None = None
+    count_stale: bool = False
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
 
 class SmartFolderRunResponse(SearchResponse):
-    """SmartFolder run: the folder plus its live page."""
+    """SmartFolder run: the folder plus its live page (`live_count` mirrors `total`)."""
 
+    live_count: int
     smart_folder: SmartFolderResponse
 
 
@@ -260,12 +270,23 @@ def _page_response(page: SearchPage) -> SearchResponse:
 
 
 def _smart_response(record: SmartFolderRecord) -> SmartFolderResponse:
-    """SmartFolderRecord -> response model."""
+    """SmartFolderRecord -> response model (stale derived when not attached)."""
+    stale = record.count_stale
+    if stale is None:
+        stale = (
+            record.count_refreshed_at is None
+            or record.live_count is None
+            or record.cached_count is None
+            or record.live_count != record.cached_count
+        )
     return SmartFolderResponse(
         id=record.id,
         name=record.name,
         query=record.query,
         cached_count=record.cached_count,
+        count_refreshed_at=record.count_refreshed_at,
+        live_count=record.live_count,
+        count_stale=stale,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )
@@ -533,6 +554,28 @@ def delete_smart_folder_endpoint(
         raise _http_error(exc) from exc
 
 
+@router.post("/smart-folders/{smart_folder_id}/refresh", response_model=SmartFolderResponse)
+def refresh_smart_folder_endpoint(
+    smart_folder_id: str,
+    request: Request,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> SmartFolderResponse:
+    """Explicitly refresh a SmartFolder's cached count (write scope; session CSRF).
+
+    Registry-first persist under the registry lock, then the DB projection;
+    a crash in between converges via rebuild (registry is the truth).
+    """
+    try:
+        record = search_service.refresh_smart_folder(
+            _library_path(request), engine, smart_folder_id
+        )
+    except SearchErrorTypes as exc:  # noqa: B904
+        raise _http_error(exc) from exc
+    return _smart_response(record)
+
+
 @router.post("/smart-folders/{smart_folder_id}/run", response_model=SmartFolderRunResponse)
 def run_smart_folder_endpoint(
     smart_folder_id: str,
@@ -540,7 +583,7 @@ def run_smart_folder_endpoint(
     engine: EngineDep,
     _principal: Annotated[Principal, Depends(require_token_scope("read"))],
 ) -> SmartFolderRunResponse:
-    """Run a SmartFolder's persisted AST live: page + total + refreshed count."""
+    """Run a SmartFolder's persisted AST live: pure read (never refreshes the count)."""
     try:
         page = search_service.run_smart_folder(
             engine, smart_folder_id, limit=body.limit, cursor=body.cursor, sort=body.sort
@@ -552,6 +595,7 @@ def run_smart_folder_endpoint(
     return SmartFolderRunResponse(
         items=base.items,
         total=base.total,
+        live_count=page.total,
         next_cursor=base.next_cursor,
         smart_folder=_smart_response(record),
     )
