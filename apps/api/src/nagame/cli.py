@@ -1,7 +1,8 @@
 """`nagame` CLI: thin adapter over service layers (ingest + auth).
 
 Commands: import [--dry-run] [path], rebuild-index, verify [--repair],
-rewrite-meta, watch [--once], create-owner, reset-password. Exit code 1 when
+rewrite-meta, watch [--once], backfill-histograms [--limit N] [--item-id ID],
+create-owner, reset-password. Exit code 1 when
 the operation reports errors. Auth passwords are only ever prompted for
 (getpass, typed twice) — never accepted from argv or environment, and there
 is no web setup route in any state.
@@ -136,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     p_watch.add_argument("--interval", type=float, default=5.0)
     p_watch.add_argument("--once", action="store_true", help="single pass then exit")
 
+    p_backfill = sub.add_parser(
+        "backfill-histograms",
+        help="recompute 2%-filtered histograms + k-means palettes from sidecars only",
+    )
+    p_backfill.add_argument("--limit", type=int, default=None, help="max Items to scan")
+    p_backfill.add_argument("--item-id", default=None, help="single Item to backfill")
+
     sub.add_parser("create-owner", help="provision the single Owner (interactive)")
     sub.add_parser("reset-password", help="reset a password (interactive, shell-only)")
 
@@ -187,6 +195,17 @@ def main(argv: list[str] | None = None) -> int:
         fixed = rewrite_meta(library, engine)
         _print({"rewritten": fixed})
         return 0
+
+    if args.command == "backfill-histograms":
+        from nagame.preview import backfill_histograms
+
+        try:
+            result = backfill_histograms(engine, library, limit=args.limit, item_id=args.item_id)
+        except ValueError as exc:
+            _print({"error": "backfill_rejected", "detail": str(exc)})
+            return 1
+        _print(result.to_dict())
+        return 1 if result.errors else 0
 
     if args.command == "watch":
         watcher = InboxWatcher(Path(settings.inbox_path), library)

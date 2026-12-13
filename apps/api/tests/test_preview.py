@@ -828,7 +828,7 @@ def test_exif_basics_backfill_taken_at_and_facets(
 def test_oklab_histogram_stored_and_palette_derived(
     migrated_engine: Engine, library_path: Path, tmp_path: Path
 ) -> None:
-    """P10: sparse OKLab histogram sidecars + DB row; palette from top bins."""
+    """P10/#27: sparse OKLab histogram sidecars + DB row; k-means palette over filtered bins."""
     src = tmp_path / "red.jpg"
     gradient_image((400, 300)).save(src, quality=90)
     item_id = ingest_file(migrated_engine, library_path, src)
@@ -840,6 +840,10 @@ def test_oklab_histogram_stored_and_palette_derived(
     bins = ai_data["bins"]
     assert bins and all(set(bin_) == {"l", "a", "b", "w"} for bin_ in bins)
     assert bins == sorted(bins, key=lambda bin_: bin_["w"], reverse=True)
+    # #27: JPEG edge bins under 2% mass are dropped, so the stored sum is
+    # filtered mass (<=1.0, never renormalized); every surviving bin clears
+    # the 0.02 line on this non-fallback fixture.
+    assert all(bin_["w"] >= 0.02 for bin_ in bins)
     assert 0.9 < sum(bin_["w"] for bin_ in bins) <= 1.0
     palette = ai_data["palette"]
     assert 1 <= len(palette) <= 8
