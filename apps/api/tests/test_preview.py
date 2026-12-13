@@ -695,3 +695,139 @@ def test_huge_pdf_header_garbage_fails_preview(
     item_id = ingest_file(migrated_engine, library_path, src)
     assert drain(migrated_engine, library_path)["state"] == "failed"
     assert item_row(migrated_engine, item_id)["preview_status"] == "failed"
+
+
+def test_exif_basics_backfill_taken_at_and_facets(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """P3: EXIF make/model/datetime -> media.exif + taken_at meta/DB; facets hit."""
+    from nagame.search import search_items
+
+    src = tmp_path / "with-exif.jpg"
+    image = gradient_image((320, 240))
+    exif = Image.Exif()
+    exif[271] = "TestCam"
+    exif[272] = "Model X"
+    exif[274] = 1
+    ifd = exif.get_ifd(0x8769)
+    ifd[36867] = "2023:05:04 03:02:01"  # DateTimeOriginal
+    ifd[34855] = 200  # ISO
+    image.save(src, "JPEG", exif=exif)
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+
+    row = item_row(migrated_engine, item_id)
+    meta = item_meta(library_path, row)
+    assert row["media"]["exif"]["make"] == "TestCam"
+    assert row["media"]["exif"]["model"] == "Model X"
+    assert row["media"]["exif"]["iso"] == 200
+    assert row["taken_at"] is not None and row["taken_at"].year == 2023
+    assert meta["media"]["exif"]["make"] == "TestCam"
+    assert meta["taken_at"] and meta["taken_at"].startswith("2023-05-04T03:02:01")
+
+    by_date = search_items(
+        migrated_engine,
+        {"schema_version": 1, "all": [{"field": "date_taken", "op": "gte", "value": "2023-01-01"}]},
+    )
+    assert [item["id"] for item in by_date.items] == [item_id]
+    by_exif = search_items(
+        migrated_engine,
+        {
+            "schema_version": 1,
+            "all": [{"field": "exif", "op": "eq", "value": {"key": "make", "value": "TestCam"}}],
+        },
+    )
+    assert [item["id"] for item in by_exif.items] == [item_id]
+
+
+def test_oklab_histogram_stored_and_palette_derived(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """P10: sparse OKLab histogram sidecars + DB row; palette from top bins."""
+    src = tmp_path / "red.jpg"
+    gradient_image((400, 300)).save(src, quality=90)
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+
+    row = item_row(migrated_engine, item_id)
+    item_dir = item_dir_for(library_path, row["sha256"], item_id)
+    ai_data = json.loads((item_dir / "ai" / "color_histogram.json").read_text())
+    bins = ai_data["bins"]
+    assert bins and all(set(bin_) == {"l", "a", "b", "w"} for bin_ in bins)
+    assert bins == sorted(bins, key=lambda bin_: bin_["w"], reverse=True)
+    assert 0.9 < sum(bin_["w"] for bin_ in bins) <= 1.0
+    palette = ai_data["palette"]
+    assert 1 <= len(palette) <= 8
+    r, g, b = (int(palette[0][i : i + 2], 16) for i in (1, 3, 5))
+    assert r > g and r > b  # top-bin OKLab -> sRGB is the dominant red field
+    sidecar = json.loads((item_dir / "preview.json").read_text())
+    assert sidecar["color_histogram"] == bins
+    assert sidecar["palette"] == palette
+    with migrated_engine.connect() as conn:
+        hist = conn.execute(
+            select(text("bins"), text("palette")).select_from(
+                text("item_color_histograms WHERE item_id = :i")
+            ),
+            {"i": item_id},
+        ).first()
+    assert hist is not None and hist.palette == palette
+
+
+def _write_text_pdf(path: Path, text: str) -> None:
+    """Minimal one-page PDF with a real text layer (correct xref offsets)."""
+    content = f"BT /F1 24 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_pos = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
+    ).encode()
+    path.write_bytes(bytes(out))
+
+
+@pytest.mark.skipif(not HAS_POPPLER or shutil.which("pdftotext") is None, reason="poppler missing")
+def test_pdf_text_layer_extracted_to_sidecar_and_item_text(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """P2: pdftotext layer -> ai/pdf_text.txt + item_text kind=pdf row."""
+    src = tmp_path / "notes.pdf"
+    _write_text_pdf(src, "nagame pdf layer hello")
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    row = item_row(migrated_engine, item_id)
+    item_dir = item_dir_for(library_path, row["sha256"], item_id)
+    assert "nagame pdf layer hello" in (item_dir / "ai" / "pdf_text.txt").read_text()
+    with migrated_engine.connect() as conn:
+        body = conn.execute(
+            select(text("body")).select_from(text("item_text WHERE item_id = :i AND kind = 'pdf'")),
+            {"i": item_id},
+        ).scalar()
+    assert body is not None and "nagame pdf layer hello" in body
+
+
+@pytest.mark.skipif(not HAS_POPPLER, reason="pdftoppm not installed")
+def test_scanned_pdf_without_text_degrades_silently(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """P2: no-text PDF previews fine; empty pdf text row, no failure."""
+    src = tmp_path / "scan.pdf"
+    gradient_image((600, 400)).save(src, "PDF", resolution=100.0)
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    row = item_row(migrated_engine, item_id)
+    item_dir = item_dir_for(library_path, row["sha256"], item_id)
+    assert (item_dir / "ai" / "pdf_text.txt").read_text() == ""

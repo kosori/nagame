@@ -40,6 +40,7 @@ from nagame.tables import (
     events,
     folders,
     item_ai_state,
+    item_color_histograms,
     item_folders,
     item_tags,
     item_text,
@@ -1008,6 +1009,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
             item_ai_state,
             embeddings,
             item_text,
+            item_color_histograms,
         ):
             conn.execute(delete(table))
         conn.execute(delete(jobs).where(jobs.c.kind == "preview"))
@@ -1122,6 +1124,34 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         )
                         .on_conflict_do_nothing()
                     )
+            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text.
+            ai_dir = item_dir_for(library, str(meta["sha256"]), str(meta["id"])) / "ai"
+            histogram_path = ai_dir / "color_histogram.json"
+            if histogram_path.is_file():
+                try:
+                    histogram_data = json.loads(histogram_path.read_text(encoding="utf-8"))
+                    conn.execute(
+                        insert(item_color_histograms).values(
+                            item_id=meta["id"],
+                            bins=histogram_data.get("bins", []),
+                            palette=histogram_data.get("palette", []),
+                        )
+                    )
+                except (OSError, ValueError):
+                    result.errors.append(f"{meta['id']}: unreadable color histogram sidecar")
+            pdf_text_path = ai_dir / "pdf_text.txt"
+            if pdf_text_path.is_file():
+                try:
+                    conn.execute(
+                        insert(item_text).values(
+                            id=new_ulid(),
+                            item_id=meta["id"],
+                            kind="pdf",
+                            body=pdf_text_path.read_text(encoding="utf-8"),
+                        )
+                    )
+                except OSError:
+                    result.errors.append(f"{meta['id']}: unreadable pdf text sidecar")
             if meta.get("preview_status") == "pending":
                 conn.execute(
                     insert(jobs).values(

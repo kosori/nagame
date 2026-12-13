@@ -662,7 +662,7 @@ class _Compiler:
         if field == "favorite":
             return items.c.favorite.is_(bool(value))
         if field in {"media", "exif"}:
-            return self._media_clause(op, value)
+            return self._media_clause(op, value, field=field)
         raise SearchValidationError(f"unknown search field: {field!r}")  # pragma: no cover
 
     def _text_field(self, column: Any, op: str, value: str) -> Any:
@@ -846,8 +846,12 @@ class _Compiler:
         ).bindparams(BindParameter(name, wanted))
         return not_(clause) if op == "is_not" else clause
 
-    def _media_clause(self, op: str, value: Any) -> Any:
-        """media JSONB key equality: (media ->> key) =/: value (JSON scalars)."""
+    def _media_clause(self, op: str, value: Any, *, field: str = "media") -> Any:
+        """media JSONB key equality: (media ->> key) =/: value (JSON scalars).
+
+        The `exif` field reads one level down (`media.exif`, populated by
+        the preview pipeline, P3): `{"key": "make", "value": "Canon"}`.
+        """
         key = str(value["key"])
         raw = value.get("value")
         if isinstance(raw, bool):
@@ -861,7 +865,8 @@ class _Compiler:
         kname, kval = self._param(key)
         vname, vval = self._param(rendered)
         operator = "=" if op == "eq" else "IS DISTINCT FROM"
-        clause = text(f"(items.media ->> :{kname}) {operator} :{vname}")
+        target = "items.media -> 'exif' ->>" if field == "exif" else "items.media ->>"
+        clause = text(f"({target} :{kname}) {operator} :{vname}")
         return clause.bindparams(BindParameter(kname, kval), BindParameter(vname, vval))
 
 

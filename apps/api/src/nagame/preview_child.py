@@ -107,20 +107,98 @@ def _resized(image: Any, long_edge: int) -> Any:
     return out
 
 
-def _palette(image: Any) -> list[str]:
-    """Up to PALETTE_MAX_COLORS dominant colors as #rrggbb, by population."""
-    from PIL import Image
+# OKLab histogram (P10, ADR 0003): sparse bins over a 24-bin-per-axis grid
+# (L in [0,1], a/b in [-0.4, 0.4]); each bin keeps its mean Lab + weight.
 
-    small = _resized(image, 128)
-    quantized = small.quantize(colors=PALETTE_MAX_COLORS, method=Image.Quantize.MEDIANCUT)
-    palette_rgb = quantized.getpalette() or []
-    colors = []
-    for count, index in sorted(quantized.getcolors() or [], reverse=True):
-        if count <= 0 or index * 3 + 2 >= len(palette_rgb):
-            continue
-        r, g, b = palette_rgb[index * 3 : index * 3 + 3]
-        colors.append(f"#{r:02x}{g:02x}{b:02x}")
-    return colors[:PALETTE_MAX_COLORS]
+HISTOGRAM_BINS_PER_AXIS = 24
+HISTOGRAM_MAX_BINS = 512
+PDF_TEXT_MAX_CHARS = 1_000_000
+
+
+def _srgb_to_oklab(r: int, g: int, b: int) -> tuple[float, float, float]:
+    """sRGB byte triple -> OKLab (L, a, b) via linear RGB + cube roots."""
+
+    def _lin(v: int) -> float:
+        """One sRGB channel linearized."""
+        c = v / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    lr, lg, lb = _lin(r), _lin(g), _lin(b)
+    l_ = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb
+    m_ = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb
+    s_ = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb
+    l_c, m_c, s_c = l_ ** (1 / 3), m_ ** (1 / 3), s_ ** (1 / 3)
+    return (
+        0.2104542553 * l_c + 0.7936177850 * m_c - 0.0040720468 * s_c,
+        1.9779984951 * l_c - 2.4285922050 * m_c + 0.4505937099 * s_c,
+        0.0259040371 * l_c + 0.7827717662 * m_c - 0.8086757660 * s_c,
+    )
+
+
+def _oklab_to_srgb_hex(lab: tuple[float, float, float]) -> str:
+    """OKLab (L, a, b) -> #rrggbb sRGB hex (gamut-clipped)."""
+    light, a_axis, b_axis = lab
+    l_ = light + 0.3963377774 * a_axis + 0.2158037573 * b_axis
+    m_ = light - 0.1055613458 * a_axis - 0.0638541728 * b_axis
+    s_ = light - 0.0894841775 * a_axis - 1.2914855480 * b_axis
+    l_c, m_c, s_c = l_**3, m_**3, s_**3
+    rgb = (
+        +4.0767416621 * l_c - 3.3077115913 * m_c + 0.2309699292 * s_c,
+        -1.2684380046 * l_c + 2.6097574011 * m_c - 0.3413193965 * s_c,
+        -0.0041960863 * l_c - 0.7034186147 * m_c + 1.7076147010 * s_c,
+    )
+
+    def _enc(v: float) -> int:
+        """Linear channel -> gamma-encoded byte, clamped."""
+        v = min(1.0, max(0.0, v))
+        c = 12.92 * v if v <= 0.0031308 else 1.055 * (v ** (1 / 2.4)) - 0.055
+        return round(min(1.0, max(0.0, c)) * 255)
+
+    return f"#{_enc(rgb[0]):02x}{_enc(rgb[1]):02x}{_enc(rgb[2]):02x}"
+
+
+def _color_histogram(image: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """Sparse OKLab histogram + palette-8 derived from its top bins (P10).
+
+    Samples a <=128px thumbnail; bins are 24^3-grid cells keeping mean
+    Lab and pixel weight, capped to the HISTOGRAM_MAX_BINS heaviest.
+    """
+    small = _resized(image, 128).convert("RGB")
+    pixels = list(small.getdata())
+    total = max(1, len(pixels))
+    bins: dict[tuple[int, int, int], list[float]] = {}
+    for r, g, b in pixels:
+        lab = _srgb_to_oklab(int(r), int(g), int(b))
+        key = (
+            min(23, max(0, int(lab[0] * HISTOGRAM_BINS_PER_AXIS))),
+            min(23, max(0, int((lab[1] + 0.4) / 0.8 * HISTOGRAM_BINS_PER_AXIS))),
+            min(23, max(0, int((lab[2] + 0.4) / 0.8 * HISTOGRAM_BINS_PER_AXIS))),
+        )
+        acc = bins.setdefault(key, [0.0, 0.0, 0.0, 0.0])
+        acc[0] += lab[0]
+        acc[1] += lab[1]
+        acc[2] += lab[2]
+        acc[3] += 1
+    sparse: list[dict[str, Any]] = []
+    for sum_l, sum_a, sum_b, count in bins.values():
+        sparse.append(
+            {
+                "l": round(sum_l / count, 4),
+                "a": round(sum_a / count, 4),
+                "b": round(sum_b / count, 4),
+                "w": round(count / total, 6),
+            }
+        )
+    sparse.sort(key=lambda bin_: bin_["w"], reverse=True)
+    sparse = sparse[:HISTOGRAM_MAX_BINS]
+    palette: list[str] = []
+    for bin_ in sparse:
+        hex_color = _oklab_to_srgb_hex((bin_["l"], bin_["a"], bin_["b"]))
+        if hex_color not in palette:
+            palette.append(hex_color)
+        if len(palette) >= PALETTE_MAX_COLORS:
+            break
+    return sparse, palette
 
 
 def _thumbhash_b64(image: Any) -> str | None:
@@ -153,14 +231,117 @@ def _raster_derivatives(
         name = f"thumb{tier}.webp"
         _atomic_save_webp(_resized(working, tier), item_dir / name)
         derivatives.append(name)
+    histogram, palette = _color_histogram(working)
     return {
         "derivatives": derivatives,
         "width": image.size[0],
         "height": image.size[1],
         "thumbhash": _thumbhash_b64(working),
-        "palette": _palette(working),
+        "palette": palette,
+        "color_histogram": histogram,
         "phash": compute_phash(working),
     }
+
+
+def _exif_value(value: Any) -> Any:
+    """Normalize one EXIF value: rationals -> float, bytes/str cleaned."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="ignore").strip() or None
+    if isinstance(value, str):
+        return value.strip() or None
+    try:
+        return float(value)  # IFDRational and friends
+    except (TypeError, ValueError):
+        return value
+
+
+def _extract_exif(source: Path) -> dict[str, Any]:
+    """EXIF basics for still images (P3): make/model/datetime/orientation/ISO/focal/exposure.
+
+    Orientation is already applied to derivatives by `_flatten`
+    (exif_transpose); the raw value is recorded for facets only.
+    `taken_at` derives from DateTimeOriginal, falling back to DateTime.
+    """
+    from PIL import Image
+
+    _register_heif()
+    try:
+        with Image.open(source) as image:
+            exif = image.getexif()
+            if not exif:
+                return {}
+            merged: dict[int, Any] = dict(exif)
+            with contextlib.suppress(KeyError, IndexError, TypeError, ValueError):
+                merged.update(image.getexif().get_ifd(0x8769))  # Exif IFD
+    except Exception:  # noqa: BLE001 - EXIF is best-effort enrichment
+        return {}
+    named = {
+        "make": merged.get(271),
+        "model": merged.get(272),
+        "orientation": merged.get(274),
+        "datetime": merged.get(306),
+        "exposure_time": merged.get(33434),
+        "f_number": merged.get(33437),
+        "iso": merged.get(34855),
+        "datetime_original": merged.get(36867),
+        "focal_length": merged.get(37386),
+    }
+    result: dict[str, Any] = {}
+    for key, value in named.items():
+        if value is None:
+            continue
+        normalized = _exif_value(value)
+        if normalized is not None:
+            result[key] = normalized
+    taken_raw = result.get("datetime_original") or result.get("datetime")
+    if isinstance(taken_raw, str):
+        from datetime import UTC, datetime
+
+        try:
+            parsed = datetime.strptime(taken_raw, "%Y:%m:%d %H:%M:%S").replace(tzinfo=UTC)
+            result["taken_at"] = parsed.isoformat()
+        except ValueError:
+            pass
+    return result
+
+
+def _probe_format_tags(source: Path) -> dict[str, Any]:
+    """ffprobe format tags (video EXIF basics, P3); {} when unavailable."""
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe is None:
+        return {}
+    try:
+        completed = subprocess.run(  # noqa: S603 - argv built from Item paths
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format_tags=creation_time,make,model,com.apple.quicktime.make,com.apple.quicktime.model",
+                "-of",
+                "json",
+                str(source),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        data = json.loads(completed.stdout or "{}")
+        tags = {str(k).lower(): v for k, v in (data.get("format", {}).get("tags") or {}).items()}
+    except (ValueError, subprocess.SubprocessError, OSError):
+        return {}
+    result: dict[str, Any] = {}
+    make = tags.get("make") or tags.get("com.apple.quicktime.make")
+    model = tags.get("model") or tags.get("com.apple.quicktime.model")
+    if make:
+        result["make"] = make
+    if model:
+        result["model"] = model
+    created = tags.get("creation_time")
+    if created:
+        result["datetime_original"] = created
+        result["taken_at"] = str(created).replace("Z", "+00:00")
+    return result
 
 
 def _open_image(path: Path) -> Any:
@@ -240,6 +421,9 @@ def _video_derivatives(source: Path, item_dir: Path, tmp_dir: Path) -> dict[str,
         image, item_dir, display_name="poster.webp", display_edge=POSTER_LONG_EDGE
     )
     result["duration_ms"] = duration_ms
+    video_exif = _probe_format_tags(source)
+    if video_exif:
+        result["exif"] = video_exif
     warnings: list[str] = []
     sprite = _make_sprite(source, item_dir, tmp_dir, duration_ms, warnings)
     if sprite is not None:
@@ -296,6 +480,26 @@ def _make_sprite(
     return "sprite.webp"
 
 
+def _extract_pdf_text(source: Path) -> str:
+    """Text layer via pdftotext (P2); "" when unavailable or scanned (silent)."""
+    pdftotext = shutil.which("pdftotext")
+    if pdftotext is None:
+        return ""
+    try:
+        completed = subprocess.run(  # noqa: S603 - argv built from Item paths
+            [pdftotext, "-layout", str(source), "-"],
+            capture_output=True,
+            text=True,
+            timeout=55,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    # pdftotext emits a form feed per page; scanned PDFs yield only that.
+    return (completed.stdout or "").replace("\f", "\n").strip()[:PDF_TEXT_MAX_CHARS]
+
+
 def _pdf_derivatives(source: Path, item_dir: Path, tmp_dir: Path) -> dict[str, Any]:
     """Page-1 raster via pdftoppm drives the image derivative set."""
     pdftoppm = shutil.which("pdftoppm")
@@ -325,9 +529,11 @@ def _pdf_derivatives(source: Path, item_dir: Path, tmp_dir: Path) -> dict[str, A
         detail = (completed.stderr or "pdftoppm failed").strip().splitlines()
         raise ChildError(detail[-1][:200] if detail else "pdftoppm failed")
     image = _open_image(raster)
-    return _raster_derivatives(
+    result = _raster_derivatives(
         image, item_dir, display_name="preview.webp", display_edge=PREVIEW_LONG_EDGE
     )
+    result["pdf_text"] = _extract_pdf_text(source)
+    return result
 
 
 def _svg_derivatives(source: Path, item_dir: Path) -> dict[str, Any]:
@@ -386,9 +592,13 @@ def generate(item_dir: Path, ext: str, kind: str) -> dict[str, Any]:
             if not _ffmpeg_still(source, frame, 0.0):
                 raise ChildError(f"cannot decode image: {first_exc}") from first_exc
             image = _open_image(frame)
-        return _raster_derivatives(
+        result = _raster_derivatives(
             image, item_dir, display_name="preview.webp", display_edge=PREVIEW_LONG_EDGE
         )
+        exif = _extract_exif(source)
+        if exif:
+            result["exif"] = exif
+        return result
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

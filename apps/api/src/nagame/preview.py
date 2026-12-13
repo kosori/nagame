@@ -28,15 +28,17 @@ import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nagame.jobs import JobRecord, enqueue_job, register_handler
-from nagame.store import atomic_write_json, item_dir_for, write_item_meta_first
-from nagame.tables import items
+from nagame.store import atomic_write_json, item_dir_for, new_ulid, write_item_meta_first
+from nagame.tables import item_color_histograms, item_text, items
 
 if TYPE_CHECKING:
     from PIL.Image import Image as PILImage
@@ -432,6 +434,15 @@ def _load_meta(item_dir: Path) -> dict:
     return json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
 
 
+def _parse_iso_datetime(value: str) -> datetime | None:
+    """Parse an ISO-8601 taken_at (EXIF backfill) or None."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 def _apply_preview_result(
     engine: Engine,
     library_path: Path,
@@ -455,19 +466,34 @@ def _apply_preview_result(
     meta["thumbhash"] = result.get("thumbhash")
     meta_media = dict(meta.get("media") or {})
     meta_media["preview"] = preview_info
+    # EXIF basics (P3): recorded under media.exif; taken_at backfills meta
+    # + projection consistently when ingest left it empty.
+    exif: dict[str, Any] = dict(result.get("exif") or {})
+    if exif:
+        meta_media["exif"] = exif
     meta["media"] = meta_media
     for field in ("width", "height", "duration_ms"):
         if result.get(field) is not None:
             meta[field] = result[field]
+    taken_at: datetime | None = None
+    if exif.get("taken_at") and not meta.get("taken_at"):
+        meta["taken_at"] = exif["taken_at"]
+        taken_at = _parse_iso_datetime(str(exif["taken_at"]))
 
+    # OKLab histogram (P10): sidecar truth + DB row; palette derived above.
+    histogram: list[dict[str, Any]] = list(result.get("color_histogram") or [])
     sidecar = {
         "thumbhash": result.get("thumbhash"),
         "palette": preview_info["palette"],
         "phash": preview_info["phash"],
         "derivatives": [*preview_info["derivatives"], "preview.json"],
     }
+    if histogram:
+        sidecar["color_histogram"] = histogram
     db_media = dict(row.get("media") or {})
     db_media["preview"] = preview_info
+    if exif:
+        db_media["exif"] = exif
     values: dict[str, Any] = {
         "preview_status": "done",
         "thumbhash": result.get("thumbhash"),
@@ -476,12 +502,50 @@ def _apply_preview_result(
     for field in ("width", "height", "duration_ms"):
         if result.get(field) is not None:
             values[field] = result[field]
+    if taken_at is not None:
+        values["taken_at"] = taken_at
+    pdf_text: str | None = result.get("pdf_text") if "pdf_text" in result else None
 
     def _project() -> None:
-        """preview.json sidecar + DB projection, after meta.json lands (S5)."""
+        """Sidecars + DB projection, after meta.json lands (S5).
+
+        Writes preview.json, the ai/ histogram + PDF-text sidecars (truth
+        split), then one DB transaction: item update, histogram upsert,
+        PDF `item_text` upsert (P2/P3/P10).
+        """
         atomic_write_json(item_dir / "preview.json", sidecar)
+        ai_dir = item_dir / "ai"
+        ai_dir.mkdir(parents=True, exist_ok=True)
+        if histogram:
+            atomic_write_json(
+                ai_dir / "color_histogram.json",
+                {"bins": histogram, "palette": preview_info["palette"]},
+            )
+        if pdf_text is not None:
+            (ai_dir / "pdf_text.txt").write_text(pdf_text, encoding="utf-8")
         with engine.begin() as conn:
             conn.execute(update(items).where(items.c.id == item_id).values(**values))
+            if histogram:
+                conn.execute(
+                    pg_insert(item_color_histograms)
+                    .values(
+                        item_id=item_id,
+                        bins=histogram,
+                        palette=preview_info["palette"],
+                    )
+                    .on_conflict_do_update(
+                        index_elements=["item_id"],
+                        set_={"bins": histogram, "palette": preview_info["palette"]},
+                    )
+                )
+            if pdf_text is not None:
+                conn.execute(
+                    pg_insert(item_text)
+                    .values(id=new_ulid(), item_id=item_id, kind="pdf", body=pdf_text)
+                    .on_conflict_do_update(
+                        index_elements=["item_id", "kind"], set_={"body": pdf_text}
+                    )
+                )
 
     write_item_meta_first(item_dir, meta, _project)
 
