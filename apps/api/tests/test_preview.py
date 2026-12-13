@@ -514,6 +514,43 @@ def test_video_poster_sprite_and_duration(
     assert row["thumbhash"]
 
 
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not installed")
+def test_avi_ingest_enqueues_preview_and_derives_poster(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """ffmpeg-generated AVI: sniffed video, previewable, poster derivative."""
+    src = tmp_path / "clip.avi"
+    subprocess.run(
+        [  # noqa: S603 - fixed argv, test-generated media
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=10:duration=1",
+            "-c:v",
+            "mpeg4",
+            "-pix_fmt",
+            "yuv420p",
+            str(src),
+        ],
+        check=True,
+        timeout=60,
+    )
+    header = src.read_bytes()[:12]
+    assert header[:4] == b"RIFF" and header[8:12] == b"AVI "
+    item_id = ingest_file(migrated_engine, library_path, src)
+    row = item_row(migrated_engine, item_id)
+    assert (row["ext"], row["mime"]) == ("avi", "video/x-msvideo")
+    assert item_meta(library_path, row)["media"]["kind"] == "video"
+    assert row["preview_status"] == "pending"
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    item_dir = item_dir_for(library_path, row["sha256"], item_id)
+    assert derivative_dims(item_dir / "poster.webp") == (320, 240)
+
+
 @pytest.mark.skipif(not HAS_POPPLER, reason="pdftoppm not installed")
 def test_pdf_page_one_raster_derivatives(
     migrated_engine: Engine, library_path: Path, tmp_path: Path

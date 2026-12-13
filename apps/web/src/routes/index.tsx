@@ -27,13 +27,19 @@ import {
 	createFolder,
 	facetsQueryOptions,
 	foldersQueryOptions,
+	itemQueryOptions,
 	logout,
 	meQueryOptions,
 	searchInfiniteOptions,
 } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
-import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
+import { inspectorPanelItems } from '@/lib/inspector';
+import type {
+	LibraryInspectorTab,
+	LibrarySearch,
+	LibrarySort,
+} from '@/lib/search-params';
 import {
 	firstItemAtOrAfter,
 	hasActiveFilters,
@@ -84,7 +90,6 @@ function LibraryPage() {
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
 		new Set()
 	);
-	const [inspectorOpen, setInspectorOpen] = useState(false);
 	const [creatingFolder, setCreatingFolder] = useState(false);
 	const [newFolderName, setNewFolderName] = useState('');
 	const inspectorMode = useInspectorMode();
@@ -111,9 +116,41 @@ function LibraryPage() {
 				: null,
 		[items, search.after]
 	);
+	// URL single selection (#34): inspector selection/tab live in the URL,
+	// bulk multi-select stays local. Effective selection = local ∪ URL id.
+	const effectiveSelectedIds = useMemo(() => {
+		const next = new Set(selectedIds);
+		if (search.selectedItem) {
+			next.add(search.selectedItem);
+		}
+		return next;
+	}, [selectedIds, search.selectedItem]);
+	const inspectorTab = search.inspectorTab ?? 'properties';
+	// Presence of inspectorTab is the sheet-open signal below 1280
+	// (docked mode stores the tab and ignores presence). Raw pass-through.
+	const inspectorOpen = Boolean(search.inspectorTab);
+	const { smartFolder } = rawSearch;
+	// Deep-link/reload: a selectedItem outside the loaded pages is fetched
+	// by id (existing detail query) so the inspector still populates.
+	const urlItemLoaded = search.selectedItem
+		? items.some((item) => item.id === search.selectedItem)
+		: false;
+	const detailItem = useQuery({
+		...itemQueryOptions(search.selectedItem ?? ''),
+		enabled:
+			Boolean(search.selectedItem) &&
+			!urlItemLoaded &&
+			!items.some((item) => effectiveSelectedIds.has(item.id)),
+	});
 	const selectedItems = useMemo(
-		() => items.filter((item) => selectedIds.has(item.id)),
-		[items, selectedIds]
+		() =>
+			inspectorPanelItems({
+				loadedItems: items,
+				selectedIds,
+				selectedItem: search.selectedItem,
+				detailItem: detailItem.data,
+			}),
+		[detailItem.data, items, search.selectedItem, selectedIds]
 	);
 	const total = loadedPages?.[0]?.total;
 	const isLoadingResults: boolean = results.isPending;
@@ -132,13 +169,13 @@ function LibraryPage() {
 			void navigate({
 				to: '/',
 				replace: true,
-				search: toSearchParams({ ...search, q: qInput }),
+				search: toSearchParams({ ...search, q: qInput }, smartFolder),
 			});
 		}, DEBOUNCE_MS);
 		return () => {
 			clearTimeout(timer);
 		};
-	}, [navigate, qInput, search]);
+	}, [navigate, qInput, search, smartFolder]);
 
 	// `/` focuses search, unless the user is already typing somewhere.
 	useEffect(() => {
@@ -159,15 +196,20 @@ function LibraryPage() {
 		};
 	}, []);
 
-	/** Apply a search patch via URL params; filter changes push history. */
+	/**
+	 * Apply a search patch via URL params; filter/select/open changes push
+	 * history, tab switches pass `replace` (no history spam). The raw
+	 * smartFolder param rides along untouched (#34 pass-through).
+	 */
 	const applySearch = useCallback(
-		(patch: Partial<LibrarySearch>) => {
+		(patch: Partial<LibrarySearch>, replace = false) => {
 			void navigate({
 				to: '/',
-				search: toSearchParams({ ...search, ...patch }),
+				replace,
+				search: toSearchParams({ ...search, ...patch }, smartFolder),
 			});
 		},
-		[navigate, search]
+		[navigate, search, smartFolder]
 	);
 
 	/** Drop every filter (and the typed query) back to the bare library. */
@@ -326,31 +368,73 @@ function LibraryPage() {
 		void results.fetchNextPage();
 	}, [results]);
 
-	/** Toggle one Item in the multi-selection and open its inspector (#12). */
-	const onToggleSelect = useCallback((item: { id: string }) => {
-		setSelectedIds((current) => {
-			const next = new Set(current);
-			if (next.has(item.id)) {
-				next.delete(item.id);
-			} else {
-				next.add(item.id);
-			}
-			return next;
-		});
-		setInspectorOpen(true);
-	}, []);
+	/**
+	 * Toggle one Item in the multi-selection and open its inspector (#12,
+	 * #34): bulk stays local; the singular URL `selectedItem` follows the
+	 * toggle (push), and tab presence opens the sheet below 1280.
+	 */
+	const onToggleSelect = useCallback(
+		(item: { id: string }) => {
+			const isSelected = effectiveSelectedIds.has(item.id);
+			setSelectedIds((current) => {
+				const next = new Set(current);
+				if (isSelected) {
+					next.delete(item.id);
+				} else {
+					next.add(item.id);
+				}
+				return next;
+			});
+			applySearch({
+				selectedItem: isSelected
+					? search.selectedItem === item.id
+						? undefined
+						: search.selectedItem
+					: item.id,
+				inspectorTab: search.inspectorTab ?? 'properties',
+			});
+		},
+		[
+			applySearch,
+			effectiveSelectedIds,
+			search.inspectorTab,
+			search.selectedItem,
+		]
+	);
 
 	const onClearSelection = useCallback(() => {
 		setSelectedIds(new Set());
-	}, []);
+		if (search.selectedItem) {
+			applySearch({ selectedItem: undefined });
+		}
+	}, [applySearch, search.selectedItem]);
 
+	/** Open the inspector sheet (push); tab presence is the open signal. */
 	const onOpenInspector = useCallback(() => {
-		setInspectorOpen(true);
-	}, []);
+		applySearch({ inspectorTab: search.inspectorTab ?? 'properties' });
+	}, [applySearch, search.inspectorTab]);
 
+	/** Close the inspector (push): drop the tab param, keep selection. */
 	const onCloseInspector = useCallback(() => {
-		setInspectorOpen(false);
-	}, []);
+		applySearch({ inspectorTab: undefined });
+	}, [applySearch]);
+
+	/** Tab switch: replace, so tabbing never spams history (#34). */
+	const onTabChange = useCallback(
+		(tab: LibraryInspectorTab) => {
+			applySearch({ inspectorTab: tab }, true);
+		},
+		[applySearch]
+	);
+
+	/** Dismiss the SmartFolder notice: replace the raw param away. */
+	const onClearSmartFolder = useCallback(() => {
+		void navigate({
+			to: '/',
+			replace: true,
+			search: toSearchParams(search),
+		});
+	}, [navigate, search]);
 
 	const filtered = hasActiveFilters(search);
 	const folderOnly =
@@ -381,7 +465,9 @@ function LibraryPage() {
 								variant='outline'
 							>
 								{en.inspector.open}
-								{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+								{effectiveSelectedIds.size > 0
+									? ` (${effectiveSelectedIds.size})`
+									: ''}
 							</Button>
 						)}
 						{me.data ? (
@@ -548,6 +634,22 @@ function LibraryPage() {
 						: en.search.results(total)}
 			</div>
 
+			{smartFolder ? (
+				<div className='flex shrink-0 items-center gap-2 px-4 pt-2'>
+					<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
+						{en.search.smartFolderNotice}
+					</span>
+					<Button
+						onClick={onClearSmartFolder}
+						size='sm'
+						type='button'
+						variant='ghost'
+					>
+						{en.search.smartFolderClear}
+					</Button>
+				</div>
+			) : null}
+
 			<div className='flex min-h-0 flex-1'>
 				<div className='flex min-w-0 flex-1 flex-col'>
 					{isLoadingResults ? (
@@ -619,7 +721,7 @@ function LibraryPage() {
 							onLoadMore={onLoadMore}
 							onToggleSelect={onToggleSelect}
 							scrollToItemId={jumpTargetId}
-							selectedIds={selectedIds}
+							selectedIds={effectiveSelectedIds}
 							targetRowHeight={density}
 						/>
 					)}
@@ -659,14 +761,16 @@ function LibraryPage() {
 								<Skeleton className='rounded-tile h-24' />
 							)
 						}
+						onTabChange={onTabChange}
 						properties={
 							<InspectorPanel
 								items={selectedItems}
 								onClearSelection={
-									selectedIds.size > 0 ? onClearSelection : undefined
+									effectiveSelectedIds.size > 0 ? onClearSelection : undefined
 								}
 							/>
 						}
+						tab={inspectorTab}
 					/>
 				</InspectorHost>
 			</div>

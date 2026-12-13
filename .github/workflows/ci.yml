@@ -108,6 +108,8 @@ jobs:
           arch="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' nagame-api:ci)"
           echo "api image: $arch"
           test "$arch" = "linux/arm64"
+      - name: Assert API image decoders (JXL/HEIC/AVIF)
+        run: bash scripts/check-image-decoders.sh nagame-api:ci
       - name: Build web image (native arm64)
         run: |
           docker buildx build --platform linux/arm64 --load \
