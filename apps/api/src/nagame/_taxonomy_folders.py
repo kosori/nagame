@@ -18,12 +18,11 @@ from nagame._taxonomy_core import (
     _fetch_folder,
     _fetch_item,
     _folder_record,
-    _registry,
-    _save_registry,
     _validate_folder_name,
     subtree_folder_ids,
 )
 from nagame.store import (
+    mutate_registry,
     new_ulid,
 )
 from nagame.tables import (
@@ -61,14 +60,20 @@ def create_folder(
     with engine.connect() as conn:
         parent = _fetch_folder(conn, parent_id) if parent_id else None
     path = f"{parent['path']}/{clean}" if parent else clean
-    registry = _registry(library)
-    if any(str(f.get("path")) == path for f in registry["folders"]):
-        raise TaxonomyError(f"folder path already exists: {path}")
-    folder_id = new_ulid()
-    registry["folders"].append(
-        {"id": folder_id, "name": clean, "parent_id": parent_id, "path": path}
-    )
-    _save_registry(library, registry)
+    holder: dict[str, object] = {}
+
+    def _create(registry: dict) -> None:
+        """Append the Folder entry (in-lock); path clash raises before save."""
+        if any(str(f.get("path")) == path for f in registry["folders"]):
+            raise TaxonomyError(f"folder path already exists: {path}")
+        folder_id = new_ulid()
+        registry["folders"].append(
+            {"id": folder_id, "name": clean, "parent_id": parent_id, "path": path}
+        )
+        holder["folder_id"] = folder_id
+
+    mutate_registry(library, _create)
+    folder_id = str(holder["folder_id"])
     try:
         with engine.begin() as conn:
             conn.execute(
@@ -146,15 +151,18 @@ def _rewrite_subtree_paths(
             else path
         )
 
-    registry = _registry(library)
     effective_parent = effective_parent_id
-    for entry in registry["folders"]:
-        if str(entry.get("id")) in subtree:
-            entry["path"] = shifted(str(entry["path"]))
-            if str(entry["id"]) == root_id:
-                entry["name"] = name
-                entry["parent_id"] = effective_parent
-    _save_registry(library, registry)
+
+    def _shift(registry: dict) -> None:
+        """Rewrite subtree paths in the registry (in-lock)."""
+        for entry in registry["folders"]:
+            if str(entry.get("id")) in subtree:
+                entry["path"] = shifted(str(entry["path"]))
+                if str(entry["id"]) == root_id:
+                    entry["name"] = name
+                    entry["parent_id"] = effective_parent
+
+    mutate_registry(library, _shift)
     with engine.begin() as conn:
         for row in rows:
             if str(row["id"]) not in subtree:
@@ -198,9 +206,12 @@ def delete_folder(library: Path, engine: Engine, folder_id: str) -> None:
                 select(item_folders.c.item_id).where(item_folders.c.folder_id == folder_id)
             ).scalars()
         ]
-    registry = _registry(library)
-    registry["folders"] = [f for f in registry["folders"] if str(f.get("id")) != folder_id]
-    _save_registry(library, registry)
+
+    def _drop(registry: dict) -> None:
+        """Remove the Folder entry from the registry (in-lock)."""
+        registry["folders"] = [f for f in registry["folders"] if str(f.get("id")) != folder_id]
+
+    mutate_registry(library, _drop)
     for item_id in affected:
 
         def _detach(meta: dict, conn: Connection, _fid: str = folder_id) -> dict:

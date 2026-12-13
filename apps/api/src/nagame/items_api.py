@@ -20,7 +20,7 @@ from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
 from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
-from nagame.store import new_ulid
+from nagame.store import LockReentryError, LockTimeoutError, new_ulid
 from nagame.tables import folders as folders_table
 from nagame.tables import items as items_table
 from nagame.taxonomy import (
@@ -36,7 +36,17 @@ def _library_path(request: Request) -> Path:
 
 
 def _taxonomy_http_error(exc: Exception) -> HTTPException:
-    """Map taxonomy errors: immutable/validation 422, not-found 404."""
+    """Map taxonomy errors: immutable/validation 422, not-found 404, locks 409/503."""
+    if isinstance(exc, LockReentryError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "lock_conflict", "message": str(exc)},
+        )
+    if isinstance(exc, LockTimeoutError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "lock_timeout", "message": str(exc)},
+        )
     if isinstance(exc, ImmutableFieldError):
         return HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -144,7 +154,7 @@ def patch_item_endpoint(
             fields,
             actor=str(principal.owner.id),
         )
-    except TaxonomyError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TaxonomyError) as exc:  # noqa: B904 - mapped below
         raise _taxonomy_http_error(exc) from exc
     return _item_response(updated)
 
@@ -218,7 +228,7 @@ def bulk_items_endpoint(
                 taxonomy.remove_item_from_folder(
                     library, engine, item_id, folder_id, batch_id=batch_id
                 )
-    except TaxonomyError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TaxonomyError) as exc:  # noqa: B904 - mapped below
         raise _taxonomy_http_error(exc) from exc
     after = _snapshot()
     taxonomy.record_bulk_batch(

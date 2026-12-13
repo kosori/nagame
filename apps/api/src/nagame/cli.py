@@ -117,8 +117,20 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("rebuild-index", help="rebuild the DB projection from library files")
     p_verify = sub.add_parser("verify", help="verify library files against the projection")
-    p_verify.add_argument("--repair", action="store_true", help="adopt/rewrite/clean drift")
-    sub.add_parser("rewrite-meta", help="rewrite stale/corrupt meta.json from the DB")
+    p_verify.add_argument(
+        "--repair",
+        action="store_true",
+        help=(
+            "adopt unprojected, re-project meta-ahead into the DB, rewrite "
+            "corrupt meta from the DB; conflicts stay untouched (exit 1)"
+        ),
+    )
+    sub.add_parser(
+        "rewrite-meta",
+        help=(
+            "rewrite corrupt/sha-mismatch meta.json from the DB (seq-ahead meta is never rewritten)"
+        ),
+    )
 
     p_watch = sub.add_parser("watch", help="poll the inbox and import stable files")
     p_watch.add_argument("--interval", type=float, default=5.0)

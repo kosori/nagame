@@ -117,6 +117,7 @@ def generate_synthetic(engine: Engine, count: int, *, seed: int = 9) -> dict[str
                     "taken_at": created - timedelta(days=30) if i % 3 else None,
                     "deleted_at": None,
                     "stack_id": None,
+                    "meta_seq": 0,
                 }
             )
             link_rows.append({"item_id": item_id, "folder_id": folder_id})

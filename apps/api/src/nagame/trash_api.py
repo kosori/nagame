@@ -27,6 +27,7 @@ from nagame.auth_api import (
 )
 from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
+from nagame.store import LockReentryError, LockTimeoutError
 from nagame.tables import items as items_table
 from nagame.trash import TrashError, TrashNotFoundError
 
@@ -37,7 +38,17 @@ def _library_path(request: Request) -> Path:
 
 
 def _trash_http_error(exc: Exception) -> HTTPException:
-    """Map trash errors: not-found 404."""
+    """Map trash errors: not-found 404, locks 409/503."""
+    if isinstance(exc, LockReentryError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "lock_conflict", "message": str(exc)},
+        )
+    if isinstance(exc, LockTimeoutError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "lock_timeout", "message": str(exc)},
+        )
     if isinstance(exc, TrashNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -165,7 +176,7 @@ def trash_item_endpoint(
         updated = trash_service.trash_item(
             _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
-    except TrashError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TrashError) as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
     return _item_response(updated)
 
@@ -184,7 +195,7 @@ def restore_item_endpoint(
         updated = trash_service.restore_item(
             _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
-    except TrashError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TrashError) as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
     return _item_response(updated)
 
@@ -206,7 +217,7 @@ def bulk_trash_endpoint(
     try:
         for item_id in item_ids:
             trash_service.trash_item(library, engine, item_id, actor=actor)
-    except TrashError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TrashError) as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
     return BulkTrashResponse(item_ids=item_ids, count=len(item_ids))
 
@@ -282,6 +293,6 @@ def hard_delete_item_endpoint(
         trash_service.purge_item(
             _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
-    except TrashError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TrashError) as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

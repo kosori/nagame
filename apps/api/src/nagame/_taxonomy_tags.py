@@ -18,14 +18,13 @@ from nagame._taxonomy_core import (
     _current_tag_entries,
     _fetch_item,
     _fetch_tag,
-    _registry,
     _registry_tag,
-    _save_registry,
     _tag_by_name,
     _tag_entry,
     _validate_name,
 )
 from nagame.store import (
+    mutate_registry,
     new_ulid,
 )
 from nagame.tables import (
@@ -137,9 +136,6 @@ def _tag_record(conn: Connection, row: Mapping[str, Any]) -> TagRecord:
 
 def _ensure_registry_tag(library: Path, engine: Engine, row: Mapping[str, Any]) -> None:
     """Make sure library.json carries a tag row (repairs crash-window gaps)."""
-    registry = _registry(library)
-    if _registry_tag(registry, str(row["id"])) is not None:
-        return
     with engine.connect() as conn:
         aliases = [
             str(v)
@@ -147,10 +143,15 @@ def _ensure_registry_tag(library: Path, engine: Engine, row: Mapping[str, Any]) 
                 select(tag_aliases.c.alias).where(tag_aliases.c.canonical_tag_id == str(row["id"]))
             ).scalars()
         ]
-    registry["tags"].append(
-        {"id": str(row["id"]), "name": str(row["name"]), "aliases": sorted(aliases)}
-    )
-    _save_registry(library, registry)
+
+    def _add(registry: dict) -> None:
+        """Append the tag row when absent (under the registry lock)."""
+        if _registry_tag(registry, str(row["id"])) is None:
+            registry["tags"].append(
+                {"id": str(row["id"]), "name": str(row["name"]), "aliases": sorted(aliases)}
+            )
+
+    mutate_registry(library, _add)
 
 
 def create_tag(library: Path, engine: Engine, name: str) -> TagRecord:
@@ -163,20 +164,30 @@ def create_tag(library: Path, engine: Engine, name: str) -> TagRecord:
     if record is not None:
         _ensure_registry_tag(library, engine, {"id": record.id, "name": record.name})
         return record
-    registry = _registry(library)
-    for entry in registry["tags"]:
-        if str(entry.get("name")) == canonical:  # registry ahead of DB (crash window)
-            tag_id = str(entry["id"])
-            try:
-                with engine.begin() as conn:
-                    conn.execute(insert(tags).values(id=tag_id, name=canonical))
-            except IntegrityError:
-                pass
-            with engine.connect() as conn:
-                return _tag_record(conn, _fetch_tag(conn, tag_id))
-    tag_id = new_ulid()
-    registry["tags"].append({"id": tag_id, "name": canonical, "aliases": []})
-    _save_registry(library, registry)
+    holder: dict[str, object] = {}
+
+    def _create(registry: dict) -> None:
+        """Adopt a registry-ahead entry or append a new tag row (in-lock)."""
+        for entry in registry["tags"]:
+            if str(entry.get("name")) == canonical:  # registry ahead of DB (crash window)
+                holder["tag_id"] = str(entry["id"])
+                holder["existed"] = True
+                return
+        tag_id = new_ulid()
+        registry["tags"].append({"id": tag_id, "name": canonical, "aliases": []})
+        holder["tag_id"] = tag_id
+        holder["existed"] = False
+
+    mutate_registry(library, _create)
+    tag_id = str(holder["tag_id"])
+    if holder["existed"]:
+        try:
+            with engine.begin() as conn:
+                conn.execute(insert(tags).values(id=tag_id, name=canonical))
+        except IntegrityError:
+            pass
+        with engine.connect() as conn:
+            return _tag_record(conn, _fetch_tag(conn, tag_id))
     try:
         with engine.begin() as conn:
             conn.execute(insert(tags).values(id=tag_id, name=canonical))
@@ -230,14 +241,17 @@ def rename_tag(library: Path, engine: Engine, tag_id: str, new_name: str) -> Tag
         if alias_row is not None:
             raise TaxonomyError(f"{clean!r} is a TagAlias, not a free tag name")
     old_name = str(current["name"])
-    registry = _registry(library)
-    entry = _registry_tag(registry, tag_id)
-    if entry is not None:
-        entry["name"] = clean
-    for group in registry["tag_groups"]:
-        names = [clean if n == old_name else n for n in group.get("tags", [])]
-        group["tags"] = sorted(set(names))
-    _save_registry(library, registry)
+
+    def _rename(registry: dict) -> None:
+        """Rename the tag + group references in the registry (in-lock)."""
+        entry = _registry_tag(registry, tag_id)
+        if entry is not None:
+            entry["name"] = clean
+        for group in registry["tag_groups"]:
+            names = [clean if n == old_name else n for n in group.get("tags", [])]
+            group["tags"] = sorted(set(names))
+
+    mutate_registry(library, _rename)
     for item_id in _items_with_tag(engine, tag_id):
 
         def _rewrite(meta: dict, conn: Connection, _tid: str = tag_id) -> dict:
@@ -281,11 +295,14 @@ def delete_tag(library: Path, engine: Engine, tag_id: str) -> None:
             return {"_replace_tags": True}
 
         _apply_item_state(library, engine, item_id, mutate=_strip)
-    registry = _registry(library)
-    registry["tags"] = [t for t in registry["tags"] if str(t.get("id")) != tag_id]
-    for group in registry["tag_groups"]:
-        group["tags"] = [n for n in group.get("tags", []) if n != name]
-    _save_registry(library, registry)
+
+    def _remove(registry: dict) -> None:
+        """Drop the tag + group references from the registry (in-lock)."""
+        registry["tags"] = [t for t in registry["tags"] if str(t.get("id")) != tag_id]
+        for group in registry["tag_groups"]:
+            group["tags"] = [n for n in group.get("tags", []) if n != name]
+
+    mutate_registry(library, _remove)
     with engine.begin() as conn:
         conn.execute(delete(tags).where(tags.c.id == tag_id))
         conn.execute(
@@ -323,18 +340,21 @@ def _merge_tag_into(
             return {"_replace_tags": True}
 
         _apply_item_state(library, engine, item_id, mutate=_merge)
-    registry = _registry(library)
-    old_entry = _registry_tag(registry, old_id)
-    new_entry = _registry_tag(registry, new_id)
-    inherited = list((old_entry or {}).get("aliases", []))
-    if new_entry is not None:
-        merged = sorted(set([*new_entry.get("aliases", []), *inherited, old_name]))
-        new_entry["aliases"] = merged
-    registry["tags"] = [t for t in registry["tags"] if str(t.get("id")) != old_id]
-    for group in registry["tag_groups"]:
-        names = [new_name if n == old_name else n for n in group.get("tags", [])]
-        group["tags"] = sorted(set(names))
-    _save_registry(library, registry)
+
+    def _merge_registry(registry: dict) -> None:
+        """Fold old aliases into the canonical entry; drop old tag (in-lock)."""
+        old_entry = _registry_tag(registry, old_id)
+        new_entry = _registry_tag(registry, new_id)
+        inherited = list((old_entry or {}).get("aliases", []))
+        if new_entry is not None:
+            merged = sorted(set([*new_entry.get("aliases", []), *inherited, old_name]))
+            new_entry["aliases"] = merged
+        registry["tags"] = [t for t in registry["tags"] if str(t.get("id")) != old_id]
+        for group in registry["tag_groups"]:
+            names = [new_name if n == old_name else n for n in group.get("tags", [])]
+            group["tags"] = sorted(set(names))
+
+    mutate_registry(library, _merge_registry)
     with engine.begin() as conn:
         conn.execute(
             update(tag_aliases)
@@ -452,11 +472,14 @@ def create_tag_alias(library: Path, engine: Engine, alias: str, canonical: str) 
         return _merge_tag_into(
             library, engine, old_tag, {"id": canonical_record.id, "name": canonical_record.name}
         )
-    registry = _registry(library)
-    entry = _registry_tag(registry, canonical_record.id)
-    if entry is not None and alias_name not in entry.get("aliases", []):
-        entry["aliases"] = sorted([*entry.get("aliases", []), alias_name])
-        _save_registry(library, registry)
+
+    def _alias(registry: dict) -> None:
+        """Record the alias on the canonical registry entry (in-lock)."""
+        entry = _registry_tag(registry, canonical_record.id)
+        if entry is not None and alias_name not in entry.get("aliases", []):
+            entry["aliases"] = sorted([*entry.get("aliases", []), alias_name])
+
+    mutate_registry(library, _alias)
     with engine.begin() as conn:
         conn.execute(
             pg_insert(tag_aliases)

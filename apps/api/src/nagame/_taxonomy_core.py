@@ -19,6 +19,7 @@ from nagame.store import (
     load_registry,
     mutate_item_meta_first,
     new_ulid,
+    registry_lock,
     save_registry,
 )
 from nagame.tables import (
@@ -194,8 +195,15 @@ def _registry(library: Path) -> dict:
 
 
 def _save_registry(library: Path, registry: dict) -> None:
-    """Persist library.json atomically (registry is Folder/Tag truth)."""
-    save_registry(Path(library), registry)
+    """Persist library.json atomically (registry is Folder/Tag truth).
+
+    Leaf lock: the write itself runs under the registry flock. Callers
+    doing load-mutate-save should prefer `store.mutate_registry` so the
+    load is inside the lock too; this locked save remains the guard for
+    any direct caller.
+    """
+    with registry_lock(Path(library)):
+        save_registry(Path(library), registry)
 
 
 def _registry_folder(registry: dict, folder_id: str) -> dict | None:

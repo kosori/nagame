@@ -261,6 +261,7 @@ def serialize_registry(
                 "name": str(s["name"]),
                 "query": s["query"],
                 "cached_count": s.get("cached_count"),
+                "count_refreshed_at": _iso(s.get("count_refreshed_at")),
                 "created_at": _iso(s.get("created_at")),
                 "updated_at": _iso(s.get("updated_at")),
             }

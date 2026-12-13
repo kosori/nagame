@@ -12,12 +12,11 @@ from nagame._taxonomy_core import (
     TagGroupRecord,
     TaxonomyError,
     TaxonomyNotFoundError,
-    _registry,
-    _save_registry,
     _validate_name,
 )
 from nagame._taxonomy_tags import _resolve_tag_id_conn, create_tag
 from nagame.store import (
+    mutate_registry,
     new_ulid,
 )
 from nagame.tables import (
@@ -75,11 +74,14 @@ def create_tag_group(library: Path, engine: Engine, name: str) -> TagGroupRecord
         if conn.execute(select(tag_groups.c.id).where(tag_groups.c.name == clean)).first():
             raise TaxonomyError(f"tag group already exists: {clean}")
     group_id = new_ulid()
-    registry = _registry(library)
-    if any(str(g.get("name")) == clean for g in registry["tag_groups"]):
-        raise TaxonomyError(f"tag group already exists: {clean}")
-    registry["tag_groups"].append({"id": group_id, "name": clean, "tags": []})
-    _save_registry(library, registry)
+
+    def _create(registry: dict) -> None:
+        """Append the group entry (in-lock); name clash raises before save."""
+        if any(str(g.get("name")) == clean for g in registry["tag_groups"]):
+            raise TaxonomyError(f"tag group already exists: {clean}")
+        registry["tag_groups"].append({"id": group_id, "name": clean, "tags": []})
+
+    mutate_registry(library, _create)
     try:
         with engine.begin() as conn:
             conn.execute(insert(tag_groups).values(id=group_id, name=clean))
@@ -133,11 +135,14 @@ def rename_tag_group(library: Path, engine: Engine, group_id: str, new_name: str
         ).first()
         if clash is not None:
             raise TaxonomyError(f"tag group already exists: {clean}")
-    registry = _registry(library)
-    for entry in registry["tag_groups"]:
-        if str(entry.get("id")) == group_id:
-            entry["name"] = clean
-    _save_registry(library, registry)
+
+    def _rename(registry: dict) -> None:
+        """Rename the group entry in the registry (in-lock)."""
+        for entry in registry["tag_groups"]:
+            if str(entry.get("id")) == group_id:
+                entry["name"] = clean
+
+    mutate_registry(library, _rename)
     with engine.begin() as conn:
         conn.execute(update(tag_groups).where(tag_groups.c.id == group_id).values(name=clean))
     return get_tag_group(engine, group_id)
@@ -148,20 +153,26 @@ def delete_tag_group(library: Path, engine: Engine, group_id: str) -> None:
     library = Path(library)
     with engine.connect() as conn:
         _fetch_group(conn, group_id)
-    registry = _registry(library)
-    registry["tag_groups"] = [g for g in registry["tag_groups"] if str(g.get("id")) != group_id]
-    _save_registry(library, registry)
+
+    def _drop(registry: dict) -> None:
+        """Remove the group entry from the registry (in-lock)."""
+        registry["tag_groups"] = [g for g in registry["tag_groups"] if str(g.get("id")) != group_id]
+
+    mutate_registry(library, _drop)
     with engine.begin() as conn:
         conn.execute(delete(tag_groups).where(tag_groups.c.id == group_id))
 
 
 def _sync_registry_group_tags(library: Path, group_id: str, names: Sequence[str]) -> None:
     """Rewrite one group's registry tag list from canonical DB state."""
-    registry = _registry(library)
-    for entry in registry["tag_groups"]:
-        if str(entry.get("id")) == group_id:
-            entry["tags"] = sorted(set(names))
-    _save_registry(library, registry)
+
+    def _sync(registry: dict) -> None:
+        """Rewrite the group's registry tag list (in-lock)."""
+        for entry in registry["tag_groups"]:
+            if str(entry.get("id")) == group_id:
+                entry["tags"] = sorted(set(names))
+
+    mutate_registry(library, _sync)
 
 
 def add_tag_to_group(library: Path, engine: Engine, group_id: str, term: str) -> list[str]:
