@@ -15,6 +15,8 @@ import { en } from '@/lib/en';
 type QuickLookProps = {
 	item: ItemResponse;
 	onClose: () => void;
+	/** Detail page hook: forwarded to the docked inspector's trash action. */
+	onItemTrashed?: (itemId: string) => void;
 };
 
 /** Focusable descendants of the dialog, for the Tab trap. */
@@ -35,7 +37,7 @@ function focusableWithin(root: HTMLElement): HTMLElement[] {
  * Tab trapped inside, focus returned to the opener (the originating
  * gallery tile or detail trigger) on close.
  */
-function QuickLookOverlay({ item, onClose }: QuickLookProps) {
+function QuickLookOverlay({ item, onClose, onItemTrashed }: QuickLookProps) {
 	const dialogRef = useRef<HTMLElement>(null);
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const onCloseRef = useRef(onClose);
@@ -118,7 +120,10 @@ function QuickLookOverlay({ item, onClose }: QuickLookProps) {
 			</div>
 			{docked ? (
 				<InspectorHost mode='docked' onClose={onClose} open>
-					<InspectorPanel items={[inspectorItem]} />
+					<InspectorPanel
+						items={[inspectorItem]}
+						onItemTrashed={onItemTrashed}
+					/>
 				</InspectorHost>
 			) : null}
 		</section>

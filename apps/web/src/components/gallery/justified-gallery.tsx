@@ -54,6 +54,10 @@ type GalleryProps = {
 	/** Jump-to-date target Item id (P4): scrolls its row into view once.
 	 * Best-effort: only scrolls when the Item is in the loaded pages. */
 	scrollToItemId?: string | null;
+	/** Return-from-detail target Item id (router state): scrolls to its
+	 * tile and focuses it once; absent Items (e.g. just trashed) focus
+	 * the gallery container instead. */
+	focusItemId?: string | null;
 };
 
 /**
@@ -71,6 +75,7 @@ function JustifiedGallery({
 	selectedIds,
 	onToggleSelect,
 	scrollToItemId,
+	focusItemId,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
@@ -170,6 +175,55 @@ function JustifiedGallery({
 		scrolledToRef.current = scrollToItemId;
 		virtualizer.scrollToIndex(rowIndex, { align: 'start' });
 	}, [items, rows, scrollToItemId, virtualizer]);
+
+	// Return from detail (Back/Esc/post-trash): focus the originating
+	// tile once per distinct target, mirroring focusTile's rAF retry.
+	// Limitation: a target absent from the loaded pages (trashed Items
+	// leave the list; deep-linked Items may sit beyond page one) gets
+	// focus on the scroll container instead of its tile.
+	const focusedRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!focusItemId || focusedRef.current === focusItemId) {
+			return;
+		}
+		const flatIndex = items.findIndex((item) => item.id === focusItemId);
+		if (flatIndex < 0) {
+			if (items.length === 0) {
+				return;
+			}
+			focusedRef.current = focusItemId;
+			scrollRef.current?.focus();
+			return;
+		}
+		const rowIndex = rows.findIndex(
+			(row) =>
+				flatIndex >= row.startIndex &&
+				flatIndex < row.startIndex + row.tiles.length
+		);
+		if (rowIndex < 0) {
+			return;
+		}
+		focusedRef.current = focusItemId;
+		setActiveIndex(flatIndex);
+		virtualizer.scrollToIndex(rowIndex, { align: 'auto' });
+		const attempt = (remaining: number): void => {
+			const element = scrollRef.current?.querySelector<HTMLElement>(
+				`[data-item-id="${focusItemId}"]`
+			);
+			if (element) {
+				element.focus();
+				return;
+			}
+			if (remaining > 0) {
+				requestAnimationFrame(() => {
+					attempt(remaining - 1);
+				});
+			}
+		};
+		requestAnimationFrame(() => {
+			attempt(4);
+		});
+	}, [focusItemId, items, rows, virtualizer]);
 
 	const virtualItems = virtualizer.getVirtualItems();
 	const lastVirtual = virtualItems.at(-1);
@@ -281,7 +335,11 @@ function JustifiedGallery({
 
 	return (
 		<>
-			<div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4' ref={scrollRef}>
+			<div
+				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				ref={scrollRef}
+				tabIndex={-1}
+			>
 				<div
 					className='relative w-full'
 					style={{

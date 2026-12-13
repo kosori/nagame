@@ -81,7 +81,11 @@ function draftFrom(item: ItemResponse): ItemDraft {
 	};
 }
 
-type ItemInspectorProps = { item: ItemResponse };
+type ItemInspectorProps = {
+	item: ItemResponse;
+	/** Detail page hook: after trash succeeds, the host navigates away. */
+	onItemTrashed?: (itemId: string) => void;
+};
 
 /**
  * Single-Item Properties form (#12): Title/tags/Folders/notes/Favorite/
@@ -90,7 +94,7 @@ type ItemInspectorProps = { item: ItemResponse };
  * (#13, restore-as-was from the Trash view). Technical fields are
  * never sent in the patch (the service rejects them whole).
  */
-function ItemInspector({ item }: ItemInspectorProps) {
+function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 	const queryClient = useQueryClient();
 	const folders = useQuery(foldersQueryOptions());
 	const tagOptionsQuery = useQuery(tagsQueryOptions());
@@ -147,6 +151,7 @@ function ItemInspector({ item }: ItemInspectorProps) {
 			void queryClient.invalidateQueries({ queryKey: detailKey });
 			void queryClient.invalidateQueries({ queryKey: ['trash.list'] });
 			void queryClient.invalidateQueries({ queryKey: ['trash.preview'] });
+			onItemTrashed?.(item.id);
 		},
 	});
 
@@ -713,13 +718,19 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 type PanelProps = {
 	items: ItemResponse[];
 	onClearSelection?: () => void;
+	/** Forwarded to the single-Item form (detail page post-trash navigation). */
+	onItemTrashed?: (itemId: string) => void;
 };
 
 /**
  * Inspector body: placeholder (none), single-Item form (one), or the
  * multi-select aggregate (many) — never both forms at once (#12).
  */
-function InspectorPanel({ items, onClearSelection }: PanelProps) {
+function InspectorPanel({
+	items,
+	onClearSelection,
+	onItemTrashed,
+}: PanelProps) {
 	if (items.length === 0) {
 		return (
 			<p className='text-muted-foreground text-sm'>
@@ -730,7 +741,7 @@ function InspectorPanel({ items, onClearSelection }: PanelProps) {
 	if (items.length === 1) {
 		const [item] = items;
 		if (item) {
-			return <ItemInspector item={item} />;
+			return <ItemInspector item={item} onItemTrashed={onItemTrashed} />;
 		}
 	}
 	return (

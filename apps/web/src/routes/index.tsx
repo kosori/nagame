@@ -5,7 +5,12 @@ import {
 	useQuery,
 	useQueryClient,
 } from '@tanstack/react-query';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import {
+	createFileRoute,
+	Link,
+	useLocation,
+	useNavigate,
+} from '@tanstack/react-router';
 import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
@@ -68,6 +73,11 @@ function LibraryPage() {
 		[rawSearch]
 	);
 	const navigate = useNavigate();
+	const location = useLocation();
+	// Return-from-detail focus target (Back/Esc/post-trash router state).
+	const focusState = location.state as { focusItemId?: unknown } | null;
+	const focusItemIdFromState =
+		typeof focusState?.focusItemId === 'string' ? focusState.focusItemId : null;
 	const queryClient = useQueryClient();
 	const [qInput, setQInput] = useState(search.q);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
@@ -602,6 +612,7 @@ function LibraryPage() {
 						</div>
 					) : (
 						<JustifiedGallery
+							focusItemId={focusItemIdFromState}
 							hasNextPage={results.hasNextPage}
 							isFetchingNextPage={results.isFetchingNextPage}
 							items={items}
