@@ -8,7 +8,9 @@ import { z } from 'zod';
  *
  * Params: q (keyword), tags (comma-separated), type, folder (Folder id;
  * scope mode `folderScope` direct|subtree, default subtree), after (ISO
- * date, jump-to-date filter), sort, view, shape (landscape|portrait|
+ * date, Added-after/imported_at FILTER — jump-to-date is a separate
+ * affordance over the same picked date, see lib/jump-to-date.ts), sort,
+ * view, shape (landscape|portrait|
  * square), favorite (yes|no), ext (single file extension facet),
  * selectedItem (singular Item id for the in-place inspector; the plural
  * `selectedItems` alias is accepted on parse only — first valid id wins,
@@ -389,26 +391,4 @@ export function toSearchParams(
 		inspectorTab: search.inspectorTab,
 		smartFolder: carried,
 	};
-}
-
-/**
- * Jump-to-date target (P4): the chronologically first Item at/after the
- * date within the LOADED items (smallest `created_at` whose UTC date is
- * >= `after`). Best-effort limitation: items beyond the loaded pages are
- * not fetched for the jump — the gallery scrolls to this target only
- * when it is already loaded; otherwise there is no scroll.
- */
-export function firstItemAtOrAfter<
-	T extends { id: string; created_at: string },
->(items: readonly T[], after: string): T | null {
-	let best: T | null = null;
-	for (const item of items) {
-		if (item.created_at.slice(0, 10) < after) {
-			continue;
-		}
-		if (best === null || item.created_at < best.created_at) {
-			best = item;
-		}
-	}
-	return best;
 }
