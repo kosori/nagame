@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from nagame.store import (
     META_VERSION,
     empty_registry,
+    ensure_library_dirs,
     hash_file,
     item_dir_for,
     item_lock,
@@ -115,11 +116,24 @@ class ImportPlan:
     folders: list[str] = field(default_factory=list)
     case_collision_warnings: list[dict] = field(default_factory=list)
     total_bytes: int = 0
+    duplicate_bytes: int = 0
     new_items: int = 0
     hash_computed: bool = False
 
+    @property
+    def projected_bytes(self) -> int:
+        """Bytes an execute would land: new-Item bytes when hashed, else total."""
+        if self.hash_computed:
+            return sum(e.size_bytes for e in self.ingest)
+        return self.total_bytes
+
+    @property
+    def projected_basis(self) -> str:
+        """Projection honesty basis: hashed-new-bytes vs unhashed upper bound."""
+        return "new_bytes_hashed" if self.hash_computed else "total_unhashed_upper_bound"
+
     def to_dict(self) -> dict:
-        """JSON-ready plan (projected GB = total_bytes / 1e9 for display)."""
+        """JSON-ready plan (projected_gb = projected_bytes / 1e9; total kept for compat)."""
         return {
             "source": self.source,
             "ingest": [e.to_dict() for e in self.ingest],
@@ -130,7 +144,10 @@ class ImportPlan:
             "folders": self.folders,
             "case_collision_warnings": self.case_collision_warnings,
             "total_bytes": self.total_bytes,
-            "projected_gb": round(self.total_bytes / 1e9, 6),
+            "duplicate_bytes": self.duplicate_bytes,
+            "projected_bytes": self.projected_bytes,
+            "projected_gb": round(self.projected_bytes / 1e9, 6),
+            "projected_basis": self.projected_basis,
             "new_items": self.new_items,
             "hash_computed": self.hash_computed,
         }
@@ -306,11 +323,13 @@ def build_plan(source: Path, engine: Engine | None = None, hash_files: bool = Fa
                 plan.duplicates.append(
                     {
                         "path": entry.path,
+                        "bytes": entry.size_bytes,
                         "sha256": sha,
                         "reason": "exact_duplicate",
                         "duplicate_of": seen.get(sha),
                     }
                 )
+                plan.duplicate_bytes += entry.size_bytes
             else:
                 seen[sha] = entry.path
                 plan.ingest.append(entry)
@@ -496,6 +515,7 @@ def execute_import(
     provenance_by_path: dict[str, dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
 ) -> ImportResult:
     """Execute a lossless import of a file or folder tree into the library.
 
@@ -505,10 +525,14 @@ def execute_import(
     uniform `source_kind`/`origin_url`/`source_url`/`folder_path` apply to
     every entry; `provenance_by_path[relpath]` (keys source_kind, origin_url,
     origin_path_override, source_url) wins per entry (zip members).
+    `disk_usage` is the #33 injection seam for the internal publish guard:
+    at critical usage no Item is published (DiskCriticalError aborts the
+    batch), covering CLI/watcher paths that bypass HTTP handlers.
     """
+    from nagame.imports import DiskCriticalError
+
     library = Path(library)
-    (library / "items").mkdir(parents=True, exist_ok=True)
-    (library / "staging").mkdir(parents=True, exist_ok=True)
+    ensure_library_dirs(library)
     if not (library / "library.json").is_file():
         mutate_registry(library, lambda reg: reg.update(empty_registry()))
     batch = batch_id or new_ulid()
@@ -557,7 +581,10 @@ def execute_import(
                 drop_tag_entries=drop_tag_entries,
                 notes=notes,
                 source_url=source_url,
+                disk_usage=disk_usage,
             )
+        except DiskCriticalError:
+            raise  # critical disk will not recover mid-batch; abort, publish nothing more
         except Exception as exc:  # per-file isolation: one bad file never blocks the batch
             result.errors.append({"path": entry.path, "reason": str(exc)})
             continue
@@ -586,6 +613,17 @@ def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
     return None if str(parent) == "." else parent.as_posix()
 
 
+def _ensure_publish_fits(library: Path, disk_usage: tuple[int, int, int] | None) -> None:
+    """Fit-only disk guard immediately before publish rename (#33).
+
+    Lazy import: nagame.imports imports execute_import from this module, so
+    the guard must resolve at call time, not module load.
+    """
+    from nagame.imports import ensure_fits_in_free
+
+    ensure_fits_in_free(Path(library), usage=disk_usage)
+
+
 def _submit_one(
     library: Path,
     engine: Engine,
@@ -596,6 +634,7 @@ def _submit_one(
     drop_tag_entries: list[dict] | None = None,
     notes: str | None = None,
     source_url: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
 ) -> tuple[str, str]:
     """Stage-copy+hash one file; new Item or duplicate provenance. Returns (outcome, item id)."""
     staging_dir = Path(tempfile.mkdtemp(dir=library / "staging", prefix="incoming-"))
@@ -672,6 +711,7 @@ def _submit_one(
         shard = library / "items" / sha[:2]
         shard.mkdir(parents=True, exist_ok=True)
         target = shard / ulid
+        _ensure_publish_fits(library, disk_usage)
         os.rename(work, target)
         try:
             _insert_projection(engine, meta, entry, batch_id)

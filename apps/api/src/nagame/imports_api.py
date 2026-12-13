@@ -26,6 +26,7 @@ from nagame.imports import (
     UrlLimits,
     ZipImportError,
     ZipLimits,
+    ensure_disk_capacity,
     import_from_url,
     import_upload,
     import_zip,
@@ -106,6 +107,18 @@ def _upload_chunks(upload: UploadFile) -> Iterator[bytes]:
         yield chunk
 
 
+def _declared_content_length(request: Request) -> int | None:
+    """Parsed Content-Length when present/valid (chunked bodies declare none)."""
+    raw = request.headers.get("content-length")
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
 def _disk_error(exc: Exception) -> HTTPException:
     """Map disk refusals to 507 with a generic detail."""
     if isinstance(exc, DiskCriticalError):
@@ -124,6 +137,7 @@ def _run_upload(request: Request, upload: UploadFile, folder: str | None) -> Imp
             _engine(request),
             max_bytes=settings.upload_max_bytes,
             folder=folder,
+            declared_bytes=_declared_content_length(request),
         )
     except UploadTooLargeError as exc:
         raise HTTPException(
@@ -218,6 +232,14 @@ def upload_zip(
     staged = None
     work_dir: Path | None = None
     try:
+        # Pre-staging capacity preflight (#33): the multipart body lands in
+        # staging next, so its declared length (when present) is projected
+        # before a single staging byte is written. import_zip re-checks the
+        # declared uncompressed size before extraction.
+        try:
+            ensure_disk_capacity(library, _declared_content_length(request) or 0)
+        except (DiskCriticalError, DiskInsufficientError) as exc:
+            raise _disk_error(exc) from exc
         staged = stream_to_staging(
             _upload_chunks(file),
             library / "staging",

@@ -19,7 +19,7 @@ from sqlalchemy import select
 from nagame import search as search_service
 from nagame import taxonomy as taxonomy_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.deps import EngineDep
+from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search import (
     SearchNotFoundError,
     SearchPage,
@@ -426,6 +426,7 @@ def create_folder_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> FolderResponse:
     """Create a Folder (write scope; session callers need CSRF) (P7)."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         record = taxonomy_service.create_folder(
             _library_path(request), engine, body.name, body.parent_id
@@ -445,6 +446,7 @@ def patch_folder_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> FolderResponse:
     """Rename and/or move a Folder; subtree paths follow (P7)."""
+    ensure_disk_not_critical(_library_path(request))
     library = _library_path(request)
     record: taxonomy_service.FolderRecord | None = None
     try:
@@ -468,6 +470,7 @@ def delete_folder_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> None:
     """Delete an empty leaf Folder (write scope; session callers need CSRF) (P7)."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         taxonomy_service.delete_folder(_library_path(request), engine, folder_id)
     except TaxonomyError as exc:  # noqa: B904 - mapped below
@@ -485,7 +488,7 @@ def create_smart_folder_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> SmartFolderResponse:
     """Create a SmartFolder (write scope; session callers need CSRF)."""
-    _ = request
+    ensure_disk_not_critical(_library_path(request))
     try:
         record = search_service.create_smart_folder(
             _library_path(request), engine, body.name, body.query
@@ -527,6 +530,7 @@ def delete_smart_folder_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> None:
     """Delete a SmartFolder (write scope; session callers need CSRF)."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         search_service.delete_smart_folder(_library_path(request), engine, smart_folder_id)
     except SearchErrorTypes as exc:  # noqa: B904
