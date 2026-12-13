@@ -29,6 +29,9 @@ from nagame.preview import (
     PREVIEW_TIMEOUT_SECONDS,
     SVG_CONTENT_SECURITY_POLICY,
     PreviewCaps,
+    PreviewError,
+    PreviewNotFoundError,
+    PreviewNotRetryableError,
     compute_phash,
     make_preview_handler,
     register_preview_handler,
@@ -685,6 +688,30 @@ def test_failed_preview_requeues_cleanly_after_cap_failure(
     assert item_row(migrated_engine, item_id)["preview_status"] == "pending"
     assert drain(migrated_engine, library_path)["state"] == "done"
     assert item_row(migrated_engine, item_id)["preview_status"] == "done"
+
+
+def test_retry_preview_splits_not_found_from_not_retryable(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """#32: missing Item -> PreviewNotFoundError; pending/done -> NotRetryable."""
+    from nagame.store import new_ulid
+
+    with pytest.raises(PreviewNotFoundError):
+        retry_preview(migrated_engine, library_path, new_ulid())
+    # Both split errors stay PreviewErrors (existing callers keep catching).
+    assert issubclass(PreviewNotFoundError, PreviewError)
+    assert issubclass(PreviewNotRetryableError, PreviewError)
+
+    src = tmp_path / "photo.jpg"
+    gradient_image((600, 400)).save(src, quality=90)
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert item_row(migrated_engine, item_id)["preview_status"] == "pending"
+    with pytest.raises(PreviewNotRetryableError):
+        retry_preview(migrated_engine, library_path, item_id)
+
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    with pytest.raises(PreviewNotRetryableError):
+        retry_preview(migrated_engine, library_path, item_id)
 
 
 def test_50mp_progressive_jpeg_contained_and_queue_drains(

@@ -6,7 +6,10 @@ edits round-trip through `update_item_metadata`, so the editable set
 rejection are the service layer's, with provenance/events appended there.
 Auth follows the auth seam: mutations need write scope and, for session
 callers, the CSRF double-submit (Bearer mutations are CSRF-exempt); the
-tag list is read scope. Trash is ticket #13 — no delete here.
+tag list is read scope. Trash is ticket #13 — no delete here. Preview
+retry (#32) delegates to `nagame.preview.retry_preview` (meta-first
+pending + fresh job), behind the same write/CSRF gate and the P5 disk
+guard; missing Items map 404, non-failed/trashed Items 409.
 """
 
 from pathlib import Path
@@ -16,9 +19,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, select
 
+from nagame import preview as preview_service
 from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
 from nagame.deps import EngineDep, ensure_disk_not_critical
+from nagame.jobs_api import JobResponse, _job_response
+from nagame.preview import PreviewNotFoundError, PreviewNotRetryableError
 from nagame.search_api import ItemResponse, _item_response
 from nagame.store import LockReentryError, LockTimeoutError, new_ulid
 from nagame.tables import folders as folders_table
@@ -250,6 +256,38 @@ def bulk_items_endpoint(
     return BulkItemsResponse(
         item_ids=item_ids, count=len(item_ids), favorite=body.favorite, batch_id=batch_id
     )
+
+
+@router.post("/items/{item_id}/preview/retry", response_model=JobResponse)
+def retry_item_preview_endpoint(
+    item_id: str,
+    request: Request,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> JobResponse:
+    """Re-queue a failed preview (write scope + session CSRF, disk-guarded).
+
+    Returns the fresh preview job. Missing Item 404; a non-failed status
+    (pending incl. already queued/running, done, skipped) or a trashed
+    Item 409 — nothing is flipped or enqueued in those cases.
+    """
+    ensure_disk_not_critical(_library_path(request))
+    try:
+        job = preview_service.retry_preview(engine, _library_path(request), item_id)
+    except PreviewNotFoundError as exc:  # noqa: B904 - mapped below
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": str(exc)},
+        ) from exc
+    except PreviewNotRetryableError as exc:  # noqa: B904 - mapped below
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "preview_not_retryable", "message": str(exc)},
+        ) from exc
+    except (LockReentryError, LockTimeoutError) as exc:  # noqa: B904 - mapped below
+        raise _taxonomy_http_error(exc) from exc
+    return _job_response(job)
 
 
 @router.get("/tags", response_model=list[TagResponse])
