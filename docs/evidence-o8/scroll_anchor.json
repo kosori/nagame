@@ -1,0 +1,74 @@
+{
+  "base": "http://127.0.0.1:4173",
+  "hostLoadavg": "6.79 4.55 3.45",
+  "results": [
+    {
+      "step": "before",
+      "label": "before-180",
+      "scrollTop": 975,
+      "scrollHeight": 3249,
+      "anchorHref": "/items/01M9RN0QYW73XCKJDFSPZB2ZPA",
+      "anchorRowRendered": 4,
+      "renderedTiles": 64,
+      "rowTopsCount": 12,
+      "loadavgPlaceholder": 0
+    },
+    {
+      "step": "after-density-320",
+      "label": "after-320",
+      "scrollTop": 2452,
+      "scrollHeight": 8570,
+      "anchorHref": "/items/01M9RN0R2P67W6SH8E4HPZPMJB",
+      "anchorRowRendered": 4,
+      "renderedTiles": 34,
+      "rowTopsCount": 10,
+      "loadavgPlaceholder": 0,
+      "anchorDelta": {
+        "originalAnchorRow": 5,
+        "firstVisibleRow": 4,
+        "firstVisibleHref": "/items/01M9RN0R2P67W6SH8E4HPZPMJB",
+        "foundOriginal": true,
+        "deltaRows": 1
+      },
+      "passWithin1Row": true
+    },
+    {
+      "step": "after-density-96",
+      "label": "after-96",
+      "scrollTop": 31,
+      "scrollHeight": 2123,
+      "anchorHref": "/items/01M9RN0S2MP0H4W6XFHQR3AZ06",
+      "anchorRowRendered": 1,
+      "renderedTiles": 109,
+      "rowTopsCount": 12,
+      "loadavgPlaceholder": 0,
+      "anchorDelta": {
+        "originalAnchorRow": 3,
+        "firstVisibleRow": 1,
+        "firstVisibleHref": "/items/01M9RN0S2MP0H4W6XFHQR3AZ06",
+        "foundOriginal": true,
+        "deltaRows": 2
+      },
+      "passWithin1Row": false
+    },
+    {
+      "step": "after-density-180",
+      "label": "after-180",
+      "scrollTop": 31,
+      "scrollHeight": 6989,
+      "anchorHref": "/items/01M9RN0S7JE8ZCFDW4A4AQXSW4",
+      "anchorRowRendered": 1,
+      "renderedTiles": 44,
+      "rowTopsCount": 8,
+      "loadavgPlaceholder": 0,
+      "anchorDelta": {
+        "originalAnchorRow": 1,
+        "firstVisibleRow": 1,
+        "firstVisibleHref": "/items/01M9RN0S7JE8ZCFDW4A4AQXSW4",
+        "foundOriginal": true,
+        "deltaRows": 0
+      },
+      "passWithin1Row": true
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "model": "/home/ubuntu/nagame-evidence-cache/clip/vision.onnx",
+  "onnxruntime": "1.32.0",
+  "inputs_n": 224,
+  "loadavg_at_start_hint": "see wrapper log",
+  "warmup": 3,
+  "warmup_failures": 0,
+  "success_n": 224,
+  "failures": 0,
+  "nan_inf_embeddings": 0,
+  "fail_examples": [],
+  "latency_s": {
+    "mean": 0.20965132526907837,
+    "p50": 0.15637643297668546,
+    "p95": 0.400980131898541,
+    "max": 1.2843727741856128,
+    "min": 0.14381028478965163
+  },
+  "wall_s": 48.805,
+  "input_names": [
+    "pixel_values"
+  ],
+  "output_names": [
+    "image_embeds"
+  ]
+}

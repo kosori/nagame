@@ -1,0 +1,62 @@
+{
+  "decision": "stopped_deliberately_after_sample_gate_pass",
+  "reason": "derivatives>=95% mathematically impossible: 923 previewable items already failed, 0 done; max attainable done rate if all remaining 5675 pending succeeded = 5675/6598 = 86.0% <95%. All previewable kinds sampled fail with generator-caused decode errors (png/jpg/gif/webp cannot decode/truncated, svg utf-8 tail garbage, pdf xref, mp4 ffmpeg poster).",
+  "sample_gate": {
+    "total_preview_jobs": 6598,
+    "kinds_at_start": {
+      "preview": 6598
+    },
+    "preview_status_at_start": {
+      "pending": 6598,
+      "skipped": 3294
+    },
+    "loadavg_at_start": [
+      1.72,
+      2.35,
+      3.64
+    ],
+    "sample_distinct_items": 100,
+    "sample_attempts": 294,
+    "sample_wall_s": 194.84,
+    "per_distinct_item_wall_s": 1.9484,
+    "eta_full_drain_hours_at_sample_rate": 3.571,
+    "attempt_durations": {
+      "n": 294,
+      "mean_s": 0.6566,
+      "p50_s": 0.6102,
+      "p95_s": 0.9227,
+      "min_s": 0.4383,
+      "max_s": 2.7195,
+      "sum_s": 193.026
+    },
+    "loadavg_at_sample_end": [
+      1.72,
+      2.35,
+      3.64
+    ],
+    "eta_limit_hours": 4.0,
+    "blocked": false
+  },
+  "last_logged_progress": {
+    "attempts": 2700,
+    "elapsed_s": 1793.0,
+    "remaining_queued_or_running_at_2700": 5700
+  },
+  "db_snapshot_at_stop_2026-12-13T22:03:06Z": {
+    "preview_status": {
+      "failed": 923,
+      "pending": 5675,
+      "skipped": 3294,
+      "done": 0
+    },
+    "preview_jobs": {
+      "failed": 921,
+      "queued": 5676,
+      "running": 1
+    },
+    "total_preview_jobs": 6598,
+    "thumb512_present": 0,
+    "preview_webp_present": 0
+  },
+  "note": "Tool 1800s timeout SIGTERM did not kill uv/timeout/python children; drain continued to ~2769 attempts until deliberate kill at 22:03:06Z. Attempt count after 2700 not logged; DB counts are authoritative at stop."
+}

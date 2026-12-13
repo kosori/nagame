@@ -279,3 +279,62 @@ pins: CLIP sha256s in §1; pgvector digest in §5; rapidocr 1.4.4;
 CPython 3.13.18 (gate venv) / 3.12.16 (CLIP+OCR measurement venvs,
 pre-flip); onnxruntime 1.32.0; torch 2.15.0+cpu + open_clip (golden
 reference only).
+
+## Addendum 2026-12-13 (#43) — CLIP/OCR idle re-runs
+
+Contended tables above are preserved unchanged; this addendum only
+appends the #43 re-runs (2026-12-13, same host class aarch64/2 cores,
+evidence cache `~/nagame-evidence-cache`, venv312 CPython 3.12.16,
+onnxruntime 1.32.0, rapidocr-onnxruntime 1.4.4 — the original
+measurement venv, for comparability).
+
+**Load precondition (honest label):** sustained loadavg₁ < 2.0 was
+_attempted_ per phase (1-minute load dipped to 1.28–1.99 before
+several phases) but not sustainably achievable: the 5-minute loadavg
+stayed ~3.2 all session from persistent platform services
+(opencode/t3/openbot servers; all nagame containers idle at 0% CPU),
+and each measurement's own 2-thread inference raised load₁ to ~3.
+Numbers below are therefore near-idle/self-load, not pure idle —
+and still far under the contended bounds, so the ≤-contended
+verdicts are robust (true idle would be ≤ these). Other benches
+were stopped during each run (scroll stack killed before CLIP/OCR).
+Raw JSON: `docs/evidence-o8/`.
+
+### CLIP latency (clip_gate, vision-only FP32, `--skip-int8`, no torch golden — numerics already proven in §1)
+
+| run | n | mean | p50 | p95 | max | loadavg₁ before→after |
+| --- | -- | ---- | --- | --- | --- | --------------------- |
+| contended run 1 (§1) | 32 | 0.89 s | 0.80 s | 1.49 s | — | 5–10 (session) |
+| contended run 2 (§1) | 32 | 0.93 s | 0.86 s | 2.04 s | — | 5–10 (session) |
+| #43 clip_gate | 32 | 0.199 s | 0.167 s | 0.373 s | 0.383 s | 2.61→3.06 (wrapper 1.99→3.06) |
+| #43 ≥200 run | 224 | 0.210 s | 0.156 s | 0.401 s | 1.284 s | 2.54→3.32 |
+
+#43 clip_gate details: finite **true**, shape [32,512], per-dim
+variance mean 5.50e-4 / min 3.93e-5, deterministic-repeat cosine min
+1.0, caption-group top-1 32/32 (same as §1). The ≥200 run used 224
+distinct generated 512×512 PNGs (deterministic scratch patterns):
+thumb512 derivatives from the drained #43 corpus numbered **0**
+(see `docs/evidence-v1-exit.md` #43 addendum — synthetic audit files
+are undecodable), so generated 512px inputs were substituted;
+success 224, failures 0, NaN/Inf embeddings 0, wall 48.8 s.
+
+**Verdict: PASS** — completes, p50 ~0.16 s ≤ contended 0.80–0.86 s
+(~5× faster); no failures/NaN. Idle 10k backfill ETA at mean
+≈ 0.55–0.58 h (recorded only; no product ETA promised).
+
+### RapidOCR (ocr_gate, 60 images, both resolutions)
+
+| run | mean | p50 | p95 | reads |
+| --- | ---- | --- | --- | ----- |
+| contended @1024 (§3, runs 1–2) | 5.16 / 4.93 s | 4.17 / 4.61 s | 11.32 / 10.89 s | 60/60 |
+| #43 @1024 | 1.729 s | 1.592 s | 2.397 s | 60/60, mean 7.98 boxes |
+| contended native 1080p (§3) | 7.08 / 6.30 s | 6.87 / 6.33 s | 10.74 / 9.45 s | 60/60 |
+| #43 native 1080p | 2.493 s | 2.264 s | 4.517 s | 60/60, mean 7.98 boxes |
+
+#43 loadavg₁ 3.13→3.23 (in-harness start/end agree). Images/min
+@1024: 34.7 (10k ETA at mean 4.80 h); native: 24.1 (6.93 h).
+
+**Verdict: PASS** — completes at both resolutions, reads correctly,
+idle/near-idle latencies ≤ contended bounds at both resolutions
+(~3× faster p50). Phase-0 decision inputs unchanged (1024 intended
+working resolution; FP32 CLIP; no INT8).
