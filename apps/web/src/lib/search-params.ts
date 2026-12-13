@@ -392,3 +392,57 @@ export function toSearchParams(
 		smartFolder: carried,
 	};
 }
+
+/** Gallery search carried into the detail page plus raw pass-through. */
+export type CarriedGallerySearch = {
+	search: LibrarySearch;
+	smartFolder?: string;
+};
+
+/**
+ * Parse the gallery search carried in router state from a tile click
+ * (#37: the tile Link `state.gallerySearch`). Reload/deep-link without
+ * state falls back to `parseLibrarySearch({})` defaults — facet counts
+ * then honestly reflect the unfiltered library instead of pretending a
+ * filter context exists. Gallery selection/tab are stripped: they are
+ * gallery inspector state, not detail facets, and returning via a facet
+ * must not reopen that inspector.
+ */
+export function gallerySearchFromState(state: unknown): CarriedGallerySearch {
+	const source =
+		state && typeof state === 'object'
+			? searchSource(
+					(state as { gallerySearch?: unknown }).gallerySearch as Record<
+						string,
+						unknown
+					>
+				)
+			: {};
+	const parsed = parseLibrarySearch(source);
+	return {
+		search: { ...parsed, selectedItem: undefined, inspectorTab: undefined },
+		smartFolder: smartFolderFromRaw(source),
+	};
+}
+
+/**
+ * Navigate target for a detail facet apply (#37): serialize the carried
+ * gallery search patched with one facet change for `/`. Touching a facet
+ * on detail leaves to the filtered gallery (push); selection/tab never
+ * ride back, and the raw `smartFolder` pass-through survives untouched.
+ */
+export function patchedGallerySearchParams(
+	search: LibrarySearch,
+	patch: Partial<LibrarySearch>,
+	smartFolder?: string
+): RawLibrarySearch {
+	return toSearchParams(
+		{
+			...search,
+			...patch,
+			selectedItem: undefined,
+			inspectorTab: undefined,
+		},
+		smartFolder
+	);
+}

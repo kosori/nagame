@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildQueryAST,
+	gallerySearchFromState,
 	hasActiveFilters,
 	itemsQueryKey,
 	parseLibrarySearch,
+	patchedGallerySearchParams,
 	rawLibrarySearch,
 	smartFolderFromRaw,
 	toggleTag,
@@ -298,5 +300,74 @@ describe('query keys and filters', () => {
 		expect(toggleTag(base, 'b')).toEqual(['a', 'b']);
 		expect(toggleTag(base, 'a')).toEqual([]);
 		expect(base).toEqual(['a']);
+	});
+});
+
+// Detail Filter tab (#37): gallery search rides router state from the
+// tile click; touching a facet navigates back to the patched gallery.
+describe('detail carried gallery search (#37)', () => {
+	it('parses carried raw search, stripping gallery selection/tab', () => {
+		const carried = gallerySearchFromState({
+			gallerySearch: {
+				q: 'lake',
+				tags: 'cabin,winter',
+				type: 'image',
+				selectedItem: ITEM_A,
+				inspectorTab: 'filter',
+				smartFolder: 'sf-1',
+			},
+		});
+		expect(carried.search.q).toBe('lake');
+		expect(carried.search.tags).toEqual(['cabin', 'winter']);
+		expect(carried.search.type).toBe('image');
+		expect(carried.search.selectedItem).toBeUndefined();
+		expect(carried.search.inspectorTab).toBeUndefined();
+		expect(carried.smartFolder).toBe('sf-1');
+	});
+
+	it('reload/deep-link without state falls back to unfiltered defaults', () => {
+		for (const state of [
+			null,
+			undefined,
+			'nope',
+			42,
+			{},
+			{ gallerySearch: 'x' },
+		]) {
+			const carried = gallerySearchFromState(state);
+			expect(carried.search).toEqual(parseLibrarySearch({}));
+			expect(carried.smartFolder).toBeUndefined();
+		}
+	});
+
+	it('field-tolerant: one bad carried field drops alone', () => {
+		const carried = gallerySearchFromState({
+			gallerySearch: { q: 'lake', type: 'bogus', tags: 42 },
+		});
+		expect(carried.search.q).toBe('lake');
+		expect(carried.search.type).toBeUndefined();
+		expect(carried.search.tags).toEqual([]);
+	});
+
+	it('patched target serializes carried search + patch, no selection/tab', () => {
+		const { search, smartFolder } = gallerySearchFromState({
+			gallerySearch: { q: 'lake', tags: 'cabin', smartFolder: 'sf-1' },
+		});
+		const target = patchedGallerySearchParams(
+			{ ...search, selectedItem: ITEM_A, inspectorTab: 'filter' },
+			{ tags: toggleTag(search.tags, 'winter'), ext: 'jpg' },
+			smartFolder
+		);
+		expect(target).toEqual({
+			q: 'lake',
+			tags: 'cabin,winter',
+			ext: 'jpg',
+			smartFolder: 'sf-1',
+		});
+		// Clearing a facet on detail targets the unfiltered-by-it gallery.
+		expect(
+			patchedGallerySearchParams(search, { q: '', tags: [] }).q
+		).toBeUndefined();
+		expect(patchedGallerySearchParams(search, { q: '' }).tags).toBe('cabin');
 	});
 });

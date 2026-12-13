@@ -26,6 +26,7 @@ import {
 	packRows,
 	scrollTopForAnchor,
 } from '@/lib/justified';
+import type { RawLibrarySearch } from '@/lib/search-params';
 import { thumbhashDataUrl } from '@/lib/thumbhash';
 import { cn } from '@/lib/utils';
 
@@ -62,6 +63,10 @@ type GalleryProps = {
 	 * tile and focuses it once; absent Items (e.g. just trashed) focus
 	 * the gallery container instead. */
 	focusItemId?: string | null;
+	/** Raw gallery search carried tile -> detail in router state (#37),
+	 * so the detail Filter tab counts facets over the same filtered set
+	 * and facet applies navigate back to the patched gallery. */
+	gallerySearch?: RawLibrarySearch;
 };
 
 /**
@@ -81,6 +86,7 @@ function JustifiedGallery({
 	scrollToItemId,
 	onUserScroll,
 	focusItemId,
+	gallerySearch,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
@@ -405,6 +411,7 @@ function JustifiedGallery({
 									return (
 										<GalleryTile
 											active={flatIndex === activeIndex}
+											gallerySearch={gallerySearch}
 											height={tile.height}
 											index={flatIndex}
 											item={item}
@@ -436,6 +443,7 @@ type TileProps = {
 	scrub: DerivativeName;
 	active: boolean;
 	selected: boolean;
+	gallerySearch?: RawLibrarySearch;
 	onToggleSelect?: (item: ItemResponse) => void;
 };
 
@@ -448,6 +456,7 @@ function GalleryTile({
 	scrub,
 	active,
 	selected,
+	gallerySearch,
 	onToggleSelect,
 }: TileProps) {
 	const [loaded, setLoaded] = useState(false);
@@ -510,6 +519,7 @@ function GalleryTile({
 				data-item-index={index}
 				onClick={onTileClick}
 				params={{ itemId: item.id }}
+				state={gallerySearch ? { gallerySearch } : undefined}
 				style={{ width, height }}
 				tabIndex={active ? 0 : -1}
 				title={item.title}
