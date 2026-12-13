@@ -29,6 +29,13 @@ function asLowerString(value: unknown): string {
 	return typeof value === 'string' ? value.toLowerCase() : '';
 }
 
+/** String list, or [] for a malformed (non-array / non-string) API field. */
+function asStringArray(value: unknown): string[] {
+	return Array.isArray(value)
+		? value.filter((entry): entry is string => typeof entry === 'string')
+		: [];
+}
+
 /** Classify an Item by its sniffed mime/ext for preview rendering (#12). */
 export function previewKindFor(
 	item: Pick<ItemResponse, 'ext' | 'mime' | 'duration_ms'>
@@ -41,7 +48,7 @@ export function previewKindFor(
 	if (mime === 'image/gif' || ext === 'gif') {
 		return 'gif';
 	}
-	if (mime.startsWith('video/') || item.duration_ms !== null) {
+	if (mime.startsWith('video/') || typeof item.duration_ms === 'number') {
 		return 'video';
 	}
 	if (mime === 'application/pdf' || ext === 'pdf') {
@@ -58,23 +65,25 @@ export function previewKindFor(
 	return 'other';
 }
 
-/** Format a byte size compactly (B / KB / MB / GB). */
+/** Format a byte size compactly (B / KB / MB / GB); malformed sizes read 0. */
 export function formatBytes(bytes: number): string {
-	if (bytes < 1024) {
-		return `${bytes} B`;
+	const safe = Number.isFinite(bytes) ? bytes : 0;
+	if (safe < 1024) {
+		return `${safe} B`;
 	}
-	if (bytes < 1024 * 1024) {
-		return `${(bytes / 1024).toFixed(1)} KB`;
+	if (safe < 1024 * 1024) {
+		return `${(safe / 1024).toFixed(1)} KB`;
 	}
-	if (bytes < 1024 * 1024 * 1024) {
-		return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	if (safe < 1024 * 1024 * 1024) {
+		return `${(safe / (1024 * 1024)).toFixed(1)} MB`;
 	}
-	return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+	return `${(safe / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-/** Format milliseconds as h:mm:ss (or m:ss under an hour). */
+/** Format milliseconds as h:mm:ss (or m:ss under an hour); malformed reads 0:00. */
 export function formatDuration(durationMs: number): string {
-	const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
+	const safe = Number.isFinite(durationMs) ? durationMs : 0;
+	const totalSeconds = Math.max(0, Math.floor(safe / 1000));
 	const seconds = totalSeconds % 60;
 	const minutes = Math.floor(totalSeconds / 60) % 60;
 	const hours = Math.floor(totalSeconds / 3600);
@@ -128,17 +137,21 @@ export type SelectionAggregate = {
 export function aggregateSelection(
 	items: readonly Pick<ItemResponse, 'favorite' | 'tags' | 'folder_ids'>[]
 ): SelectionAggregate {
+	const list = Array.isArray(items) ? items : [];
 	const tagCounts = new Map<string, number>();
 	const folderIds: string[] = [];
 	let favoriteCount = 0;
-	for (const item of items) {
+	for (const item of list) {
+		if (!item || typeof item !== 'object') {
+			continue;
+		}
 		if (item.favorite) {
 			favoriteCount += 1;
 		}
-		for (const tag of item.tags) {
+		for (const tag of asStringArray(item.tags)) {
 			tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 		}
-		for (const folderId of item.folder_ids) {
+		for (const folderId of asStringArray(item.folder_ids)) {
 			if (!folderIds.includes(folderId)) {
 				folderIds.push(folderId);
 			}
@@ -148,19 +161,19 @@ export function aggregateSelection(
 		.map(([name, count]) => ({ name, count }))
 		.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 	return {
-		count: items.length,
+		count: list.length,
 		favorite:
-			items.length === 0 || favoriteCount === 0
+			list.length === 0 || favoriteCount === 0
 				? 'none'
-				: favoriteCount === items.length
+				: favoriteCount === list.length
 					? 'all'
 					: 'mixed',
 		tags,
 		commonTags:
-			items.length <= 1
+			list.length <= 1
 				? tags.map((tag) => tag.name)
 				: tags
-						.filter((tag) => tag.count === items.length)
+						.filter((tag) => tag.count === list.length)
 						.map((tag) => tag.name),
 		folderIds,
 	};
@@ -178,12 +191,15 @@ export function canonicalForTerm(
 	if (!needle) {
 		return term.trim();
 	}
-	for (const tag of tags) {
+	for (const tag of Array.isArray(tags) ? tags : []) {
+		if (!tag || typeof tag !== 'object') {
+			continue;
+		}
 		if (
 			asLowerString(tag.name) === needle ||
-			(tag.aliases ?? []).some((alias) => asLowerString(alias) === needle)
+			asStringArray(tag.aliases).some((alias) => alias.toLowerCase() === needle)
 		) {
-			return tag.name;
+			return typeof tag.name === 'string' ? tag.name : term.trim();
 		}
 	}
 	return term.trim();
@@ -200,13 +216,12 @@ export function tagSuggestions(
 		return [];
 	}
 	const suggestions: { canonical: string; matchedAlias?: string }[] = [];
-	for (const tag of tags) {
-		if (!tag.name) {
+	for (const tag of Array.isArray(tags) ? tags : []) {
+		if (!tag || typeof tag.name !== 'string' || !tag.name) {
 			continue;
 		}
-		const alias = (tag.aliases ?? []).find(
-			(value) =>
-				typeof value === 'string' && value.toLowerCase().includes(needle)
+		const alias = asStringArray(tag.aliases).find((value) =>
+			value.toLowerCase().includes(needle)
 		);
 		if (tag.name.toLowerCase().includes(needle)) {
 			suggestions.push(
@@ -270,17 +285,21 @@ export function buildItemPatch(
 	) {
 		patch.source_url = sourceUrl;
 	}
+	const originalTags = asStringArray(original.tags);
+	const draftTags = asStringArray(draft.tags);
 	if (
-		draft.tags.length !== original.tags.length ||
-		draft.tags.some((tag) => !original.tags.includes(tag))
+		draftTags.length !== originalTags.length ||
+		draftTags.some((tag) => !originalTags.includes(tag))
 	) {
-		patch.tags = [...draft.tags];
+		patch.tags = [...draftTags];
 	}
+	const originalFolderIds = asStringArray(original.folder_ids);
+	const draftFolderIds = asStringArray(draft.folderIds);
 	if (
-		draft.folderIds.length !== original.folder_ids.length ||
-		draft.folderIds.some((id) => !original.folder_ids.includes(id))
+		draftFolderIds.length !== originalFolderIds.length ||
+		draftFolderIds.some((id) => !originalFolderIds.includes(id))
 	) {
-		patch.folder_ids = [...draft.folderIds];
+		patch.folder_ids = [...draftFolderIds];
 	}
 	return patch;
 }
@@ -342,7 +361,8 @@ export function provenanceOrigins(
 ): ProvenanceOrigin[] {
 	const text = (value: unknown): string =>
 		typeof value === 'string' ? value : '';
-	return (item.provenance ?? []).map((entry) => {
+	const entries = Array.isArray(item.provenance) ? item.provenance : [];
+	return entries.map((entry) => {
 		if (!entry || typeof entry !== 'object') {
 			return { primary: '', secondary: '' };
 		}
