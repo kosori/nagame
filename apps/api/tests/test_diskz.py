@@ -80,3 +80,29 @@ def test_diskz_full_detail_with_read_token(
     assert body["level"] == "warn"
     assert body["used_percent"] == 80.0
     assert body["free_bytes"] == 200
+
+
+@pytest.mark.parametrize(("scope", "full_detail"), [("add", False), ("write", True)])
+def test_diskz_detail_follows_read_capability(
+    clean_auth_db: sessionmaker[Session],
+    database_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    scope: str,
+    full_detail: bool,
+) -> None:
+    """#23: add-only tokens degrade to coarse {level}; write keeps full detail."""
+    with clean_auth_db() as db:
+        owner = auth_service.create_owner(db, "alice", "correct horse battery staple")
+        _, raw = auth_service.create_api_token(db, owner, "caller", scope)
+    settings = Settings(database_url=database_url, library_path=str(tmp_path))
+    client = TestClient(create_app(settings), base_url="https://testserver")
+    monkeypatch.setattr(main_module, "disk_status", lambda _p: _status(80.0, "warn"))
+    response = client.get("/diskz", headers={"Authorization": f"Bearer {raw}"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    if full_detail:
+        assert body["used_percent"] == 80.0
+        assert body["free_bytes"] == 200
+    else:
+        assert body == {"level": "warn"}

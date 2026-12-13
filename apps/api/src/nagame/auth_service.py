@@ -22,7 +22,16 @@ from nagame.models import ApiToken, AuthSession, Owner
 MIN_PASSWORD_LENGTH = 12
 SESSION_SLIDING_TTL = timedelta(days=30)
 SESSION_ABSOLUTE_TTL = timedelta(days=90)
+# Stored scope labels stay single-valued (DB check constraint); capabilities
+# are computed from the label, never stored. The `agent` scope from the spec
+# (v2 MCP: write minus shares/users/bulk-export) is explicitly deferred to
+# v2 — do not add it here until that phase; write tokens cover automation.
 TOKEN_SCOPES: tuple[str, ...] = ("read", "add", "write")
+CAPABILITIES: dict[str, frozenset[str]] = {
+    "read": frozenset({"read"}),
+    "add": frozenset({"add"}),
+    "write": frozenset({"read", "add", "write"}),
+}
 
 _hasher = PasswordHasher()
 # Verified against when the username is unknown, so login timing does not
@@ -194,10 +203,14 @@ def destroy_session_by_raw(db: Session, raw_session: str) -> None:
 
 
 def scope_satisfies(granted: str, required: str) -> bool:
-    """True when a token scope covers the required scope (read < add < write)."""
-    if granted not in TOKEN_SCOPES or required not in TOKEN_SCOPES:
+    """True when the granted scope's CAPABILITIES include `required`'s set.
+
+    (#23 breaking expansion/mapping: legacy `write` tokens keep {read,add,
+    write}; legacy `add` tokens lose `read` — stored labels are unchanged.)
+    """
+    if granted not in CAPABILITIES or required not in CAPABILITIES:
         return False
-    return TOKEN_SCOPES.index(granted) >= TOKEN_SCOPES.index(required)
+    return CAPABILITIES[required] <= CAPABILITIES[granted]
 
 
 def require_scope(granted: str | None, required: str) -> None:

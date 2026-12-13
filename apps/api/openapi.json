@@ -276,6 +276,48 @@
         }
       }
     },
+    "/imports/duplicate-check": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Duplicate Check",
+        "description": "Exact-hash duplicate probe, gated on the `add` capability (#23).\n\nAdd-only tokens see `{exists}` only; write/session callers also see\n`item_id` (null on miss). Trashed Items count as existing. Malformed\nhashes never reach here (64-hex pattern -> 422). Read-only POST like\nsearch: session cookie needs no CSRF double-submit.",
+        "operationId": "duplicate_check_imports_duplicate_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/upload": {
       "post": {
         "tags": [
@@ -1619,6 +1661,47 @@
         ],
         "title": "BulkTrashResponse",
         "description": "POST /items/bulk-trash result (already-trashed ids included, no-op)."
+      },
+      "DuplicateCheckRequest": {
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sha256"
+        ],
+        "title": "DuplicateCheckRequest",
+        "description": "Duplicate-check submission: one SHA-256 hex digest (64 chars)."
+      },
+      "DuplicateCheckResponse": {
+        "properties": {
+          "exists": {
+            "type": "boolean",
+            "title": "Exists"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exists"
+        ],
+        "title": "DuplicateCheckResponse",
+        "description": "Exists always; `item_id` only for write/session callers (#23).\n\nAdd-only tokens receive `{exists}` alone \u2014 never the item id \u2014 so the\nendpoint cannot be used to enumerate library Items by hash."
       },
       "EmptyTrashRequest": {
         "properties": {

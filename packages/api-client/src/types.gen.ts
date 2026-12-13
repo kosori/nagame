@@ -117,6 +117,37 @@ export type BulkTrashResponse = {
 };
 
 /**
+ * DuplicateCheckRequest
+ *
+ * Duplicate-check submission: one SHA-256 hex digest (64 chars).
+ */
+export type DuplicateCheckRequest = {
+    /**
+     * Sha256
+     */
+    sha256: string;
+};
+
+/**
+ * DuplicateCheckResponse
+ *
+ * Exists always; `item_id` only for write/session callers (#23).
+ *
+ * Add-only tokens receive `{exists}` alone — never the item id — so the
+ * endpoint cannot be used to enumerate library Items by hash.
+ */
+export type DuplicateCheckResponse = {
+    /**
+     * Exists
+     */
+    exists: boolean;
+    /**
+     * Item Id
+     */
+    item_id?: string | null;
+};
+
+/**
  * EmptyTrashRequest
  *
  * POST /trash/empty body: `confirm` must be exactly "empty" (typed confirm).
@@ -1243,6 +1274,31 @@ export type ItemAiStateJobsItemsItemIdAiStateGetResponses = {
 };
 
 export type ItemAiStateJobsItemsItemIdAiStateGetResponse = ItemAiStateJobsItemsItemIdAiStateGetResponses[keyof ItemAiStateJobsItemsItemIdAiStateGetResponses];
+
+export type DuplicateCheckImportsDuplicateCheckPostData = {
+    body: DuplicateCheckRequest;
+    path?: never;
+    query?: never;
+    url: '/imports/duplicate-check';
+};
+
+export type DuplicateCheckImportsDuplicateCheckPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DuplicateCheckImportsDuplicateCheckPostError = DuplicateCheckImportsDuplicateCheckPostErrors[keyof DuplicateCheckImportsDuplicateCheckPostErrors];
+
+export type DuplicateCheckImportsDuplicateCheckPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: DuplicateCheckResponse;
+};
+
+export type DuplicateCheckImportsDuplicateCheckPostResponse = DuplicateCheckImportsDuplicateCheckPostResponses[keyof DuplicateCheckImportsDuplicateCheckPostResponses];
 
 export type UploadFileImportsUploadPostData = {
     body: BodyUploadFileImportsUploadPost;

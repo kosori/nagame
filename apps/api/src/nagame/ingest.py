@@ -16,6 +16,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.exc import IntegrityError
@@ -442,6 +443,17 @@ def _append_duplicate(
     )
 
 
+def find_item_by_sha256(engine: Engine, sha256: str) -> dict[str, Any] | None:
+    """Item projection row by exact SHA-256 (trashed included), or None.
+
+    The one sha-hit lookup for ingest duplicate paths and the HTTP
+    duplicate-check (#23); no deleted_at filter — trashed Items exist.
+    """
+    with engine.connect() as conn:
+        row = conn.execute(select(items).where(items.c.sha256 == sha256)).mappings().first()
+    return dict(row) if row is not None else None
+
+
 def _insert_link(conn: object, item_id: str, folder_id: str) -> None:
     """Insert item_folders row if absent (pg_insert on_conflict_do_nothing)."""
     from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -574,14 +586,13 @@ def _submit_one(
         sha, size = stream_copy_hash(Path(entry.source_path), staged)
         sniffed = sniff(read_header(staged), Path(entry.path).name)
 
-        with engine.connect() as conn:
-            hit = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
+        hit = find_item_by_sha256(engine, sha)
         if hit is not None:
             staged.unlink(missing_ok=True)  # loser copy discarded, provenance appended
             _append_duplicate(
                 library,
                 engine,
-                dict(hit),
+                hit,
                 entry,
                 batch_id,
                 folder_map,
@@ -649,14 +660,13 @@ def _submit_one(
             # DB unique arbitrates a concurrent identical import: loser discards
             # its copy and appends SourceProvenance to the winner.
             shutil.rmtree(target, ignore_errors=True)
-            with engine.connect() as conn:
-                winner = conn.execute(select(items).where(items.c.sha256 == sha)).mappings().first()
+            winner = find_item_by_sha256(engine, sha)
             if winner is None:
                 raise
             _append_duplicate(
                 library,
                 engine,
-                dict(winner),
+                winner,
                 entry,
                 batch_id,
                 folder_map,

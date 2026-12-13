@@ -12,9 +12,11 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.engine import Engine
 
+from nagame import auth_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
 from nagame.imports import (
     DiskCriticalError,
@@ -29,6 +31,7 @@ from nagame.imports import (
     import_zip,
     stream_to_staging,
 )
+from nagame.ingest import find_item_by_sha256
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
@@ -38,6 +41,25 @@ class UrlImportRequest(BaseModel):
 
     url: str = Field(min_length=1, max_length=8192)
     folder: str | None = None
+
+
+class DuplicateCheckRequest(BaseModel):
+    """Duplicate-check submission: one SHA-256 hex digest (64 chars)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class DuplicateCheckResponse(BaseModel):
+    """Exists always; `item_id` only for write/session callers (#23).
+
+    Add-only tokens receive `{exists}` alone — never the item id — so the
+    endpoint cannot be used to enumerate library Items by hash.
+    """
+
+    exists: bool
+    item_id: str | None = None
 
 
 class ImportResponse(BaseModel):
@@ -112,6 +134,31 @@ def _run_upload(request: Request, upload: UploadFile, folder: str | None) -> Imp
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid_folder") from exc
     return ImportResponse(**outcome.to_dict())
+
+
+@router.post("/duplicate-check", response_model=DuplicateCheckResponse)
+def duplicate_check(
+    body: DuplicateCheckRequest,
+    request: Request,
+    principal: Annotated[Principal, Depends(require_token_scope("add"))],
+) -> JSONResponse:
+    """Exact-hash duplicate probe, gated on the `add` capability (#23).
+
+    Add-only tokens see `{exists}` only; write/session callers also see
+    `item_id` (null on miss). Trashed Items count as existing. Malformed
+    hashes never reach here (64-hex pattern -> 422). Read-only POST like
+    search: session cookie needs no CSRF double-submit.
+    """
+    found = find_item_by_sha256(_engine(request), body.sha256.lower())
+    privileged = principal.scope is None or auth_service.scope_satisfies(principal.scope, "read")
+    if privileged:
+        payload: dict[str, object] = {
+            "exists": found is not None,
+            "item_id": str(found["id"]) if found is not None else None,
+        }
+    else:
+        payload = {"exists": found is not None}
+    return JSONResponse(content=payload)
 
 
 @router.post("/upload", response_model=ImportResponse, status_code=status.HTTP_201_CREATED)
