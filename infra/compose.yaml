@@ -67,6 +67,8 @@ services:
       # app/alembic defaults exist only for no-DB export/tests.
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
       LIBRARY_PATH: "/var/lib/nagame/library"
+      # Multipart spool on the library volume, not the 256m /tmp tmpfs (#33).
+      TMPDIR: "/var/lib/nagame/library/.tmp"
     volumes:
       - "library:/var/lib/nagame/library"
       - "issues:/var/lib/nagame/issues"
@@ -112,6 +114,8 @@ services:
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
       INBOX_WATCH: "${INBOX_WATCH:-false}"
       INBOX_PATH: "/var/lib/nagame/inbox"
+      # Same library-volume spool as api (#33); worker overrides env wholesale.
+      TMPDIR: "/var/lib/nagame/library/.tmp"
     volumes:
       - "library:/var/lib/nagame/library"
       - "issues:/var/lib/nagame/issues"

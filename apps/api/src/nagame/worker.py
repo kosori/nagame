@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine
 
 from nagame.config import Settings
-from nagame.imports import ensure_disk_capacity
+from nagame.imports import ensure_fits_in_free
 from nagame.ingest import ImportResult, InboxWatcher, execute_import
 from nagame.jobs import run_loop
 from nagame.preview import PreviewCaps, register_preview_handler
@@ -32,15 +32,19 @@ def drain_inbox_once(
     library: Path,
     inbox: Path,
     watcher: InboxWatcher | None = None,
+    *,
+    disk_usage: tuple[int, int, int] | None = None,
 ) -> ImportResult | None:
     """One inbox drain: stable files -> staging -> `execute_import` (P1).
 
-    Disk-guarded: `ensure_disk_capacity` runs before any import; on
-    critical disk the drained files stay under `staging/inbox/` and the
-    next drain retries them (leftover-aware: a drain with no newly
-    stable files still imports staged leftovers). Imported files are
-    removed from staging (execute copies+hashes them); per-file errors
-    stay staged for inspection. Returns None when nothing was staged.
+    Disk-guarded (#33): the staged-byte sum is fit-only checked before any
+    import — staged bytes are already on disk, so critical actual usage is
+    the only refusal. On critical disk the drained files stay under
+    `staging/inbox/` and the next drain retries them (leftover-aware: a
+    drain with no newly stable files still imports staged leftovers).
+    Imported files are removed from staging (execute copies+hashes them);
+    per-file errors stay staged for inspection. Returns None when nothing
+    was staged.
     """
     library = Path(library)
     watcher = watcher or InboxWatcher(Path(inbox), library)
@@ -51,8 +55,9 @@ def drain_inbox_once(
     )
     if not staged:
         return None
-    ensure_disk_capacity(library)
-    result = execute_import(staging_inbox, library, engine)
+    staged_bytes = sum(p.stat().st_size for p in staged)
+    ensure_fits_in_free(library, staged_bytes, usage=disk_usage)
+    result = execute_import(staging_inbox, library, engine, disk_usage=disk_usage)
     error_paths = {str(e.get("path")) for e in result.errors}
     for path in staged:
         rel = path.relative_to(staging_inbox).as_posix()
