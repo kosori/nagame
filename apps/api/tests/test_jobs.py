@@ -359,12 +359,12 @@ def test_claim_order_is_oldest_first(migrated_engine: Engine) -> None:
 
 
 def make_read_client(
-    factory: sessionmaker[Session], database_url: str, tmp_path: Path
+    factory: sessionmaker[Session], database_url: str, tmp_path: Path, scope: str = "read"
 ) -> tuple[TestClient, str]:
-    """TestClient plus a raw read-scope Bearer token for the seeded Owner."""
+    """TestClient plus a raw Bearer token (default read scope) for the seeded Owner."""
     with factory() as db:
         owner = auth_service.create_owner(db, "alice", "correct horse battery staple")
-        _, raw = auth_service.create_api_token(db, owner, "reader", "read")
+        _, raw = auth_service.create_api_token(db, owner, "reader", scope)
     settings = Settings(database_url=database_url, library_path=str(tmp_path))
     return TestClient(create_app(settings), base_url="https://testserver"), raw
 
@@ -387,6 +387,24 @@ def test_status_api_requires_auth_and_reports_counts(
     assert lanes["light"]["counts"]["queued"] == 1
     assert lanes["light"]["paused"] is False
     assert lanes["ai"]["counts"]["queued"] == 1
+
+
+def test_status_and_ai_state_require_read_scope(
+    migrated_engine: Engine,
+    clean_auth_db: sessionmaker[Session],
+    database_url: str,
+    tmp_path: Path,
+) -> None:
+    """Add/write tokens get 403 on both jobs reads (S7 scope gate)."""
+    for scope in ("add", "write"):
+        # Fresh auth DB per scope: make_read_client provisions the Owner.
+        with clean_auth_db() as db:
+            db.execute(text("TRUNCATE users, sessions, api_tokens CASCADE"))
+            db.commit()
+        client, raw = make_read_client(clean_auth_db, database_url, tmp_path, scope=scope)
+        headers = {"Authorization": f"Bearer {raw}"}
+        assert client.get("/jobs/status", headers=headers).status_code == 403
+        assert client.get("/jobs/items/x/ai-state", headers=headers).status_code == 403
 
 
 def test_item_ai_state_api(

@@ -14,10 +14,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 
 from nagame import search as search_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
+from nagame.deps import EngineDep
 from nagame.search import (
     SearchNotFoundError,
     SearchPage,
@@ -32,18 +33,6 @@ from nagame.tables import items as items_table
 from nagame.tables import tags as tags_table
 
 SortName = Literal["created_desc", "created_asc", "title_desc", "title_asc"]
-
-
-def get_engine(request: Request) -> Engine:
-    """Engine bound to the app sessionmaker (service layer takes Engines)."""
-    factory = request.app.state.session_factory
-    with factory() as session:
-        bind = session.get_bind()
-    assert isinstance(bind, Engine)
-    return bind
-
-
-EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 def _library_path(request: Request) -> Path:

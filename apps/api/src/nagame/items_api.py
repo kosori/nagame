@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select
 
 from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.media_api import get_engine
+from nagame.deps import EngineDep
 from nagame.search_api import ItemResponse, _item_response
 from nagame.tables import folders as folders_table
 from nagame.tables import items as items_table
@@ -27,8 +27,6 @@ from nagame.taxonomy import (
     TaxonomyError,
     TaxonomyNotFoundError,
 )
-
-EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 def _library_path(request: Request) -> Path:

@@ -2,23 +2,28 @@
 
 Read-only for now (the jobs dashboard lands in v1.5): retry/clear and lane
 pause/resume are service-layer operations in `nagame.jobs`. GET endpoints
-accept a session cookie or any valid Bearer token, per the Kist rule.
+require an Owner session or a Bearer token scoped *exactly* `read` (S7):
+add/write tokens get 403 here, even though the cumulative scope hierarchy
+elsewhere lets them read.
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import Engine
 
 from nagame import jobs as jobs_service
 from nagame.auth_api import Principal, get_current_principal
+from nagame.deps import EngineDep
 
 
-def get_engine(request: Request) -> Engine:
-    """Engine bound at app creation (claim transactions need their own)."""
-    engine: Engine = request.app.state.engine
-    return engine
+def require_exact_read_scope(
+    principal: Annotated[Principal, Depends(get_current_principal)],
+) -> Principal:
+    """Jobs-read gate (S7): session, or a Bearer token scoped exactly `read`."""
+    if principal.scope is not None and principal.scope != "read":
+        raise HTTPException(status_code=403, detail="insufficient_scope")
+    return principal
 
 
 class LaneStatusResponse(BaseModel):
@@ -51,8 +56,8 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 @router.get("/status", response_model=JobsStatusResponse)
 def jobs_status(
-    _principal: Annotated[Principal, Depends(get_current_principal)],
-    engine: Annotated[Engine, Depends(get_engine)],
+    _principal: Annotated[Principal, Depends(require_exact_read_scope)],
+    engine: EngineDep,
 ) -> JobsStatusResponse:
     """Per-lane queued/running/done/failed/cancelled counts + pause flags."""
     return JobsStatusResponse(
@@ -66,8 +71,8 @@ def jobs_status(
 @router.get("/items/{item_id}/ai-state", response_model=list[ItemAIStateResponse])
 def item_ai_state(
     item_id: str,
-    _principal: Annotated[Principal, Depends(get_current_principal)],
-    engine: Annotated[Engine, Depends(get_engine)],
+    _principal: Annotated[Principal, Depends(require_exact_read_scope)],
+    engine: EngineDep,
 ) -> list[ItemAIStateResponse]:
     """AI state rows for one Item (empty list when none exist)."""
     return [
