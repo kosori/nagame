@@ -10,6 +10,7 @@ service unions leaf Folder/tag memberships and fills only empty fields.
 
 import contextlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, delete, insert, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from nagame.store import (
     META_VERSION,
@@ -50,6 +51,7 @@ from nagame.tables import (
     item_text,
     items,
     jobs,
+    models,
     smart_folders,
     spots,
     tag_aliases,
@@ -1242,8 +1244,71 @@ def _registry_from_db(engine: Engine) -> dict:
     )
 
 
+def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
+    """Validate one ADR 0006 embeddings sidecar; return (model, vector).
+
+    Raises ValueError with a human reason on corruption or any
+    filename/content/dim mismatch, so rebuild can record a per-Item
+    error and continue. Filename grammar: `embeddings.<model_name>.`
+    `<revision>.json` where model_name is the single dot-free token
+    after `embeddings.` and revision is the (possibly dotted) rest.
+    """
+    parts = path.stem.split(".")
+    if len(parts) < 3 or parts[0] != "embeddings" or not parts[1] or not ".".join(parts[2:]):
+        raise ValueError("malformed filename (expected embeddings.<model_name>.<revision>.json)")
+    file_model, file_revision = parts[1], ".".join(parts[2:])
+    try:
+        data: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"corrupt sidecar: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("model"), dict):
+        raise ValueError("missing model block")
+    model = data["model"]
+    name, revision = model.get("name"), model.get("revision")
+    if not isinstance(name, str) or not isinstance(revision, str) or not name or not revision:
+        raise ValueError("model name/revision missing or not a string")
+    if name != file_model or revision != file_revision:
+        raise ValueError(
+            f"filename model {file_model}/{file_revision} != content model {name}/{revision}"
+        )
+    if len(name) > 256 or len(revision) > 256:
+        raise ValueError("model name/revision exceeds column length")
+    dim = model.get("dim")
+    if type(dim) is not int or dim != 512:
+        raise ValueError(f"dim mismatch: expected 512, got {dim!r}")
+    sha256 = model.get("sha256")
+    if sha256 is not None and (not isinstance(sha256, str) or len(sha256) > 64):
+        raise ValueError("model sha256 is not a string of at most 64 chars")
+    embedding = data.get("embedding")
+    if not isinstance(embedding, list) or len(embedding) != dim:
+        got = len(embedding) if isinstance(embedding, list) else type(embedding).__name__
+        raise ValueError(f"embedding length {got} != dim {dim}")
+    vector: list[float] = []
+    for index, value in enumerate(embedding):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"embedding[{index}] is not a number")
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise ValueError(f"embedding[{index}] is not finite") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"embedding[{index}] is not finite")
+        if abs(number) > 65504:
+            raise ValueError(f"embedding[{index}] outside halfvec range")
+        vector.append(number)
+    return {"name": name, "revision": revision, "sha256": sha256, "dim": dim}, vector
+
+
 def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
-    """Reconstruct the projection from library files alone (AI sidecars untouched)."""
+    """Reconstruct the projection from library files alone.
+
+    Embeddings sidecars (ADR 0006) are restored: models upserted by
+    (name, revision), embeddings rows inserted, and item_ai_state
+    (kind=embed, done) upserted. Invalid sidecars become per-Item
+    errors and never abort the rebuild. item_ai_state for other
+    kinds is explicitly a non-goal: only embed is restored from
+    sidecars; other kinds rebuild as pending/absent by existing paths.
+    """
     library = Path(library)
     result = RebuildResult()
     registry = load_registry(library)
@@ -1393,7 +1458,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         )
                         .on_conflict_do_nothing()
                     )
-            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text.
+            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text + embeddings.
             ai_dir = item_dir_for(library, str(meta["sha256"]), str(meta["id"])) / "ai"
             histogram_path = ai_dir / "color_histogram.json"
             if histogram_path.is_file():
@@ -1421,6 +1486,78 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                     )
                 except OSError:
                     result.errors.append(f"{meta['id']}: unreadable pdf text sidecar")
+            # Embeddings sidecars (ADR 0006): restore models + embeddings +
+            # item_ai_state(kind=embed) only; other AI kinds are a non-goal
+            # here (see rebuild_index docstring). Sidecar is truth, never
+            # recomputed; the rows below are its disposable projection.
+            if ai_dir.is_dir():
+                from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                for sidecar_path in sorted(ai_dir.iterdir()):
+                    if not (
+                        sidecar_path.is_file()
+                        and sidecar_path.name.startswith("embeddings.")
+                        and sidecar_path.name.endswith(".json")
+                    ):
+                        continue
+                    try:
+                        model_info, vector = _load_embeddings_sidecar(sidecar_path)
+                        with conn.begin_nested():
+                            model_id = conn.execute(
+                                pg_insert(models)
+                                .values(
+                                    id=new_ulid(),
+                                    name=model_info["name"],
+                                    revision=model_info["revision"],
+                                    sha256=model_info["sha256"],
+                                    dim=model_info["dim"],
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["name", "revision"],
+                                    set_={
+                                        "sha256": model_info["sha256"],
+                                        "dim": model_info["dim"],
+                                    },
+                                )
+                                .returning(models.c.id)
+                            ).scalar_one()
+                            conn.execute(
+                                pg_insert(embeddings)
+                                .values(
+                                    item_id=meta["id"],
+                                    model_id=model_id,
+                                    embedding=vector,
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["item_id", "model_id"],
+                                    set_={"embedding": vector},
+                                )
+                            )
+                            conn.execute(
+                                pg_insert(item_ai_state)
+                                .values(
+                                    item_id=meta["id"],
+                                    kind="embed",
+                                    status="done",
+                                    model_rev=model_info["revision"],
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["item_id", "kind"],
+                                    set_={
+                                        "status": "done",
+                                        "model_rev": model_info["revision"],
+                                    },
+                                )
+                            )
+                    except (OSError, ValueError) as exc:
+                        result.errors.append(
+                            f"{meta['id']}: invalid embeddings sidecar {sidecar_path.name}: {exc}"
+                        )
+                    except SQLAlchemyError as exc:
+                        result.errors.append(
+                            f"{meta['id']}: invalid embeddings sidecar "
+                            f"{sidecar_path.name}: could not restore: {exc}"
+                        )
             if meta.get("preview_status") == "pending":
                 conn.execute(
                     insert(jobs).values(

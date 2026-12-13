@@ -22,7 +22,15 @@ from nagame.ingest import (
     verify_library,
 )
 from nagame.store import is_ulid, new_ulid
-from nagame.tables import folders, item_folders, items, jobs
+from nagame.tables import (
+    embeddings,
+    folders,
+    item_ai_state,
+    item_folders,
+    items,
+    jobs,
+    models,
+)
 
 JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 32 + b"\xff\xd9"
 
@@ -282,6 +290,203 @@ def test_rebuild_index_from_files_only_matches_projection(
     sha = hashlib.sha256(png_bytes()).hexdigest()
     assert sha in {r["sha256"] for r in before_items}
     assert verify_library(library_path, engine=migrated_engine).ok is True
+
+
+def embedding_vector(seed: int) -> list[float]:
+    """512 half-representable floats distinct per seed (exact in halfvec)."""
+    return [(((i + seed) % 5) - 2) * 0.25 for i in range(512)]
+
+
+def write_embeddings_sidecar(
+    item_dir: Path,
+    model_name: str,
+    revision: str,
+    vector: list[float],
+    *,
+    dim: int = 512,
+    sha256: str = "a" * 64,
+    content_name: str | None = None,
+    content_revision: str | None = None,
+    raw_text: str | None = None,
+) -> Path:
+    """Write an ADR 0006 embeddings sidecar fixture under the Item ai/ dir."""
+    path = item_dir / "ai" / f"embeddings.{model_name}.{revision}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if raw_text is not None:
+        path.write_text(raw_text)
+    else:
+        path.write_text(
+            json.dumps(
+                {
+                    "model": {
+                        "name": content_name or model_name,
+                        "revision": content_revision or revision,
+                        "sha256": sha256,
+                        "dim": dim,
+                    },
+                    "embedding": vector,
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                }
+            )
+        )
+    return path
+
+
+def stored_embeddings(engine: Engine) -> dict[tuple[str, str, str], list[float]]:
+    """Map (item_id, model_name, revision) -> stored vector from the projection."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(embeddings.c.item_id, embeddings.c.embedding, models.c.name, models.c.revision)
+            .join(models, models.c.id == embeddings.c.model_id)
+            .order_by(embeddings.c.item_id, models.c.name, models.c.revision)
+        ).all()
+    stored: dict[tuple[str, str, str], list[float]] = {}
+    for item_id, raw, name, revision in rows:
+        if isinstance(raw, str):
+            values = [float(x) for x in raw.strip().strip("[]").split(",") if x]
+        else:
+            values = [float(x) for x in raw]
+        stored[(str(item_id), str(name), str(revision))] = values
+    return stored
+
+
+def import_three_items(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> dict[str, tuple[str, str]]:
+    """Import three distinct PNG Items; return filename -> (item_id, item_dir)."""
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "one.png").write_bytes(png_bytes(3, 5))
+    (source / "two.png").write_bytes(png_bytes(4, 6))
+    (source / "three.png").write_bytes(png_bytes(5, 7))
+    execute_import(source, library=library_path, engine=migrated_engine, batch_id="b1")
+    with migrated_engine.connect() as conn:
+        rows = conn.execute(select(items.c.id, items.c.sha256, items.c.submitted_filename)).all()
+    return {
+        filename: (item_id, str(library_path / "items" / sha[:2] / item_id))
+        for item_id, sha, filename in rows
+    }
+
+
+def test_rebuild_restores_embeddings_sidecars_and_is_idempotent(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    by_name = import_three_items(migrated_engine, library_path, tmp_path)
+    item1_id, item1_dir = by_name["one.png"]
+    item2_id, item2_dir = by_name["two.png"]
+    vec_a1, vec_b2, vec_a2 = embedding_vector(0), embedding_vector(1), embedding_vector(2)
+    write_embeddings_sidecar(Path(item1_dir), "model-a", "r1", vec_a1, sha256="a" * 64)
+    write_embeddings_sidecar(Path(item1_dir), "model-b", "r2", vec_b2, sha256="b" * 64)
+    write_embeddings_sidecar(Path(item2_dir), "model-a", "r1", vec_a2, sha256="a" * 64)
+
+    expected_stored = {
+        (item1_id, "model-a", "r1"): vec_a1,
+        (item1_id, "model-b", "r2"): vec_b2,
+        (item2_id, "model-a", "r1"): vec_a2,
+    }
+    expected_models = {
+        ("model-a", "r1", "a" * 64, 512),
+        ("model-b", "r2", "b" * 64, 512),
+    }
+    expected_ai_state = {
+        (item1_id, "embed", "done", "r2"),
+        (item2_id, "embed", "done", "r1"),
+    }
+
+    def projection() -> tuple[set[tuple], set[tuple]]:
+        """Current (models, item_ai_state) rows normalized for comparison."""
+        with migrated_engine.connect() as conn:
+            model_rows = conn.execute(
+                select(models.c.name, models.c.revision, models.c.sha256, models.c.dim)
+            ).all()
+            state_rows = conn.execute(
+                select(
+                    item_ai_state.c.item_id,
+                    item_ai_state.c.kind,
+                    item_ai_state.c.status,
+                    item_ai_state.c.model_rev,
+                )
+            ).all()
+        return {tuple(r) for r in model_rows}, {tuple(r) for r in state_rows}
+
+    result = rebuild_index(library_path, engine=migrated_engine)
+    assert result.errors == []
+    assert result.items == 3
+    assert stored_embeddings(migrated_engine) == expected_stored
+    assert projection() == (expected_models, expected_ai_state)
+    with migrated_engine.connect() as conn:
+        model_ids_first = {
+            (r.name, r.revision): r.id
+            for r in conn.execute(select(models.c.id, models.c.name, models.c.revision)).all()
+        }
+
+    # Second rebuild without wiping: upserts, no duplicate rows, stable model ids.
+    again = rebuild_index(library_path, engine=migrated_engine)
+    assert again.errors == []
+    assert stored_embeddings(migrated_engine) == expected_stored
+    assert projection() == (expected_models, expected_ai_state)
+    with migrated_engine.connect() as conn:
+        model_ids_second = {
+            (r.name, r.revision): r.id
+            for r in conn.execute(select(models.c.id, models.c.name, models.c.revision)).all()
+        }
+    assert model_ids_second == model_ids_first
+
+    # Wipe the AI projection entirely; sidecars alone must restore it exactly.
+    with migrated_engine.begin() as conn:
+        conn.execute(text("TRUNCATE embeddings, item_ai_state, models RESTART IDENTITY CASCADE"))
+    assert stored_embeddings(migrated_engine) == {}
+    restored = rebuild_index(library_path, engine=migrated_engine)
+    assert restored.errors == []
+    assert stored_embeddings(migrated_engine) == expected_stored
+    assert projection() == (expected_models, expected_ai_state)
+
+
+def test_rebuild_invalid_embeddings_sidecars_error_without_aborting(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    by_name = import_three_items(migrated_engine, library_path, tmp_path)
+    bad_id, bad_dir = by_name["one.png"]
+    good_id, good_dir = by_name["two.png"]
+    vec_a = embedding_vector(3)
+    write_embeddings_sidecar(Path(good_dir), "model-a", "r1", vec_a, sha256="a" * 64)
+    # Corrupt JSON.
+    write_embeddings_sidecar(Path(bad_dir), "model-x", "r1", [], raw_text="{not json")
+    # Dim mismatch: model.dim and vector length are 384, not 512.
+    write_embeddings_sidecar(
+        Path(bad_dir), "model-b", "r2", embedding_vector(0)[:384], dim=384, sha256="b" * 64
+    )
+    # Filename<->content mismatch: filename says model-a/r9, content says model-b/r2.
+    write_embeddings_sidecar(
+        Path(bad_dir),
+        "model-a",
+        "r9",
+        embedding_vector(1),
+        sha256="b" * 64,
+        content_name="model-b",
+        content_revision="r2",
+    )
+    # Non-finite embedding value.
+    non_finite = embedding_vector(2)
+    non_finite[7] = float("nan")
+    write_embeddings_sidecar(Path(bad_dir), "model-d", "r1", non_finite, sha256="d" * 64)
+
+    result = rebuild_index(library_path, engine=migrated_engine)
+
+    assert result.items == 3
+    assert len(result.errors) == 4
+    assert all(e.startswith(f"{bad_id}:") for e in result.errors)
+    joined = "\n".join(result.errors)
+    assert "embeddings.model-x.r1.json" in joined
+    assert "embeddings.model-b.r2.json" in joined
+    assert "embeddings.model-a.r9.json" in joined
+    assert "embeddings.model-d.r1.json" in joined
+    # Valid Item still restored; invalid Item contributes no AI rows.
+    assert stored_embeddings(migrated_engine) == {(good_id, "model-a", "r1"): vec_a}
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(models)).scalar() == 1
+        state_rows = conn.execute(select(item_ai_state.c.item_id)).all()
+        assert [r[0] for r in state_rows] == [good_id]
 
 
 def test_cli_import_dry_run_rebuild_and_verify(
