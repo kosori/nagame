@@ -64,6 +64,7 @@ items = Table(
     Column("taken_at", DateTime(timezone=True)),
     Column("deleted_at", DateTime(timezone=True)),
     Column("stack_id", String(26)),
+    Column("meta_seq", BigInteger, nullable=False, server_default="0"),
 )
 
 folders = Table(
@@ -291,6 +292,7 @@ smart_folders = Table(
     Column("name", String(512), nullable=False),
     Column("query", JSONB, nullable=False),  # canonical QueryAST (schema_version 1)
     Column("cached_count", Integer),
+    Column("count_refreshed_at", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
