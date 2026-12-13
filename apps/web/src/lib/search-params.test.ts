@@ -6,9 +6,13 @@ import {
 	itemsQueryKey,
 	parseLibrarySearch,
 	rawLibrarySearch,
+	smartFolderFromRaw,
 	toggleTag,
 	toSearchParams,
 } from './search-params';
+
+const ITEM_A = '01J0000000000000000000000A';
+const ITEM_B = '01J0000000000000000000000B';
 
 describe('parseLibrarySearch', () => {
 	it('returns defaults for an empty search', () => {
@@ -51,6 +55,124 @@ describe('parseLibrarySearch', () => {
 			type: 'image',
 		});
 		expect(rawLibrarySearch({ type: 'bogus' })).toEqual({});
+		// Field-tolerant: one bad field never drops the valid neighbours.
+		expect(rawLibrarySearch({ q: 'lake', type: 'bogus' })).toEqual({
+			q: 'lake',
+		});
+	});
+
+	it('field-tolerant parse: one bad param keeps q/tags/filters', () => {
+		const badId = 'x'.repeat(65);
+		const search = parseLibrarySearch({
+			q: 'lake',
+			tags: 'cabin',
+			type: 'bogus',
+			sort: 'title_asc',
+			selectedItem: badId,
+			inspectorTab: 'nope',
+		});
+		expect(search.q).toBe('lake');
+		expect(search.tags).toEqual(['cabin']);
+		expect(search.type).toBeUndefined();
+		expect(search.sort).toBe('title_asc');
+		expect(search.selectedItem).toBeUndefined();
+		expect(search.inspectorTab).toBeUndefined();
+	});
+
+	it('singular selectedItem + inspectorTab round-trip through URL params', () => {
+		const search = parseLibrarySearch({
+			selectedItem: ITEM_A,
+			inspectorTab: 'filter',
+		});
+		expect(search.selectedItem).toBe(ITEM_A);
+		expect(search.inspectorTab).toBe('filter');
+		expect(toSearchParams(search)).toMatchObject({
+			selectedItem: ITEM_A,
+			inspectorTab: 'filter',
+		});
+		expect(parseLibrarySearch(toSearchParams(search)).selectedItem).toBe(
+			ITEM_A
+		);
+		expect(parseLibrarySearch(toSearchParams(search)).inspectorTab).toBe(
+			'filter'
+		);
+		// Canonical serialization is SINGULAR only — never the plural alias.
+		expect(toSearchParams(search).selectedItems).toBeUndefined();
+	});
+
+	it('plural selectedItems alias parses to first valid id (deduped)', () => {
+		expect(
+			parseLibrarySearch({ selectedItems: `${ITEM_A},${ITEM_B},${ITEM_A}` })
+				.selectedItem
+		).toBe(ITEM_A);
+		expect(
+			parseLibrarySearch({ selectedItems: `bad id!, ${ITEM_B}` }).selectedItem
+		).toBe(ITEM_B);
+		// Singular canonical wins over the alias when both are present.
+		expect(
+			parseLibrarySearch({
+				selectedItem: ITEM_B,
+				selectedItems: ITEM_A,
+			}).selectedItem
+		).toBe(ITEM_B);
+		// Invalid singular falls back to the first valid alias entry.
+		expect(
+			parseLibrarySearch({
+				selectedItem: 'x'.repeat(65),
+				selectedItems: ITEM_A,
+			}).selectedItem
+		).toBe(ITEM_A);
+		// Raw (router) shape also normalizes the alias to singular.
+		expect(rawLibrarySearch({ selectedItems: `${ITEM_A},${ITEM_B}` })).toEqual({
+			selectedItem: ITEM_A,
+		});
+	});
+
+	it('selectedItem/inspectorTab excluded from AST, query key, active filters', () => {
+		const bare = parseLibrarySearch({ q: 'lake' });
+		const dressed = parseLibrarySearch({
+			q: 'lake',
+			selectedItem: ITEM_A,
+			inspectorTab: 'filter',
+		});
+		expect(buildQueryAST(dressed)).toEqual(buildQueryAST(bare));
+		expect(itemsQueryKey(dressed)).toEqual(itemsQueryKey(bare));
+		expect(
+			hasActiveFilters(
+				parseLibrarySearch({
+					selectedItem: ITEM_A,
+					inspectorTab: 'properties',
+				})
+			)
+		).toBe(false);
+	});
+
+	it('smartFolder is raw pass-through only, preserved round-trip, never in AST', () => {
+		expect(smartFolderFromRaw({ smartFolder: ' sf-1 ' })).toBe('sf-1');
+		expect(smartFolderFromRaw({ smartFolder: 42 })).toBeUndefined();
+		expect(smartFolderFromRaw({})).toBeUndefined();
+		expect(rawLibrarySearch({ q: 'lake', smartFolder: 'sf-1' })).toEqual({
+			q: 'lake',
+			smartFolder: 'sf-1',
+		});
+		const search = parseLibrarySearch({ q: 'lake', smartFolder: 'sf-1' });
+		// Never on the normalized search / AST / key / filters.
+		expect('smartFolder' in search).toBe(false);
+		expect(buildQueryAST(search)).toEqual(
+			buildQueryAST(parseLibrarySearch({ q: 'lake' }))
+		);
+		expect(hasActiveFilters(parseLibrarySearch({ smartFolder: 'sf-1' }))).toBe(
+			false
+		);
+		// Preserved through toSearchParams when the raw value is threaded.
+		expect(toSearchParams(search, 'sf-1').smartFolder).toBe('sf-1');
+		expect(
+			toSearchParams({
+				...search,
+				...({ smartFolder: 'sf-1' } as Record<string, unknown>),
+			} as never).smartFolder
+		).toBe('sf-1');
+		expect(toSearchParams(search).smartFolder).toBeUndefined();
 	});
 
 	it('drops the whole invalid search to defaults instead of crashing', () => {

@@ -29,6 +29,26 @@ test('golden 1: import -> search -> open detail', async ({ page }) => {
 	await page.getByLabel('Search items').fill('golden-upload');
 	const tile = page.getByRole('link', { name: 'golden-upload' });
 	await expect(tile).toBeVisible();
+
+	// #34: single selection + inspector tab live in the URL — select the
+	// tile, switch to Filter, reload, and the inspector is still on Filter.
+	await tile.focus();
+	const selectButton = page.getByRole('button', { name: 'golden-upload' });
+	await selectButton.focus();
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(/selectedItem=/u);
+	await page.getByRole('tab', { name: 'Filter' }).click();
+	await expect(page.getByRole('tab', { name: 'Filter' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.reload();
+	await expect(page).toHaveURL(/inspectorTab=filter/u);
+	await expect(page.getByRole('tab', { name: 'Filter' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+
 	// Keyboard open (the tile is roving-focus): mouse clicks race the
 	// virtualizer repacking rows as thumbnails settle.
 	await tile.focus();
