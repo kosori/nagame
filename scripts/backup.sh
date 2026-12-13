@@ -16,7 +16,7 @@
 # LIBRARY_PATH defaults to the nagame_library named-volume mountpoint.
 # The models volume is intentionally NOT backed up: models are registry-pinned
 # and re-downloadable (SHA-256 verified at load). AI sidecars under the library
-# (`ai/` per-Item + library/ai/) ARE backed up: they are truth, never recomputed.
+# (per-Item `ai/`, ADR 0006) ARE backed up: they are truth, never recomputed.
 #
 # DRY_RUN=1 prints the plan and touches nothing.
 set -euo pipefail
