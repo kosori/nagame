@@ -75,8 +75,10 @@ is the entrypoint: per-prefix handles proxy to the api (`/healthz`,
 Accept) for the shared SPA/API paths `/items/{id}` and `/trash*`, and
 `@itemsAction` always proxies `/items/bulk` and
 `/items/{id}/(trash|restore|original)`. Everything else serves the SPA
-from the `webdist` volume with client-side-routing fallback. The
-standalone web image (`infra/Dockerfile.web`) serves the SPA by itself.
+from the `webdist` volume with client-side-routing fallback. In prod the
+one-shot `web-init` (see `infra/compose.prod.yaml`) empties and refills
+that volume from the digest-pinned web image before Caddy starts; the
+standalone web image (`infra/Dockerfile.web`) also serves the SPA by itself.
 Cloudflared runs only under `--profile tunnel` and needs
 `CLOUDFLARE_TUNNEL_TOKEN` in `.env`; tunnel ingress points at
 `http://caddy:80`.

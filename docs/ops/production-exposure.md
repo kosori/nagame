@@ -18,6 +18,77 @@ cloudflared ──▶ caddy:80 ──▶ api:8000        (SPA from webdist via C
   nothing secret in `infra/compose.prod.yaml`. `/docs` is off in prod
   (`docs_url=None` in the app factory).
 
+## Release images, GHCR, scanning, digest pins (#41)
+
+- **Release workflow** (`.github/workflows/release.yml`): on `v*.*.*` tags,
+  or manually via `workflow_dispatch`. Dispatch builds from the ref selected
+  in the GitHub UI — empty `tag` input pushes `sha-<short>` tags only; a
+  `tag` input (e.g. `v0.0.0-test`) also pushes that raw tag name (naming
+  only: no git tag is created). Both images publish to GHCR on
+  `ubuntu-24.04-arm` as `linux/arm64` only:
+  `ghcr.io/kosori/nagame-api` (context `apps/api`,
+  `infra/Dockerfile.api`) and `ghcr.io/kosori/nagame-web` (context `.`,
+  `infra/Dockerfile.web`). Tag scheme: `X.Y.Z`, `X.Y`, `sha-<short>`
+  (+ the dispatch raw tag when given); no `latest`. The workflow writes
+  both digests to the run summary and a `release-digests` artifact.
+- **GHCR visibility — chosen default: PUBLIC.** This repo is public and the
+  images contain no secrets (all secrets arrive via the VPS `.env`), so
+  public packages let the VPS pull without any credential or PAT rotation.
+  After the first release push, confirm in each package's settings that
+  visibility is Public and flip it there if GHCR created it private.
+  **If the owner ever flips the packages to private**, the VPS then needs,
+  server-side only (never in this repo):
+
+  ```bash
+  # Classic PAT with read:packages, created by the package owner,
+  # stored in a password manager; paste at the prompt, never pass on the
+  # command line or commit it.
+  echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u kosori --password-stdin
+  docker compose ... pull   # re-login when the token is rotated/revoked
+  ```
+
+- **Trivy by digest, after push** (`aquasecurity/trivy-action`, pinned by
+  full SHA `ed142fd0…` = v0.36.0 at implementation time), two scans per
+  image:
+  - Advisory: `HIGH,CRITICAL`, `ignore-unfixed: true`, exit-code 0, SARIF
+    uploaded to the Security tab (categories `trivy-api` / `trivy-web`).
+    HIGH findings live there; they do not block the release.
+  - Blocking: `CRITICAL`, `ignore-unfixed: true`, exit-code 1, table format
+    in the log. Only **fixable** CRITICALs block: unfixed findings are
+    excluded by design (`ignore-unfixed`), so a first-run base-image
+    CRITICAL with no published fix neither blocks nor appears in SARIF.
+    That is a stated design choice, not a silent pass of a fixable finding.
+  - **Exception process (no silent exit-0):** a blocking fixable CRITICAL
+    fails the release job. Fix by bumping the affected base image/package
+    in the Dockerfiles and re-tagging. Releasing over a fixable CRITICAL
+    requires an owner decision recorded in a reviewed PR that changes the
+    workflow knowingly — never add `continue-on-error` ad hoc. To audit
+    unfixed findings manually, run Trivy locally without `ignore-unfixed`
+    against the pushed digest.
+- **Digest-pinned prod compose:** `infra/compose.prod.yaml` pins
+  api/worker/worker-ai to `ghcr.io/kosori/nagame-api@sha256:<digest>` and
+  web-init to the web digest, each with `build: !reset []` so `up` can
+  never silently build local source. The committed digests are the obvious
+  placeholder `REPLACE_WITH_RELEASE_DIGEST` until the first release: pulls
+  deliberately fail until then. **Bumping a release = replace the four
+  digest strings** with the new run's summary/artifact digests in a
+  one-line PR to this file, merge, then on the VPS `docker compose ... pull`
+  + `up -d` (same command as the prod boot above).
+- **Web delivery (decided in #41): one-shot init container, not a baked
+  web server.** `web-init` (prod profile only) runs the web image with its
+  baked SPA emptied-then-copied into the shared `webdist` volume
+  (replace-not-merge: stale assets from a previous digest cannot linger),
+  and edge Caddy `depends_on` it with `service_completed_successfully`.
+  Rationale: the existing topology (one edge Caddy serving `webdist` and
+  proxying the API per `infra/Caddyfile`) stays byte-identical between dev
+  and prod — a baked-Caddy web service would have forced a second
+  Caddyfile/topology in prod. Dev flow is untouched: without this override
+  `webdist` is still filled by copying a host-built `dist`. Fresh volume:
+  web-init fills it before Caddy starts. Redeploy: new web-init empties
+  and refills the volume; document navigations revalidate
+  (`Cache-Control: no-cache` on doc requests), so clients pick up the new
+  assets.
+
 ## Caddy duties (`infra/Caddyfile`, `caddy validate` passes)
 
 - Constant entrypoint; per-prefix handles proxy to the API: `/healthz`,

@@ -117,4 +117,4 @@ jobs:
           arch="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' nagame-web:ci)"
           echo "web image: $arch"
           test "$arch" = "linux/arm64"
-      # Trivy runs on pushed GHCR images in the release phase, not on PR builds.
+      # Trivy runs on pushed GHCR images by digest in .github/workflows/release.yml, not on PR builds.
