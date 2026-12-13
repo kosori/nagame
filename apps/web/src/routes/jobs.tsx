@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { itemAiStateQueryOptions, jobsStatusQueryOptions } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
@@ -48,11 +49,25 @@ function ItemAiStateSection({ itemId }: { itemId: string }) {
 	const aiState = useQuery(itemAiStateQueryOptions(itemId));
 	const isLoadingAiState: boolean = aiState.isPending;
 	const rows = aiState.data ?? [];
+	const onRetryAiState = useCallback(() => {
+		void aiState.refetch();
+	}, [aiState]);
 	return (
 		<section className='border-border rounded-panel border p-4'>
 			<h2 className='text-base font-semibold'>{en.jobsPage.aiStateTitle}</h2>
 			{isLoadingAiState ? (
-				<p className='text-meta text-muted-foreground mt-1'>…</p>
+				<p className='text-meta text-muted-foreground mt-1' role='status'>
+					{en.jobsPage.loading}
+				</p>
+			) : aiState.isError ? (
+				<div className='mt-2 flex flex-col items-start gap-2'>
+					<p className='text-sm' role='alert'>
+						{en.jobsPage.loadError}
+					</p>
+					<Button onClick={onRetryAiState} type='button' variant='outline'>
+						{en.jobsPage.retry}
+					</Button>
+				</div>
 			) : rows.length === 0 ? (
 				<p className='text-meta text-muted-foreground mt-1'>
 					{en.jobsPage.noAiState}
@@ -90,6 +105,9 @@ function JobsPage() {
 	const search = Route.useSearch();
 	const jobs = useQuery(jobsStatusQueryOptions());
 	const lanes = jobs.data?.lanes ?? [];
+	// Boolean alias: TanStack narrows `isPending` to never after the
+	// `isError` check below, but pending is exactly the first-load state.
+	const isLoadingJobs: boolean = jobs.isPending;
 
 	const onRetry = useCallback(() => {
 		void jobs.refetch();
@@ -106,11 +124,23 @@ function JobsPage() {
 			</p>
 			{jobs.isError ? (
 				<div className='flex flex-col items-start gap-2'>
-					<p className='text-sm'>{en.jobsPage.loadError}</p>
+					<p className='text-sm' role='alert'>
+						{en.jobsPage.loadError}
+					</p>
 					<Button onClick={onRetry} type='button' variant='outline'>
 						{en.jobsPage.retry}
 					</Button>
 				</div>
+			) : isLoadingJobs ? (
+				<div className='flex flex-col gap-3' role='status'>
+					<p className='text-meta text-muted-foreground'>
+						{en.jobsPage.loading}
+					</p>
+					<Skeleton className='rounded-panel h-28' />
+					<Skeleton className='rounded-panel h-28' />
+				</div>
+			) : lanes.length === 0 ? (
+				<p className='text-muted-foreground text-sm'>{en.jobsPage.noLanes}</p>
 			) : (
 				<div className='flex flex-col gap-3'>
 					{lanes.map((lane) => (
