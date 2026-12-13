@@ -11,6 +11,7 @@ import { ItemPreview } from '@/components/item/item-preview';
 import { Button } from '@/components/ui/button';
 import { itemQueryOptions } from '@/lib/api';
 import { en } from '@/lib/en';
+import { wrapTabWithin } from '@/lib/focus-trap';
 
 type QuickLookProps = {
 	item: ItemResponse;
@@ -18,15 +19,6 @@ type QuickLookProps = {
 	/** Detail page hook: forwarded to the docked inspector's trash action. */
 	onItemTrashed?: (itemId: string) => void;
 };
-
-/** Focusable descendants of the dialog, for the Tab trap. */
-function focusableWithin(root: HTMLElement): HTMLElement[] {
-	return [
-		...root.querySelectorAll<HTMLElement>(
-			'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
-		),
-	];
-}
 
 /**
  * Space QuickLook overlay (#12): immersive preview on the stage token.
@@ -63,26 +55,7 @@ function QuickLookOverlay({ item, onClose, onItemTrashed }: QuickLookProps) {
 				onCloseRef.current();
 				return;
 			}
-			if (event.key !== 'Tab') {
-				return;
-			}
-			const root = dialogRef.current;
-			if (!root) {
-				return;
-			}
-			const focusable = focusableWithin(root);
-			const [first] = focusable;
-			const last = focusable.at(-1);
-			if (!(first && last)) {
-				return;
-			}
-			if (event.shiftKey && document.activeElement === first) {
-				event.preventDefault();
-				last.focus();
-			} else if (!event.shiftKey && document.activeElement === last) {
-				event.preventDefault();
-				first.focus();
-			}
+			wrapTabWithin(event, dialogRef.current);
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => {

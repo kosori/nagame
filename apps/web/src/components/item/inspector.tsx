@@ -13,6 +13,7 @@ import {
 	trashItem,
 } from '@/lib/api';
 import { en } from '@/lib/en';
+import { wrapTabWithin } from '@/lib/focus-trap';
 import type { InspectorMode, ItemDraft, TagOption } from '@/lib/inspector';
 import {
 	aggregateSelection,
@@ -809,11 +810,15 @@ type HostProps = {
  * Responsive inspector host (#12): docked aside at ≥1280 (always rendered),
  * right Sheet at 768–1279, bottom Sheet below 768. Sheet close (Esc,
  * backdrop, or the close button) returns focus to the element that had it
- * when the sheet opened — e.g. the originating gallery tile.
+ * when the sheet opened — e.g. the originating gallery tile. While a sheet
+ * is open Tab is trapped inside it (shared helper #25; the backdrop sits
+ * outside the dialog and carries tabIndex -1 so it is never tabbable);
+ * switching to docked mode removes the keydown listener, releasing the trap.
  */
 function InspectorHost({ mode, open, onClose, children }: HostProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const originRef = useRef<HTMLElement | null>(null);
+	const sheetRef = useRef<HTMLElement>(null);
 
 	useEffect(() => {
 		if (mode === 'docked' || !open) {
@@ -827,7 +832,9 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape') {
 				onClose();
+				return;
 			}
+			wrapTabWithin(event, sheetRef.current);
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => {
@@ -856,14 +863,17 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 				aria-label={en.inspector.close}
 				className='absolute inset-0 bg-black/25'
 				onClick={onClose}
+				tabIndex={-1}
 				type='button'
 			/>
 			<section
 				aria-label={en.inspector.properties}
+				aria-modal={true}
 				className={cn(
 					'bg-background absolute overflow-y-auto p-4 shadow-lg',
 					sheetClass
 				)}
+				ref={sheetRef}
 				role='dialog'
 			>
 				<div className='mb-2 flex justify-end'>
