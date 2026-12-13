@@ -15,12 +15,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, delete, insert, select, update
+from sqlalchemy import Engine, delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from nagame.store import atomic_write_json, item_dir_for, load_registry, new_ulid, save_registry
+from nagame.store import (
+    item_dir_for,
+    load_registry,
+    new_ulid,
+    save_registry,
+    write_item_meta_first,
+)
 from nagame.tables import (
     events,
     folders,
@@ -156,12 +162,8 @@ def _optional_text(value: object, field: str) -> str | None:
 
 
 def _registry(library: Path) -> dict:
-    """Load library.json, filling any missing top-level sections."""
-    registry = load_registry(Path(library))
-    registry.setdefault("schema_version", 1)
-    for key in ("folders", "tags", "tag_groups", "smart_folders", "boards"):
-        registry.setdefault(key, [])
-    return registry
+    """Load library.json via the canonical store loader (sections filled)."""
+    return load_registry(Path(library))
 
 
 def _save_registry(library: Path, registry: dict) -> None:
@@ -223,22 +225,22 @@ def _all_folder_rows(conn: Connection) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def _subtree_ids(rows: list[dict], root_id: str) -> list[str]:
-    """Root plus all descendant Folder ids (breadth order by path rows)."""
-    children: dict[str | None, list[str]] = {}
-    for row in rows:
-        children.setdefault(str(row["parent_id"]) if row.get("parent_id") else None, []).append(
-            str(row["id"])
-        )
-    found: list[str] = []
-    stack = [root_id]
-    while stack:
-        current = stack.pop(0)
-        if current in found:
-            continue
-        found.append(current)
-        stack.extend(sorted(children.get(current, [])))
-    return found
+def subtree_folder_ids(conn: Connection, root_id: str) -> list[str]:
+    """Root plus all descendant Folder ids — the ONE canonical subtree walk.
+
+    Recursive CTE over the `folders.parent_id` tree (S4): taxonomy and
+    search both resolve subtrees through here, never a second tree-walk.
+    """
+    rows = conn.execute(
+        text(
+            "WITH RECURSIVE sub(id) AS ("
+            "SELECT id FROM folders WHERE id = :root "
+            "UNION ALL SELECT f.id FROM folders f JOIN sub s ON f.parent_id = s.id"
+            ") SELECT id FROM sub"
+        ),
+        {"root": root_id},
+    ).scalars()
+    return [str(v) for v in rows]
 
 
 def _fetch_item(conn: Connection, item_id: str) -> dict:
@@ -345,43 +347,47 @@ def _apply_item_state(
     if provenance is not None:
         meta["provenance"] = [dict(p) for p in provenance]
         values["provenance"] = [dict(p) for p in provenance]
-    atomic_write_json(_meta_path(library, row), meta)
-    with engine.begin() as conn:
-        if values:
-            conn.execute(update(items).where(items.c.id == item_id).values(**values))
-        if folder_ids is not None:
-            conn.execute(delete(item_folders).where(item_folders.c.item_id == item_id))
-            for fid in folder_ids:
-                conn.execute(
-                    pg_insert(item_folders)
-                    .values(item_id=item_id, folder_id=fid)
-                    .on_conflict_do_nothing()
-                )
-        if tag_entries is not None:
-            conn.execute(delete(item_tags_table).where(item_tags_table.c.item_id == item_id))
-            for entry in tag_entries:
-                conn.execute(
-                    pg_insert(item_tags_table)
-                    .values(
-                        item_id=item_id,
-                        tag_id=str(entry["tag_id"]),
-                        source=str(entry.get("source", "user")),
-                        actor=entry.get("actor"),
-                        term_at_write=str(entry.get("term_at_write", entry["name"])),
+
+    def _project() -> None:
+        """DB projection transaction, run after meta.json lands (S5)."""
+        with engine.begin() as conn:
+            if values:
+                conn.execute(update(items).where(items.c.id == item_id).values(**values))
+            if folder_ids is not None:
+                conn.execute(delete(item_folders).where(item_folders.c.item_id == item_id))
+                for fid in folder_ids:
+                    conn.execute(
+                        pg_insert(item_folders)
+                        .values(item_id=item_id, folder_id=fid)
+                        .on_conflict_do_nothing()
                     )
-                    .on_conflict_do_nothing()
+            if tag_entries is not None:
+                conn.execute(delete(item_tags_table).where(item_tags_table.c.item_id == item_id))
+                for entry in tag_entries:
+                    conn.execute(
+                        pg_insert(item_tags_table)
+                        .values(
+                            item_id=item_id,
+                            tag_id=str(entry["tag_id"]),
+                            source=str(entry.get("source", "user")),
+                            actor=entry.get("actor"),
+                            term_at_write=str(entry.get("term_at_write", entry["name"])),
+                        )
+                        .on_conflict_do_nothing()
+                    )
+            if action is not None:
+                conn.execute(
+                    insert(events).values(
+                        id=new_ulid(),
+                        actor=actor,
+                        action=action,
+                        item_id=item_id,
+                        batch_id=batch_id,
+                        payload=dict(payload or {}),
+                    )
                 )
-        if action is not None:
-            conn.execute(
-                insert(events).values(
-                    id=new_ulid(),
-                    actor=actor,
-                    action=action,
-                    item_id=item_id,
-                    batch_id=batch_id,
-                    payload=dict(payload or {}),
-                )
-            )
+
+    write_item_meta_first(_meta_path(library, row).parent, meta, _project)
     with engine.connect() as conn:
         return _fetch_item(conn, item_id)
 
@@ -442,7 +448,7 @@ def list_subtree_folders(engine: Engine, folder_id: str) -> list[FolderRecord]:
     with engine.connect() as conn:
         rows = _all_folder_rows(conn)
         _fetch_folder(conn, folder_id)
-    ids = set(_subtree_ids(rows, folder_id))
+        ids = set(subtree_folder_ids(conn, folder_id))
     return [_folder_record(r) for r in rows if str(r["id"]) in ids]
 
 
@@ -464,7 +470,7 @@ def _rewrite_subtree_paths(
             new_parent_id if moving else (str(root["parent_id"]) if root.get("parent_id") else None)
         )
         parent = _fetch_folder(conn, effective_parent_id) if effective_parent_id else None
-    subtree = set(_subtree_ids(rows, root_id))
+        subtree = set(subtree_folder_ids(conn, root_id))
     if moving and new_parent_id is not None and new_parent_id in subtree:
         raise TaxonomyError("cannot move a Folder into its own subtree")
     name = new_name if new_name is not None else str(root["name"])
@@ -525,8 +531,8 @@ def delete_folder(library: Path, engine: Engine, folder_id: str) -> None:
     """Delete an empty leaf Folder, dropping its Item memberships first."""
     with engine.connect() as conn:
         _fetch_folder(conn, folder_id)
-        rows = _all_folder_rows(conn)
-    if _subtree_ids(rows, folder_id) != [folder_id]:
+        subtree = subtree_folder_ids(conn, folder_id)
+    if subtree != [folder_id]:
         raise TaxonomyError("cannot delete a Folder with child Folders")
     with engine.connect() as conn:
         affected = [
@@ -629,11 +635,7 @@ def list_folder_item_ids(
     """Item ids in a Folder; with include_subfolders, across its whole subtree."""
     with engine.connect() as conn:
         _fetch_folder(conn, folder_id)
-        ids = (
-            set(_subtree_ids(_all_folder_rows(conn), folder_id))
-            if include_subfolders
-            else {folder_id}
-        )
+        ids = set(subtree_folder_ids(conn, folder_id)) if include_subfolders else {folder_id}
         rows = (
             conn.execute(
                 select(item_folders.c.item_id)
@@ -650,8 +652,12 @@ def list_folder_item_ids(
 # --- Tags & TagAliases ---------------------------------------------------------
 
 
-def _resolve_name_conn(conn: Connection, term: str) -> str:
-    """Canonical name for a term via the alias chain (transitive, cycle-safe)."""
+def resolve_tag_term_conn(conn: Connection, term: str) -> str:
+    """Canonical name for a term via the alias chain (transitive, cycle-safe).
+
+    The ONE canonical TagAlias-chain resolution (S4): taxonomy owns it;
+    search imports it instead of keeping a second copy.
+    """
     current = _validate_name(term, "tag", 256)
     seen: list[str] = []
     while True:
@@ -675,13 +681,16 @@ def _resolve_name_conn(conn: Connection, term: str) -> str:
         current = str(row["name"])
 
 
+_resolve_name_conn = resolve_tag_term_conn
+
+
 def resolve_tag_term(engine: Engine, term: str) -> str:
     """Canonical tag name a term resolves to (the term itself when unknown)."""
     with engine.connect() as conn:
         return _resolve_name_conn(conn, term)
 
 
-def _resolve_tag_id_conn(conn: Connection, term: str) -> str | None:
+def resolve_tag_id_conn(conn: Connection, term: str) -> str | None:
     """Canonical tag id for a term, or None when neither tag nor alias exists."""
     if isinstance(term, str):
         by_id = conn.execute(select(tags.c.id).where(tags.c.id == term)).first()
@@ -690,6 +699,9 @@ def _resolve_tag_id_conn(conn: Connection, term: str) -> str | None:
     canonical = _resolve_name_conn(conn, term)
     row = _tag_by_name(conn, canonical)
     return str(row["id"]) if row is not None else None
+
+
+_resolve_tag_id_conn = resolve_tag_id_conn
 
 
 def resolve_tag_id(engine: Engine, term: str) -> str | None:

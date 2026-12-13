@@ -42,7 +42,13 @@ from sqlalchemy.engine import Connection
 
 from nagame import taxonomy
 from nagame.jobs import JobRecord, enqueue_job, get_job, register_handler
-from nagame.store import atomic_write_json, item_dir_for, load_registry, new_ulid, save_registry
+from nagame.store import (
+    item_dir_for,
+    load_registry,
+    new_ulid,
+    save_registry,
+    write_item_meta_first,
+)
 from nagame.tables import (
     embeddings,
     events,
@@ -109,22 +115,26 @@ def _apply_deleted_at(
         if row is None:
             raise TrashNotFoundError(f"item not found: {item_id}")
         sha = str(row["sha256"])
-    meta_path = item_dir_for(library, sha, item_id) / "meta.json"
-    meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    item_dir = item_dir_for(library, sha, item_id)
+    meta: dict[str, Any] = json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
     meta["deleted_at"] = deleted_at.isoformat() if deleted_at is not None else None
-    atomic_write_json(meta_path, meta)
-    with engine.begin() as conn:
-        conn.execute(update(items).where(items.c.id == item_id).values(deleted_at=deleted_at))
-        conn.execute(
-            insert(events).values(
-                id=new_ulid(),
-                actor=actor,
-                action=action,
-                item_id=item_id,
-                batch_id=None,
-                payload={},
+
+    def _project() -> None:
+        """Projection + event transaction, run after meta.json lands (S5)."""
+        with engine.begin() as conn:
+            conn.execute(update(items).where(items.c.id == item_id).values(deleted_at=deleted_at))
+            conn.execute(
+                insert(events).values(
+                    id=new_ulid(),
+                    actor=actor,
+                    action=action,
+                    item_id=item_id,
+                    batch_id=None,
+                    payload={},
+                )
             )
-        )
+
+    write_item_meta_first(item_dir, meta, _project)
     return get_item_for_trash(engine, item_id)
 
 

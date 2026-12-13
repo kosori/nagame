@@ -69,8 +69,15 @@ from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import BindParameter
 
 from nagame.store import load_registry, new_ulid, save_registry
-from nagame.tables import folders, item_folders, items, smart_folders, tag_aliases, tags
+from nagame.tables import folders, item_folders, items, smart_folders, tags
 from nagame.tables import item_tags as item_tags_table
+from nagame.taxonomy import (
+    AliasCycleError,
+    TaxonomyError,
+    resolve_tag_id_conn,
+    resolve_tag_term_conn,
+    subtree_folder_ids,
+)
 
 CURRENT_SCHEMA_VERSION = 1
 DEFAULT_LIMIT = 50
@@ -502,43 +509,25 @@ def _assert_supported(ast: QueryAST) -> None:
 
 
 def _resolve_tag_chain(conn: Connection, term: str) -> str:
-    """Canonical tag name for a term via the alias chain (cycle-safe)."""
-    current = term.strip()
-    seen: list[str] = []
-    while True:
-        if current in seen:
-            raise SearchValidationError(f"TagAlias cycle at {current!r}")
-        seen.append(current)
-        alias = (
-            conn.execute(select(tag_aliases).where(tag_aliases.c.alias == current))
-            .mappings()
-            .first()
-        )
-        if alias is None:
-            return current
-        row = (
-            conn.execute(select(tags).where(tags.c.id == str(alias["canonical_tag_id"])))
-            .mappings()
-            .first()
-        )
-        if row is None:
-            raise SearchValidationError(f"TagAlias {current!r} points at a missing tag")
-        current = str(row["name"])
+    """Canonical tag name via taxonomy's alias-chain resolution (S4).
+
+    Taxonomy owns the chain walk; search only translates its errors into
+    SearchValidationError at this seam.
+    """
+    try:
+        return resolve_tag_term_conn(conn, term.strip())
+    except (AliasCycleError, TaxonomyError) as exc:
+        raise SearchValidationError(str(exc)) from exc
 
 
 def _resolve_tag_id(conn: Connection, term: str) -> str | None:
-    """Canonical tag id for a term (id, canonical name or alias), or None."""
+    """Canonical tag id via taxonomy's resolution (S4), or None."""
     if not isinstance(term, str) or not term.strip():
         return None
-    by_id = conn.execute(select(tags.c.id).where(tags.c.id == term.strip())).first()
-    if by_id is not None:
-        return str(by_id[0])
-    canonical = _resolve_tag_chain(conn, term)
-    row = conn.execute(select(tags).where(tags.c.name == canonical)).mappings().first()
-    return str(row["id"]) if row is not None else None
-
-
-# --- Compiler --------------------------------------------------------------------
+    try:
+        return resolve_tag_id_conn(conn, term.strip())
+    except (AliasCycleError, TaxonomyError) as exc:
+        raise SearchValidationError(str(exc)) from exc
 
 
 def _folder_exists(conn: Connection, folder_id: str) -> bool:
@@ -546,18 +535,10 @@ def _folder_exists(conn: Connection, folder_id: str) -> bool:
     return conn.execute(select(folders.c.id).where(folders.c.id == folder_id)).first() is not None
 
 
-def _subtree_folder_ids(conn: Connection, root_id: str) -> list[str]:
-    """Root plus descendant Folder ids via recursive CTE (tree truth in DB)."""
-    rows = conn.execute(
-        text(
-            "WITH RECURSIVE sub(id) AS ("
-            "SELECT id FROM folders WHERE id = :root "
-            "UNION ALL SELECT f.id FROM folders f JOIN sub s ON f.parent_id = s.id"
-            ") SELECT id FROM sub"
-        ),
-        {"root": root_id},
-    ).scalars()
-    return [str(v) for v in rows]
+# Subtree walk: taxonomy.subtree_folder_ids (canonical CTE, S4) — imported above.
+
+
+# --- Compiler --------------------------------------------------------------------
 
 
 def _escape_like(value: str) -> str:
@@ -605,7 +586,7 @@ class _Compiler:
         assert scope.folder_id is not None
         if not _folder_exists(self._conn, scope.folder_id):
             raise SearchNotFoundError(f"folder not found: {scope.folder_id}")
-        ids = _subtree_folder_ids(self._conn, scope.folder_id)
+        ids = subtree_folder_ids(self._conn, scope.folder_id)
         if not ids:
             return false()
         subq = select(item_folders.c.item_id).where(item_folders.c.folder_id.in_(ids))
@@ -765,7 +746,7 @@ class _Compiler:
         if op == "in_subtree":
             ids: list[str] = []
             for fid in folder_ids:
-                ids.extend(_subtree_folder_ids(self._conn, fid))
+                ids.extend(subtree_folder_ids(self._conn, fid))
             if not ids:
                 return false()
             subq = select(item_folders.c.item_id).where(item_folders.c.folder_id.in_(ids))
@@ -1105,12 +1086,8 @@ def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[st
 
 
 def _registry(library: Path) -> dict:
-    """Load library.json, filling any missing top-level sections."""
-    registry = load_registry(Path(library))
-    registry.setdefault("schema_version", 1)
-    for key in ("folders", "tags", "tag_groups", "smart_folders", "boards"):
-        registry.setdefault(key, [])
-    return registry
+    """Load library.json via the canonical store loader (sections filled)."""
+    return load_registry(Path(library))
 
 
 def _smart_record(row: Mapping[str, Any]) -> SmartFolderRecord:

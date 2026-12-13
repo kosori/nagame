@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Engine, select, update
 
 from nagame.jobs import JobRecord, enqueue_job, register_handler
-from nagame.store import atomic_write_json, item_dir_for
+from nagame.store import atomic_write_json, item_dir_for, write_item_meta_first
 from nagame.tables import items
 
 if TYPE_CHECKING:
@@ -459,7 +459,6 @@ def _apply_preview_result(
     for field in ("width", "height", "duration_ms"):
         if result.get(field) is not None:
             meta[field] = result[field]
-    atomic_write_json(item_dir / "meta.json", meta)
 
     sidecar = {
         "thumbhash": result.get("thumbhash"),
@@ -467,8 +466,6 @@ def _apply_preview_result(
         "phash": preview_info["phash"],
         "derivatives": [*preview_info["derivatives"], "preview.json"],
     }
-    atomic_write_json(item_dir / "preview.json", sidecar)
-
     db_media = dict(row.get("media") or {})
     db_media["preview"] = preview_info
     values: dict[str, Any] = {
@@ -479,8 +476,14 @@ def _apply_preview_result(
     for field in ("width", "height", "duration_ms"):
         if result.get(field) is not None:
             values[field] = result[field]
-    with engine.begin() as conn:
-        conn.execute(update(items).where(items.c.id == item_id).values(**values))
+
+    def _project() -> None:
+        """preview.json sidecar + DB projection, after meta.json lands (S5)."""
+        atomic_write_json(item_dir / "preview.json", sidecar)
+        with engine.begin() as conn:
+            conn.execute(update(items).where(items.c.id == item_id).values(**values))
+
+    write_item_meta_first(item_dir, meta, _project)
 
 
 def _mark_preview_failed(engine: Engine, library_path: Path, item_id: str) -> None:
@@ -495,9 +498,15 @@ def _mark_preview_failed(engine: Engine, library_path: Path, item_id: str) -> No
         item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
         meta = _load_meta(item_dir)
         meta["preview_status"] = "failed"
-        atomic_write_json(item_dir / "meta.json", meta)
-        with engine.begin() as conn:
-            conn.execute(update(items).where(items.c.id == item_id).values(preview_status="failed"))
+
+        def _project_failed() -> None:
+            """Projection update, run after meta.json lands (S5)."""
+            with engine.begin() as conn:
+                conn.execute(
+                    update(items).where(items.c.id == item_id).values(preview_status="failed")
+                )
+
+        write_item_meta_first(item_dir, meta, _project_failed)
     except Exception:  # noqa: BLE001 - the job error below is the real signal
         pass
 
@@ -511,9 +520,15 @@ def _set_preview_pending(engine: Engine, library_path: Path, item_id: str) -> No
     item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
     meta = _load_meta(item_dir)
     meta["preview_status"] = "pending"
-    atomic_write_json(item_dir / "meta.json", meta)
-    with engine.begin() as conn:
-        conn.execute(update(items).where(items.c.id == item_id).values(preview_status="pending"))
+
+    def _project_pending() -> None:
+        """Projection update, run after meta.json lands (S5)."""
+        with engine.begin() as conn:
+            conn.execute(
+                update(items).where(items.c.id == item_id).values(preview_status="pending")
+            )
+
+    write_item_meta_first(item_dir, meta, _project_pending)
 
 
 def retry_preview(engine: Engine, library_path: Path, item_id: str) -> Any:
