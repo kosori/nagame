@@ -1,4 +1,4 @@
-import type { LaneStatusResponse } from '@nagame/api-client';
+import type { JobsStatusResponse, LaneStatusResponse } from '@nagame/api-client';
 import { en } from './en';
 
 /**
@@ -79,6 +79,78 @@ export function laneSummary(lane: LaneStatusResponse): string {
 export function liveSummary(lanes: readonly LaneStatusResponse[]): string {
 	const list = Array.isArray(lanes) ? lanes : [];
 	return en.jobsPage.liveSummary(list.map((lane) => laneSummary(lane)));
+}
+
+/** Backoff ladder (#38): stagnant long jobs poll at most every 15s, so a completion can be detected up to 15s late — accepted in the design. */
+const POLL_BACKOFF_MS = [2000, 4000, 8000, 15000] as const;
+
+/** True when any lane has queued or running work. */
+export function hasActiveLanes(
+	lanes: readonly LaneStatusResponse[] | null | undefined
+): boolean {
+	if (!lanes) {
+		return false;
+	}
+	return lanes.some(
+		(lane) => (lane.counts.queued ?? 0) + (lane.counts.running ?? 0) > 0
+	);
+}
+
+/** Stable signature of every lane's counts (+paused), for change detection. */
+export function countsSignature(
+	lanes: readonly LaneStatusResponse[] | null | undefined
+): string {
+	if (!lanes) {
+		return '';
+	}
+	return lanes
+		.map(
+			(lane) =>
+				`${lane.lane}:${lane.paused ? 1 : 0}:${COUNT_KEYS.map((key) => lane.counts[key] ?? 0).join(',')}`
+		)
+		.join('|');
+}
+
+/**
+ * Poll interval (#38): 2s→4s→8s→15s cap over consecutive unchanged
+ * polls (`unchangedPolls` resets to 0 when counts change); `false`
+ * when nothing is active so idle polling rests entirely.
+ */
+export function nextPollMs({
+	active,
+	unchangedPolls,
+}: {
+	active: boolean;
+	unchangedPolls: number;
+}): number | false {
+	if (!active) {
+		return false;
+	}
+	const step = Math.min(Math.max(unchangedPolls, 0), POLL_BACKOFF_MS.length - 1);
+	return POLL_BACKOFF_MS[step];
+}
+
+/** Total done count across lanes, for completion edge-detection. */
+function totalDone(status: JobsStatusResponse): number {
+	return status.lanes.reduce((sum, lane) => sum + (lane.counts.done ?? 0), 0);
+}
+
+/**
+ * Completion edge (#38): true exactly on the poll where work drains
+ * (any lane queued/running >0 → all zero) or the done count rises.
+ * Initial load, stagnant, and reactivation polls are not edges.
+ */
+export function completionTransition(
+	prev: JobsStatusResponse | undefined,
+	next: JobsStatusResponse | undefined
+): boolean {
+	if (!prev || !next) {
+		return false;
+	}
+	if (totalDone(next) > totalDone(prev)) {
+		return true;
+	}
+	return hasActiveLanes(prev.lanes) && !hasActiveLanes(next.lanes);
 }
 
 /** Catalogue label for one `item_ai_state` status (pending reads as queued). */
