@@ -21,6 +21,7 @@ from nagame.imports import disk_status
 from nagame.imports_api import router as imports_router
 from nagame.items_api import router as items_router
 from nagame.jobs_api import router as jobs_router
+from nagame.logging_config import RequestIdMiddleware, configure_logging
 from nagame.media_api import router as media_router
 from nagame.search_api import router as search_router
 from nagame.store import ensure_library_dirs
@@ -94,9 +95,13 @@ def check_library_writable(settings: Settings) -> None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the app. No DB connection, no engine at import or startup."""
     resolved = settings if settings is not None else Settings()
+    configure_logging(resolved.log_level)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        # Re-run after uvicorn applies its own log config at server startup,
+        # so uvicorn/uvicorn.error stay on the root JSON handler (#40).
+        configure_logging(resolved.log_level)
         yield
 
     app = FastAPI(title="nagame", lifespan=lifespan, docs_url=None)
@@ -118,6 +123,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         UploadSizeCapMiddleware,
         max_content_length=resolved.upload_max_bytes + UPLOAD_OVERHEAD_BYTES,
     )
+    # #40 request-id/access logging, added after the cap so it wraps OUTSIDE
+    # it (Starlette: last added = outermost). Order-independent by design —
+    # both touch headers only, neither consumes the body stream.
+    app.add_middleware(RequestIdMiddleware)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
