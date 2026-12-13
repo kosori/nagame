@@ -81,7 +81,7 @@ until it has been executed.
 | 3   | `curl -i https://shares.example.com/s/<slug>` (no credentials)             | reaches the app (no Access redirect); slug/password rules apply                                               |
 | 4   | `curl -i https://shares.example.com/s` (bare `/s`)                         | reaches the app (404/route), **no redirect loop** — confirm the bypass app covers bare `/s` as well as `/s/*` |
 | 5   | `curl -i https://shares.example.com/auth/me` (no credentials)              | Access redirect — bypass is scoped to `/s` prefix only                                                        |
-| 6   | `curl -H 'Range: bytes=0-1023' …/media/items/<id>/original` with session    | 206 partial content                                                                                           |
+| 6   | `curl -H 'Range: bytes=0-1023' …/media/items/<id>/original` with session   | 206 partial content                                                                                           |
 | 7   | `curl -i https://nagame.example.com/docs`                                  | Access gate, then app 404 (`/docs` off in prod)                                                               |
 
 ## Disk alerts (75% warn / 85% critical)
