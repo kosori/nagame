@@ -64,7 +64,6 @@ function spaBypass(request: { headers: { accept?: string } }) {
 }
 
 const apiProxy = {
-	'/api': 'http://localhost:8000',
 	'/auth': 'http://localhost:8000',
 	'/search': 'http://localhost:8000',
 	'/smart-folders': 'http://localhost:8000',
