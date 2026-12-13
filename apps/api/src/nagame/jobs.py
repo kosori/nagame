@@ -39,7 +39,9 @@ DEFAULT_BACKOFF_BASE_SECONDS = 1.0
 MAX_BACKOFF_SECONDS = 3600.0
 
 LoadGate = Callable[[], bool]
-JobHandler = Callable[["JobRecord"], None]
+# Handlers may return a result (e.g. the trash purge's PurgeResult);
+# process_next ignores it, direct callers/tests may inspect it (#28).
+JobHandler = Callable[["JobRecord"], Any]
 
 
 class JobsError(ValueError):
@@ -620,12 +622,18 @@ def run_loop(
     backoff_base_seconds: float = DEFAULT_BACKOFF_BASE_SECONDS,
     max_attempts: int = MAX_ATTEMPTS,
     max_iterations: int | None = None,
+    on_tick: Callable[[], None] | None = None,
 ) -> None:
     """Poll-claim-execute loop with idle backoff; reaps expired leases per pass.
 
     Runs until `max_iterations` passes (tests) or forever (workers). DB
     errors are logged and retried after the poll pause instead of killing
     the worker; handler failures never reach here (see `process_next`).
+
+    `on_tick` (#28) runs once per pass inside the same try, after the
+    claim/execute step — a raising tick is logged like any loop error
+    and can neither kill the loop nor skip that pass's job work. The
+    light worker uses it for the throttled daily-purge self-heal.
     """
     _validate_lane(lane)
     iterations = 0
@@ -645,6 +653,8 @@ def run_loop(
                 backoff_base_seconds=backoff_base_seconds,
                 max_attempts=max_attempts,
             )
+            if on_tick is not None:
+                on_tick()
         except Exception:  # noqa: BLE001 - loop must survive transient DB errors
             logger.exception("worker loop iteration failed (%s lane)", lane)
         if record is None:

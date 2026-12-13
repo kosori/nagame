@@ -19,6 +19,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from nagame.color import filter_histogram_bins as _filter_histogram_bins
+from nagame.color import kmeans_palette as _kmeans_palette
+from nagame.color import srgb_to_oklab as _srgb_to_oklab
 from nagame.preview import (
     PALETTE_MAX_COLORS,
     POSTER_LONG_EDGE,
@@ -109,59 +112,21 @@ def _resized(image: Any, long_edge: int) -> Any:
 
 # OKLab histogram (P10, ADR 0003): sparse bins over a 24-bin-per-axis grid
 # (L in [0,1], a/b in [-0.4, 0.4]); each bin keeps its mean Lab + weight.
+# Color conversions/filter/k-means live in nagame.color (shared with the
+# sidecar backfill); `#27` drops bins w<0.02 before the 512 cap there.
 
 HISTOGRAM_BINS_PER_AXIS = 24
-HISTOGRAM_MAX_BINS = 512
 PDF_TEXT_MAX_CHARS = 1_000_000
 
 
-def _srgb_to_oklab(r: int, g: int, b: int) -> tuple[float, float, float]:
-    """sRGB byte triple -> OKLab (L, a, b) via linear RGB + cube roots."""
-
-    def _lin(v: int) -> float:
-        """One sRGB channel linearized."""
-        c = v / 255.0
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-    lr, lg, lb = _lin(r), _lin(g), _lin(b)
-    l_ = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb
-    m_ = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb
-    s_ = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb
-    l_c, m_c, s_c = l_ ** (1 / 3), m_ ** (1 / 3), s_ ** (1 / 3)
-    return (
-        0.2104542553 * l_c + 0.7936177850 * m_c - 0.0040720468 * s_c,
-        1.9779984951 * l_c - 2.4285922050 * m_c + 0.4505937099 * s_c,
-        0.0259040371 * l_c + 0.7827717662 * m_c - 0.8086757660 * s_c,
-    )
-
-
-def _oklab_to_srgb_hex(lab: tuple[float, float, float]) -> str:
-    """OKLab (L, a, b) -> #rrggbb sRGB hex (gamut-clipped)."""
-    light, a_axis, b_axis = lab
-    l_ = light + 0.3963377774 * a_axis + 0.2158037573 * b_axis
-    m_ = light - 0.1055613458 * a_axis - 0.0638541728 * b_axis
-    s_ = light - 0.0894841775 * a_axis - 1.2914855480 * b_axis
-    l_c, m_c, s_c = l_**3, m_**3, s_**3
-    rgb = (
-        +4.0767416621 * l_c - 3.3077115913 * m_c + 0.2309699292 * s_c,
-        -1.2684380046 * l_c + 2.6097574011 * m_c - 0.3413193965 * s_c,
-        -0.0041960863 * l_c - 0.7034186147 * m_c + 1.7076147010 * s_c,
-    )
-
-    def _enc(v: float) -> int:
-        """Linear channel -> gamma-encoded byte, clamped."""
-        v = min(1.0, max(0.0, v))
-        c = 12.92 * v if v <= 0.0031308 else 1.055 * (v ** (1 / 2.4)) - 0.055
-        return round(min(1.0, max(0.0, c)) * 255)
-
-    return f"#{_enc(rgb[0]):02x}{_enc(rgb[1]):02x}{_enc(rgb[2]):02x}"
-
-
 def _color_histogram(image: Any) -> tuple[list[dict[str, Any]], list[str]]:
-    """Sparse OKLab histogram + palette-8 derived from its top bins (P10).
+    """Sparse OKLab histogram + palette-8 (#27, ADR 0003 addendum).
 
     Samples a <=128px thumbnail; bins are 24^3-grid cells keeping mean
-    Lab and pixel weight, capped to the HISTOGRAM_MAX_BINS heaviest.
+    Lab and pixel weight. Bins below 2% mass drop before the
+    HISTOGRAM_MAX_BINS cap; if that would empty the set (noisy photo),
+    the top-8 heaviest bins survive instead (fallback guard). Palette is
+    deterministic weighted k-means over the surviving bins, not pixels.
     """
     small = _resized(image, 128).convert("RGB")
     pixels = list(small.getdata())
@@ -189,15 +154,8 @@ def _color_histogram(image: Any) -> tuple[list[dict[str, Any]], list[str]]:
                 "w": round(count / total, 6),
             }
         )
-    sparse.sort(key=lambda bin_: bin_["w"], reverse=True)
-    sparse = sparse[:HISTOGRAM_MAX_BINS]
-    palette: list[str] = []
-    for bin_ in sparse:
-        hex_color = _oklab_to_srgb_hex((bin_["l"], bin_["a"], bin_["b"]))
-        if hex_color not in palette:
-            palette.append(hex_color)
-        if len(palette) >= PALETTE_MAX_COLORS:
-            break
+    sparse = _filter_histogram_bins(sparse)
+    palette = _kmeans_palette(sparse, max_colors=PALETTE_MAX_COLORS)
     return sparse, palette
 
 

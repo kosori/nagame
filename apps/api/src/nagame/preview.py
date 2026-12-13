@@ -28,6 +28,7 @@ import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
@@ -36,8 +37,15 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from nagame.color import filter_histogram_bins, kmeans_palette
 from nagame.jobs import JobRecord, enqueue_job, register_handler
-from nagame.store import atomic_write_json, item_dir_for, mutate_item_meta_first, new_ulid
+from nagame.store import (
+    atomic_write_json,
+    item_dir_for,
+    item_lock,
+    mutate_item_meta_first,
+    new_ulid,
+)
 from nagame.tables import item_color_histograms, item_text, items
 
 if TYPE_CHECKING:
@@ -630,6 +638,203 @@ def retry_preview(engine: Engine, library_path: Path, item_id: str) -> Any:
         )
     _set_preview_pending(engine, library_path, item_id)
     return enqueue_job(engine, "preview", item_id=item_id)
+
+
+# --- histogram backfill (#27, sidecar-only) -----------------------------------
+
+
+@dataclass
+class BackfillResult:
+    """Outcome counts for one `backfill_histograms` pass."""
+
+    scanned: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped_no_sidecar: int = 0
+    bins_dropped: int = 0
+    errors: list[str] = dataclass_field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-serializable counts for the CLI verb."""
+        return {
+            "scanned": self.scanned,
+            "updated": self.updated,
+            "unchanged": self.unchanged,
+            "skipped_no_sidecar": self.skipped_no_sidecar,
+            "bins_dropped": self.bins_dropped,
+            "errors": list(self.errors),
+        }
+
+
+def _disk_meta_seq(meta: dict) -> int:
+    """meta_seq of a meta dict; missing/invalid reads 0."""
+    try:
+        return int(meta.get("meta_seq") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _backfill_one(
+    engine: Engine, library_path: Path, item_id: str, sha256: str, result: BackfillResult
+) -> None:
+    """Recompute one Item's filtered histogram + palette from its sidecar.
+
+    The ai/color_histogram.json sidecar is the only source (no preview-child
+    respawn, DB bins are never read as input); DB rows whose Item has no
+    sidecar are reported skipped by the caller-visible counter. All writes
+    happen under the per-Item lock, meta.json first when the palette (the
+    only histogram-derived meta field) actually changes — a bins-only
+    correction leaves meta/meta_seq untouched, and a fully current Item is
+    a no-op (idempotent second run).
+    """
+    item_dir = item_dir_for(library_path, sha256, item_id)
+    ai_dir = item_dir / "ai"
+    sidecar_path = ai_dir / "color_histogram.json"
+    if not sidecar_path.is_file():
+        result.skipped_no_sidecar += 1
+        return
+    with item_lock(library_path, item_id):
+        try:
+            raw: Any = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            result.errors.append(f"{item_id}: unreadable color histogram sidecar: {exc}")
+            return
+        bins_in = raw.get("bins") if isinstance(raw, dict) else None
+        if not isinstance(bins_in, list) or not bins_in:
+            result.errors.append(f"{item_id}: color histogram sidecar has no bins")
+            return
+        try:
+            new_bins = filter_histogram_bins(bins_in)
+            new_palette = kmeans_palette(new_bins, max_colors=PALETTE_MAX_COLORS)
+        except (KeyError, TypeError, ValueError) as exc:
+            result.errors.append(f"{item_id}: malformed histogram bins: {exc}")
+            return
+        if not new_bins:
+            result.errors.append(f"{item_id}: color histogram filtered to empty")
+            return
+        try:
+            meta: dict = json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            result.errors.append(f"{item_id}: unreadable meta.json: {exc}")
+            return
+        if "id" not in meta:
+            result.errors.append(f"{item_id}: meta.json missing id")
+            return
+        meta_palette = ((meta.get("media") or {}).get("preview") or {}).get("palette")
+        preview_path = item_dir / "preview.json"
+        preview: dict[str, Any] | None = None
+        if preview_path.is_file():
+            try:
+                parsed_preview: Any = json.loads(preview_path.read_text(encoding="utf-8"))
+                preview = parsed_preview if isinstance(parsed_preview, dict) else None
+            except (OSError, ValueError):
+                preview = None
+        with engine.connect() as conn:
+            db_row = (
+                conn.execute(
+                    select(item_color_histograms.c.bins, item_color_histograms.c.palette).where(
+                        item_color_histograms.c.item_id == item_id
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        with engine.connect() as conn:
+            seq_row = conn.execute(select(items.c.meta_seq).where(items.c.id == item_id)).scalar()
+        db_seq = int(seq_row or 0)
+        changed = (
+            raw.get("bins") != new_bins
+            or raw.get("palette") != new_palette
+            or db_row is None
+            or list(db_row["bins"]) != new_bins
+            or list(db_row["palette"]) != new_palette
+            or meta_palette != new_palette
+            or preview is None
+            or preview.get("palette") != new_palette
+            or preview.get("color_histogram") != new_bins
+        )
+        if not changed:
+            result.unchanged += 1
+            return
+        result.bins_dropped += len(bins_in) - len(new_bins)
+        palette_changed = meta_palette != new_palette
+        new_seq: int | None = None
+        if palette_changed:
+            new_seq = max(_disk_meta_seq(meta), db_seq) + 1
+            meta_media = dict(meta.get("media") or {})
+            preview_info = dict(meta_media.get("preview") or {})
+            preview_info["palette"] = new_palette
+            meta_media["preview"] = preview_info
+            meta["media"] = meta_media
+            meta["meta_seq"] = new_seq
+            atomic_write_json(item_dir / "meta.json", meta)
+        atomic_write_json(sidecar_path, {"bins": new_bins, "palette": new_palette})
+        if preview is None:
+            preview = {
+                "derivatives": [],
+                "palette": new_palette,
+                "phash": None,
+                "color_histogram": new_bins,
+            }
+        else:
+            preview["palette"] = new_palette
+            preview["color_histogram"] = new_bins
+        atomic_write_json(preview_path, preview)
+        with engine.begin() as conn:
+            if palette_changed:
+                conn.execute(
+                    update(items)
+                    .where(items.c.id == item_id)
+                    .values(media=meta.get("media") or {}, meta_seq=new_seq)
+                )
+            conn.execute(
+                pg_insert(item_color_histograms)
+                .values(item_id=item_id, bins=new_bins, palette=new_palette)
+                .on_conflict_do_update(
+                    index_elements=["item_id"],
+                    set_={"bins": new_bins, "palette": new_palette},
+                )
+            )
+        result.updated += 1
+
+
+def backfill_histograms(
+    engine: Engine,
+    library_path: Path,
+    *,
+    limit: int | None = None,
+    item_id: str | None = None,
+) -> BackfillResult:
+    """Recompute stored histograms from sidecars only (no child respawns).
+
+    Applies the 2% filter + k-means palette (#27) to each Item's
+    ai/color_histogram.json bins, then writes the sidecar, preview.json,
+    the `item_color_histograms` DB row, and the meta palette (under the
+    per-Item lock; meta_seq bumps only when the palette changes).
+    Resumable/idempotent: current Items count as unchanged and are not
+    rewritten. Honest limit: bins the pre-fix 512 cap already dropped were
+    never stored, so backfill corrects palette/filter only — it cannot
+    (and does not claim to) recover them. `limit` caps scanned Items;
+    Items are scanned in id order.
+    """
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be >= 0")
+    library_path = Path(library_path)
+    result = BackfillResult()
+    with engine.connect() as conn:
+        query = select(items.c.id, items.c.sha256).order_by(items.c.id)
+        if item_id is not None:
+            query = query.where(items.c.id == item_id)
+        rows = conn.execute(query).all()
+    if item_id is not None and not rows:
+        result.errors.append(f"{item_id}: item not found")
+        return result
+    if limit is not None:
+        rows = rows[:limit]
+    for row_id, row_sha in rows:
+        result.scanned += 1
+        _backfill_one(engine, library_path, str(row_id), str(row_sha), result)
+    return result
 
 
 # --- jobs handler -------------------------------------------------------------

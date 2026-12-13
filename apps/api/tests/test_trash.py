@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from nagame import auth_service, trash
 from nagame.config import Settings
 from nagame.ingest import execute_import, verify_library
-from nagame.jobs import lane_for_kind, process_next
+from nagame.jobs import clear_job, get_job, lane_for_kind, process_next, register_handler, run_loop
 from nagame.main import create_app
 from nagame.search import search_items
 from nagame.store import item_dir_for, new_ulid
@@ -240,7 +240,8 @@ def test_purge_eligible_only_after_30d_and_deletes_files_and_projection(
     assert (doomed_dir / "original.png").is_file()
 
     purged = trash.purge_eligible(library_path, migrated_engine, now=now)
-    assert purged == [old_id]
+    assert purged.purged_ids == [old_id]
+    assert purged.failures == {}
     assert not doomed_dir.exists()  # files + meta + derivatives gone
     with migrated_engine.begin() as conn:
         assert conn.execute(select(items).where(items.c.id == old_id)).first() is None
@@ -271,7 +272,7 @@ def test_purge_eligible_only_after_30d_and_deletes_files_and_projection(
     # Young trashed + live Items survive; purge is idempotent.
     assert deleted_at_of(migrated_engine, young_id) is not None
     assert deleted_at_of(migrated_engine, live_id) is None
-    assert trash.purge_eligible(library_path, migrated_engine, now=now) == []
+    assert trash.purge_eligible(library_path, migrated_engine, now=now).purged_ids == []
 
 
 def test_daily_purge_job_handler_and_scheduler_seam(
@@ -310,6 +311,395 @@ def test_daily_purge_job_handler_and_scheduler_seam(
     nxt = trash.ensure_daily_purge_job(migrated_engine)
     assert nxt.id != first.id
     assert nxt.run_after is not None and nxt.run_after > datetime.now(UTC)
+
+
+def test_boundary_exactly_30d_eligible_in_preview_and_purge(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: exactly-30d is eligible everywhere — one boundary source."""
+    item_id = seeded["item_ids"][0]
+    deleted = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+    moment = deleted + timedelta(days=30)
+    trash.trash_item(library_path, migrated_engine, item_id, now=deleted)
+
+    assert trash.is_purge_eligible(deleted, moment) is True
+    assert trash.is_purge_eligible(deleted, moment - timedelta(seconds=1)) is False
+    assert trash.is_purge_eligible(deleted, moment + timedelta(seconds=1)) is True
+
+    assert (
+        trash.purge_preview(migrated_engine, now=moment - timedelta(seconds=1))["eligible_count"]
+        == 0
+    )
+    assert trash.purge_preview(migrated_engine, now=moment)["eligible_count"] == 1
+
+    result = trash.purge_eligible(library_path, migrated_engine, now=moment)
+    assert result.purged_ids == [item_id]
+    assert result.failures == {}
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+
+
+def test_purge_eligible_per_item_failure_does_not_stop_rest(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: one Item's purge failure is collected; the rest still purge."""
+    first_id, second_id, _live_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, first_id, now=now - timedelta(days=40))
+    trash.trash_item(library_path, migrated_engine, second_id, now=now - timedelta(days=39))
+    doomed_dir = item_dir(library_path, migrated_engine, first_id)
+
+    original_purge_item = trash.purge_item
+
+    def flaky_purge_item(library: Path, engine: Engine, item_id: str, **kwargs: Any) -> str:
+        """Fail only the oldest Item, delegate everything else."""
+        if item_id == first_id:
+            raise RuntimeError("boom-first")
+        return original_purge_item(library, engine, item_id, **kwargs)
+
+    monkeypatch.setattr(trash, "purge_item", flaky_purge_item)
+    result = trash.purge_eligible(library_path, migrated_engine, now=now)
+    assert result.purged_ids == [second_id]
+    assert result.failures == {first_id: "boom-first"}
+    # The failed Item survives intact for the next run; the rest are gone.
+    assert doomed_dir.is_dir()
+    assert deleted_at_of(migrated_engine, first_id) is not None
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == second_id)).first() is None
+
+    monkeypatch.setattr(trash, "purge_item", original_purge_item)
+    retry = trash.purge_eligible(library_path, migrated_engine, now=now)
+    assert retry.purged_ids == [first_id]
+    assert retry.failures == {}
+    assert not doomed_dir.exists()
+
+
+def _pending_purge_jobs(engine: Engine) -> list[str]:
+    """Ids of queued/running trash_purge jobs, oldest first."""
+    with engine.connect() as conn:
+        return [
+            str(v)
+            for v in conn.execute(
+                select(jobs.c.id)
+                .where(jobs.c.kind == "trash_purge", jobs.c.state.in_(("queued", "running")))
+                .order_by(jobs.c.created_at, jobs.c.id)
+            ).scalars()
+        ]
+
+
+def _drain_purge_job(engine: Engine, handler: Callable, *, now: datetime) -> Any:
+    """Process the light lane until the trash_purge job is done/failed (#28 chain)."""
+    moment = now
+    record = None
+    for _ in range(30):
+        claimed = process_next(
+            engine,
+            "light",
+            "worker-test",
+            handlers={"preview": lambda _job: None, "trash_purge": handler},
+            now=moment,
+            backoff_base_seconds=1.0,
+        )
+        if claimed is None:
+            break
+        if claimed.kind == "trash_purge":
+            record = claimed
+            if claimed.run_after is not None:
+                moment = claimed.run_after
+            if claimed.state in ("done", "failed"):
+                break
+    return record
+
+
+def test_ensure_daily_purge_job_excluding_current_enqueues_successor(
+    migrated_engine: Engine,
+) -> None:
+    """#28: dedupe excludes the running job itself, then dedupes the successor."""
+    current = trash.ensure_daily_purge_job(migrated_engine)
+    successor = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    assert successor.id != current.id
+    assert successor.kind == "trash_purge"
+    again = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    assert again.id == successor.id
+    assert _pending_purge_jobs(migrated_engine) == [current.id, successor.id] or set(
+        _pending_purge_jobs(migrated_engine)
+    ) == {current.id, successor.id}
+
+
+def test_handler_raises_three_times_failed_and_successor_pending(
+    migrated_engine: Engine, library_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#28: handler raising on every attempt fails the job, successor still queued."""
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+
+    def boom(*_args: Any, **_kwargs: Any) -> Any:
+        """Purge itself is down on every attempt."""
+        raise RuntimeError("purge down")
+
+    monkeypatch.setattr(trash, "purge_eligible", boom)
+    register_handler("trash_purge", handler)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+
+    assert record is not None and record.id == job.id
+    assert record.state == "failed"
+    assert record.attempts == 3
+    assert record.last_error is not None and "purge down" in record.last_error
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1
+    assert pending[0] != job.id
+    assert trash.ensure_daily_purge_job(migrated_engine).id == pending[0]
+
+
+def test_handler_records_per_item_failures_in_job_result(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: per-Item failures land in the handler result (job payload), rest purge."""
+    first_id, second_id, _live_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, first_id, now=now - timedelta(days=40))
+    trash.trash_item(library_path, migrated_engine, second_id, now=now - timedelta(days=39))
+
+    original_purge_item = trash.purge_item
+
+    def flaky_purge_item(library: Path, engine: Engine, item_id: str, **kwargs: Any) -> str:
+        """Fail only the oldest Item, delegate everything else."""
+        if item_id == first_id:
+            raise RuntimeError("boom-first")
+        return original_purge_item(library, engine, item_id, **kwargs)
+
+    monkeypatch.setattr(trash, "purge_item", flaky_purge_item)
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+    record = _drain_purge_job(migrated_engine, handler, now=now)
+
+    assert record is not None and record.id == job.id
+    assert record.state == "done"
+    result = get_job(migrated_engine, job.id).payload.get("purge_result", {})
+    assert result.get("purged_ids") == [second_id]
+    assert result.get("failures") == {first_id: "boom-first"}
+    # Successor was enqueued in finally despite the per-Item failure.
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1 and pending[0] != job.id
+
+
+def test_enqueue_failure_once_is_healed_by_loop_on_tick(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: purge ok but successor enqueue fails once -> loop tick recreates chain."""
+    item_id = seeded["item_ids"][0]
+    trash.trash_item(
+        library_path, migrated_engine, item_id, now=datetime.now(UTC) - timedelta(days=40)
+    )
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+
+    real_ensure = trash.ensure_daily_purge_job
+    calls = {"count": 0}
+
+    def flaky_ensure(engine: Engine, **kwargs: Any) -> Any:
+        """Fail the handler's successor enqueue exactly once, then delegate."""
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("enqueue down")
+        return real_ensure(engine, **kwargs)
+
+    monkeypatch.setattr(trash, "ensure_daily_purge_job", flaky_ensure)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+    assert record is not None and record.id == job.id
+    assert record.state == "done"  # the purge itself succeeded; enqueue failure is healed
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+    assert _pending_purge_jobs(migrated_engine) == []
+
+    monkeypatch.setattr(trash, "ensure_daily_purge_job", real_ensure)
+
+    def heal_tick() -> None:
+        """Recreate the daily purge chain on this loop tick."""
+        trash.ensure_daily_purge_job(migrated_engine)
+
+    run_loop(
+        migrated_engine,
+        "light",
+        "worker-test",
+        handlers={"preview": lambda _job: None, "trash_purge": handler},
+        poll_seconds=0.01,
+        max_iterations=1,
+        on_tick=heal_tick,
+    )
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1 and pending[0] != job.id
+
+
+def test_clear_successor_is_recreated_by_throttled_self_heal(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: cleared successor is recreated by the worker tick, throttled >=1h."""
+    from nagame.worker import make_daily_purge_self_heal
+
+    item_id = seeded["item_ids"][0]
+    trash.trash_item(
+        library_path, migrated_engine, item_id, now=datetime.now(UTC) - timedelta(days=40)
+    )
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+    assert record is not None and record.state == "done"
+    successor = _pending_purge_jobs(migrated_engine)[0]
+
+    fake_now = [1000.0]
+    heal = make_daily_purge_self_heal(migrated_engine, clock=lambda: fake_now[0])
+    clear_job(migrated_engine, successor)
+    run_loop(
+        migrated_engine,
+        "light",
+        "worker-test",
+        handlers={"preview": lambda _job: None, "trash_purge": handler},
+        poll_seconds=0.01,
+        max_iterations=1,
+        on_tick=heal,
+    )
+    recreated = _pending_purge_jobs(migrated_engine)
+    assert len(recreated) == 1 and recreated[0] not in (job.id, successor)
+
+    # Throttle: a second clear inside the hour is not healed until it elapses.
+    clear_job(migrated_engine, recreated[0])
+    heal()
+    assert _pending_purge_jobs(migrated_engine) == []
+    fake_now[0] += 3601.0
+    heal()
+    healed = _pending_purge_jobs(migrated_engine)
+    assert len(healed) == 1 and healed[0] not in (job.id, successor, recreated[0])
+
+
+def test_purge_crash_windows_rerun_converges(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28 (A1 protocol intact): crash after scrub / mid-rmtree / post-rmtree
+    each leave a retryable state; rerunning purge converges (missing dir
+    tolerated, row deleted)."""
+    scrub_id, rmtree_id, after_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    for item_id in (scrub_id, rmtree_id, after_id):
+        trash.trash_item(library_path, migrated_engine, item_id, now=now - timedelta(days=40))
+    dirs = {
+        item_id: item_dir(library_path, migrated_engine, item_id) for item_id in seeded["item_ids"]
+    }
+
+    # Window 1: crash after the registry scrub, before rmtree.
+    original_scrub = trash._scrub_board_refs
+
+    def scrub_then_crash(library: Path, item_id: str) -> None:
+        """Scrub for real, then die before the item lock/rmtree."""
+        original_scrub(library, item_id)
+        if item_id == scrub_id:
+            raise RuntimeError("crash after scrub")
+
+    monkeypatch.setattr(trash, "_scrub_board_refs", scrub_then_crash)
+    with pytest.raises(RuntimeError, match="crash after scrub"):
+        trash.purge_item(library_path, migrated_engine, scrub_id)
+    monkeypatch.setattr(trash, "_scrub_board_refs", original_scrub)
+    assert dirs[scrub_id].is_dir()
+    assert deleted_at_of(migrated_engine, scrub_id) is not None
+
+    # Window 2: crash mid-rmtree (files gone, empty dir + DB row remain).
+    real_rmtree = trash.shutil.rmtree
+
+    def partial_rmtree(target: Path, *_args: Any, **_kwargs: Any) -> None:
+        """Delete the files, then die leaving the directory behind."""
+        for path in Path(target).iterdir():
+            if path.is_file():
+                path.unlink()
+        raise RuntimeError("crash mid-rmtree")
+
+    monkeypatch.setattr(trash.shutil, "rmtree", partial_rmtree)
+    with pytest.raises(RuntimeError, match="crash mid-rmtree"):
+        trash.purge_item(library_path, migrated_engine, rmtree_id)
+    assert dirs[rmtree_id].is_dir()
+    assert deleted_at_of(migrated_engine, rmtree_id) is not None
+
+    # Window 3: crash after rmtree completed, before the DB delete.
+    def rmtree_then_crash(target: Path, *args: Any, **kwargs: Any) -> None:
+        """Remove the tree for real, then die before the DB transaction."""
+        real_rmtree(target, *args, **kwargs)
+        raise RuntimeError("crash after rmtree")
+
+    monkeypatch.setattr(trash.shutil, "rmtree", rmtree_then_crash)
+    with pytest.raises(RuntimeError, match="crash after rmtree"):
+        trash.purge_item(library_path, migrated_engine, after_id)
+    monkeypatch.setattr(trash.shutil, "rmtree", real_rmtree)
+    assert not dirs[after_id].exists()
+    assert deleted_at_of(migrated_engine, after_id) is not None
+
+    # Rerun every window to completion.
+    for item_id in (scrub_id, rmtree_id, after_id):
+        assert trash.purge_item(library_path, migrated_engine, item_id) == item_id
+        assert not dirs[item_id].exists()
+        with migrated_engine.connect() as conn:
+            assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+
+
+def test_verify_repair_reaps_unadoptable_orphan_dirs(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: dir-without-DB-row orphans that cannot be adopted are removed on
+    --repair and listed; valid unprojected dirs are adopted, DB-backed
+    corrupt dirs are rewritten — never reaped."""
+    valid_id, hash_id, db_backed_id = seeded["item_ids"]
+    valid_dir = item_dir(library_path, migrated_engine, valid_id)
+    hash_dir = item_dir(library_path, migrated_engine, hash_id)
+    db_backed_dir = item_dir(library_path, migrated_engine, db_backed_id)
+
+    # Valid but unprojected (crash between publish and DB insert).
+    with migrated_engine.begin() as conn:
+        conn.execute(text("DELETE FROM items WHERE id = :i"), {"i": valid_id})
+    # Hash-mismatch orphan: meta sha tampered, then the row deleted.
+    hash_meta = json.loads((hash_dir / "meta.json").read_text())
+    hash_meta["sha256"] = "0" * 64
+    (hash_dir / "meta.json").write_text(json.dumps(hash_meta))
+    with migrated_engine.begin() as conn:
+        conn.execute(text("DELETE FROM items WHERE id = :i"), {"i": hash_id})
+    # Corrupt orphan: partial-rmtree leftover with no row at all.
+    orphan_id = new_ulid()
+    orphan_dir = item_dir_for(library_path, "a" * 64, orphan_id)
+    orphan_dir.mkdir(parents=True)
+    (orphan_dir / "meta.json").write_text("{not json")
+    (orphan_dir / "original.png").write_bytes(png_bytes())
+    # DB-backed corrupt meta: row present, so repair rewrites instead.
+    (db_backed_dir / "meta.json").write_text("{not json")
+
+    scan = verify_library(library_path, engine=migrated_engine)
+    assert scan.ok is False
+    assert orphan_id in scan.orphan_dirs
+    assert hash_id in scan.orphan_dirs
+    assert valid_id in scan.unprojected and valid_id not in scan.orphan_dirs
+    assert db_backed_id in scan.corrupt_meta and db_backed_id not in scan.orphan_dirs
+
+    repaired = verify_library(library_path, engine=migrated_engine, repair=True)
+    assert not orphan_dir.exists()
+    assert not hash_dir.exists()
+    assert set(repaired.removed_orphans) == {orphan_id, hash_id}
+    assert repaired.orphan_dirs == []
+    # Adopted, not reaped.
+    assert valid_dir.is_dir()
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == valid_id)).first() is not None
+    # Rewritten from the DB, not reaped.
+    assert db_backed_dir.is_dir()
+    assert json.loads((db_backed_dir / "meta.json").read_text())["id"] == db_backed_id
+    assert repaired.ok is True
 
 
 def test_reimport_while_trashed_appends_provenance_and_stays_trashed(
