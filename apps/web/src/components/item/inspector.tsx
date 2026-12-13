@@ -510,7 +510,10 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 	const queryClient = useQueryClient();
 	const folders = useQuery(foldersQueryOptions());
 	const tagOptionsQuery = useQuery(tagsQueryOptions());
-	const aggregate = aggregateSelection(items);
+	const aggregate = aggregateSelection(
+		items,
+		Array.isArray(folders.data) ? folders.data : []
+	);
 	const [bulkTag, setBulkTag] = useState('');
 	const [bulkFolderId, setBulkFolderId] = useState('');
 	const [bulkError, setBulkError] = useState(false);
@@ -707,6 +710,38 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					</p>
 				) : null}
 			</section>
+
+			{aggregate.folders.length > 0 ? (
+				<section
+					aria-label={en.inspector.combinedFolders}
+					className='flex flex-col gap-1'
+				>
+					<h3 className='text-meta text-muted-foreground'>
+						{en.inspector.combinedFolders}
+					</h3>
+					<div className='flex flex-wrap gap-1.5'>
+						{aggregate.folders.map((folder) => (
+							<span
+								className='rounded-chip border-border text-meta border px-2 py-0.5'
+								key={folder.id}
+							>
+								{folder.path} ×{folder.count}
+							</span>
+						))}
+					</div>
+					{aggregate.commonFolderIds.length > 0 ? (
+						<p className='text-meta text-muted-foreground'>
+							{en.inspector.commonFolders}:{' '}
+							{aggregate.folders
+								.filter((folder) =>
+									aggregate.commonFolderIds.includes(folder.id)
+								)
+								.map((folder) => folder.path)
+								.join(', ')}
+						</p>
+					) : null}
+				</section>
+			) : null}
 
 			<div className='flex flex-col gap-1'>
 				<Button
