@@ -522,6 +522,11 @@ def test_enqueue_failure_once_is_healed_by_loop_on_tick(
     assert _pending_purge_jobs(migrated_engine) == []
 
     monkeypatch.setattr(trash, "ensure_daily_purge_job", real_ensure)
+
+    def heal_tick() -> None:
+        """Recreate the daily purge chain on this loop tick."""
+        trash.ensure_daily_purge_job(migrated_engine)
+
     run_loop(
         migrated_engine,
         "light",
@@ -529,7 +534,7 @@ def test_enqueue_failure_once_is_healed_by_loop_on_tick(
         handlers={"preview": lambda _job: None, "trash_purge": handler},
         poll_seconds=0.01,
         max_iterations=1,
-        on_tick=lambda: trash.ensure_daily_purge_job(migrated_engine),
+        on_tick=heal_tick,
     )
     pending = _pending_purge_jobs(migrated_engine)
     assert len(pending) == 1 and pending[0] != job.id
