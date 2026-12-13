@@ -237,6 +237,24 @@ Partial coverage note: the ticket's "huge PDF" case was not generated
 — PDF preview extraction is an ingest-ticket concern; the JPEG cases
 prove the containment mechanism that gate exists to validate.
 
+**Addendum 2026-12-13 (#21): huge-PDF containment case added.** The
+partial-coverage note above is superseded for the PDF grandchild path:
+`make_samples.py` now emits `huge.pdf` (30 pages, 3000×2000-page
+rasters at 150 dpi, 2,954,729 bytes), and the containment child
+dispatches `.pdf` to the production-shaped `pdftoppm -png -r 150 -f 1
+-l 1 -singlefile` command (poppler prerequisite, noted in
+`scripts/evidence/README.md`) under the same `RLIMIT_AS`/`RLIMIT_CPU`
+caps and parent-timeout kill. Rerun on this host (load average ≈ 13 on
+2 cores, timings are contended upper bounds): generous-caps case
+exit 0 in 1.371 s (`rasterized page 1: 3000x2000`); 1 s-timeout case
+killed by parent (SIGKILL) at 1.025 s; parent HTTP and Postgres
+responsive after every case (`all_contained: true`). The service
+layer gained the matching tests (`test_preview.py`): the huge PDF
+ingests, previews `done`, and the next queued item still drains; under
+starved 32 MB caps it lands `failed` and `retry_preview` under normal
+caps completes it. The pdftoppm grandchild path is contained exactly
+like the JPEG path — no product preview changes were needed.
+
 ## ADR inputs (spec criterion)
 
 - Truth-split (files + `meta.json` truth, Postgres projection):

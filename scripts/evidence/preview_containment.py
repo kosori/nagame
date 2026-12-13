@@ -8,19 +8,23 @@ preview decoding in a child process-group with:
   - RLIMIT_AS (address space) and RLIMIT_CPU applied via preexec_fn
   - a wall-clock timeout; on expiry the whole process group gets SIGKILL
 Cases: 50MP progressive JPEG under generous caps, the same file under a
-1s timeout (must be killed by the parent, child only), and a corrupt
-JPEG (child must fail fast on its own). The gate passes iff the child
-is the only casualty in every case and the parent (HTTP + Postgres)
-remains responsive throughout.
+1s timeout (must be killed by the parent, child only), a corrupt JPEG
+(child must fail fast on its own), and the huge multipage PDF (#21),
+whose page-1 raster goes through the production pdftoppm command shape
+(poppler's pdftoppm must be installed), under generous caps and a 1s
+timeout. The gate passes iff the child is the only casualty in every
+case and the parent (HTTP + Postgres) remains responsive throughout.
 """
 
 import argparse
 import json
 import os
 import resource
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -31,8 +35,41 @@ CAP_AS_BYTES = 1 << 30  # 1 GiB address-space cap for the preview child
 CAP_CPU_S = 20
 
 
+def _child_pdf(path: str) -> int:
+    """Rasterize PDF page 1 via the prod pdftoppm shape; 0 ok, 3 on failure."""
+    from PIL import Image
+
+    pdftoppm = shutil.which("pdftoppm")
+    if pdftoppm is None:
+        print("pdftoppm not installed (poppler prerequisite)", file=sys.stderr)
+        return 3
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = str(Path(tmp) / "page")
+            # Same command shape as nagame.preview_child._pdf_derivatives.
+            completed = subprocess.run(  # noqa: S603 - argv built from sample path
+                [pdftoppm, "-png", "-r", "150", "-f", "1", "-l", "1",
+                 "-singlefile", path, prefix],
+                capture_output=True, text=True, timeout=55,
+            )
+            raster = Path(f"{prefix}.png")
+            if completed.returncode != 0 or not raster.is_file():
+                detail = (completed.stderr or "pdftoppm failed").strip()
+                print(f"pdftoppm failed: {detail[-200:]}", file=sys.stderr)
+                return 3
+            with Image.open(raster) as img:
+                img.load()
+            print(f"rasterized page 1: {img.size[0]}x{img.size[1]}")
+        return 0
+    except Exception as exc:  # noqa: BLE001 - child must report any failure
+        print(f"pdf rasterize failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 3
+
+
 def child_main(path: str) -> int:
-    """Decode one image file; exit 0 on success, 3 on any decode failure."""
+    """Decode one image/PDF file; exit 0 on success, 3 on any decode failure."""
+    if path.lower().endswith(".pdf"):
+        return _child_pdf(path)
     from PIL import Image
 
     try:
@@ -130,7 +167,7 @@ def run_case(name: str, path: Path, timeout_s: float, port: int, pg: str) -> dic
 def main() -> None:
     """Run all containment cases; write JSON report to --out."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("--samples", default="", help="dir with big50mp.jpg + corrupt.jpg")
+    ap.add_argument("--samples", default="", help="dir with big50mp.jpg + corrupt.jpg + huge.pdf")
     ap.add_argument("--out", default="")
     ap.add_argument("--pg-container", default="", help="docker container name for SELECT 1 checks")
     ap.add_argument("--child", default="", help="internal: decode this file and exit")
@@ -150,6 +187,8 @@ def main() -> None:
         run_case("50mp-progressive-generous-caps", samples / "big50mp.jpg", 60.0, port, args.pg_container),
         run_case("50mp-progressive-1s-timeout", samples / "big50mp.jpg", 1.0, port, args.pg_container),
         run_case("corrupt-jpeg", samples / "corrupt.jpg", 30.0, port, args.pg_container),
+        run_case("huge-pdf-generous-caps", samples / "huge.pdf", 60.0, port, args.pg_container),
+        run_case("huge-pdf-1s-timeout", samples / "huge.pdf", 1.0, port, args.pg_container),
     ]
     server.shutdown()
 
@@ -165,6 +204,7 @@ def main() -> None:
         "python": sys.version,
         "platform": __import__("platform").machine(),
         "caps": {"RLIMIT_AS_bytes": CAP_AS_BYTES, "RLIMIT_CPU_s": CAP_CPU_S},
+        "pdftoppm": shutil.which("pdftoppm"),
         "pg_before": pg_responsive(args.pg_container),
         "cases": cases,
         "all_contained": all(contained(c) for c in cases),
