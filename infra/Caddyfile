@@ -44,6 +44,16 @@
 		-Server
 	}
 
+	# Document responses (the SPA shell served for any client route,
+	# e.g. /items/<id>) must revalidate: without this, browsers
+	# heuristically cache the HTML under that URL and later data
+	# fetches to the same URL reuse HTML instead of hitting the API.
+	@docNav {
+		method GET
+		header_regexp Accept (?i)text/html
+	}
+	header @docNav Cache-Control "no-cache"
+
 	encode gzip
 
 	handle /api/* {

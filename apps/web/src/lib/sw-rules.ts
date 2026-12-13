@@ -10,7 +10,7 @@
  */
 
 /** Shell cache name; bump to invalidate every cached shell asset. */
-export const SW_CACHE_VERSION = 'nagame-shell-v1';
+export const SW_CACHE_VERSION = 'nagame-shell-v2';
 
 /** Path prefixes the SW must never cache or intercept (non-navigations). */
 export const SW_DENIED_PREFIXES: readonly string[] = [
