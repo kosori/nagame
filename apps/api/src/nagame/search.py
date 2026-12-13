@@ -68,7 +68,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import BindParameter
 
-from nagame.store import load_registry, new_ulid, save_registry
+from nagame.store import load_registry, mutate_registry, new_ulid
 from nagame.tables import folders, item_folders, items, smart_folders, tags
 from nagame.tables import item_tags as item_tags_table
 from nagame.taxonomy import (
@@ -1140,21 +1140,25 @@ def create_smart_folder(
     page = search_items(engine, ast, limit=1)
     record_id = new_ulid()
     now = datetime.now(UTC)
-    registry = _registry(library)
-    registry["smart_folders"] = [
-        s for s in registry["smart_folders"] if str(s.get("id")) != record_id
-    ]
-    registry["smart_folders"].append(
-        {
-            "id": record_id,
-            "name": name.strip(),
-            "query": normalized,
-            "cached_count": page.total,
-            "created_at": now.isoformat(),
-            "updated_at": now.isoformat(),
-        }
-    )
-    save_registry(Path(library), registry)
+
+    def _create(registry: dict) -> None:
+        """Append the SmartFolder entry to the registry (in-lock)."""
+        registry["smart_folders"] = [
+            s for s in registry["smart_folders"] if str(s.get("id")) != record_id
+        ]
+        registry["smart_folders"].append(
+            {
+                "id": record_id,
+                "name": name.strip(),
+                "query": normalized,
+                "cached_count": page.total,
+                "count_refreshed_at": now.isoformat(),
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            }
+        )
+
+    mutate_registry(Path(library), _create)
     with engine.begin() as conn:
         conn.execute(
             insert(smart_folders).values(
@@ -1162,6 +1166,7 @@ def create_smart_folder(
                 name=name.strip(),
                 query=normalized,
                 cached_count=page.total,
+                count_refreshed_at=now,
             )
         )
         row = _fetch_smart_folder(conn, record_id)
@@ -1187,11 +1192,14 @@ def delete_smart_folder(library: Path, engine: Engine, folder_id: str) -> None:
     """Delete a SmartFolder from library.json truth and the projection."""
     with engine.connect() as conn:
         _fetch_smart_folder(conn, folder_id)
-    registry = _registry(library)
-    registry["smart_folders"] = [
-        s for s in registry["smart_folders"] if str(s.get("id")) != folder_id
-    ]
-    save_registry(Path(library), registry)
+
+    def _drop(registry: dict) -> None:
+        """Remove the SmartFolder entry from the registry (in-lock)."""
+        registry["smart_folders"] = [
+            s for s in registry["smart_folders"] if str(s.get("id")) != folder_id
+        ]
+
+    mutate_registry(Path(library), _drop)
     with engine.begin() as conn:
         conn.execute(smart_folders.delete().where(smart_folders.c.id == folder_id))
 

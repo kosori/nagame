@@ -8,6 +8,8 @@ Layout (authoritative; Postgres is only a projection of this):
   library/staging/                                     (crash-safe scratch)
 """
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -15,8 +17,9 @@ import re
 import secrets
 import struct
 import tempfile
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -258,6 +261,7 @@ def serialize_registry(
                 "name": str(s["name"]),
                 "query": s["query"],
                 "cached_count": s.get("cached_count"),
+                "count_refreshed_at": _iso(s.get("count_refreshed_at")),
                 "created_at": _iso(s.get("created_at")),
                 "updated_at": _iso(s.get("updated_at")),
             }
@@ -267,16 +271,173 @@ def serialize_registry(
     }
 
 
-def write_item_meta_first(item_dir: Path, meta: dict, project_fn: Callable[[], None]) -> None:
+class LockReentryError(RuntimeError):
+    """Same thread re-acquired a meta/registry lock it already holds."""
+
+
+class LockTimeoutError(RuntimeError):
+    """Bounded flock wait elapsed before the lock became available."""
+
+
+_thread_state = threading.local()
+
+
+def _held_locks() -> set[str]:
+    """Per-thread set of held lockfile paths (re-entry guard state)."""
+    held = getattr(_thread_state, "held", None)
+    if held is None:
+        held = set()
+        _thread_state.held = held
+    return held
+
+
+@contextlib.contextmanager
+def _flock(lock_path: Path, timeout: float) -> Iterator[None]:
+    """Exclusive flock on `lock_path` with bounded wait; never unlinks the file."""
+    key = str(lock_path.resolve())
+    held = _held_locks()
+    if key in held:
+        raise LockReentryError(f"lock already held by this thread: {lock_path}")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LockTimeoutError(f"timed out waiting for lock: {lock_path}") from None
+                time.sleep(0.01)
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def item_lock(library: Path, ulid: str, *, timeout: float = 30.0) -> Iterator[None]:
+    """Exclusive per-Item lock (`.locks/items/<ULID>.lock`, never unlinked)."""
+    with _flock(Path(library) / ".locks" / "items" / f"{ulid}.lock", timeout):
+        yield
+
+
+@contextlib.contextmanager
+def registry_lock(library: Path, *, timeout: float = 30.0) -> Iterator[None]:
+    """Exclusive registry lock (`.locks/registry.lock`, never unlinked)."""
+    with _flock(Path(library) / ".locks" / "registry.lock", timeout):
+        yield
+
+
+def mutate_registry(library: Path, mutator: Callable[[dict], object]) -> object:
+    """Load-mutate-save the registry under the registry lock; returns mutator's result."""
+    with registry_lock(Path(library)):
+        registry = load_registry(Path(library))
+        result = mutator(registry)
+        save_registry(Path(library), registry)
+        return result
+
+
+def _resolve_db_seq(db_seq: int | Callable[[], int]) -> int:
+    """Current DB meta_seq from an int or a reader callable (read inside the lock)."""
+    return int(db_seq()) if callable(db_seq) else int(db_seq)
+
+
+def _meta_seq_of(meta: Mapping) -> int:
+    """meta_seq of a meta dict; missing/invalid reads 0 (legacy tolerated)."""
+    try:
+        return int(meta.get("meta_seq") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _disk_meta_seq(item_dir: Path) -> int:
+    """On-disk meta_seq for an Item dir (0 when meta.json is absent/unreadable)."""
+    try:
+        meta = json.loads((Path(item_dir) / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    return _meta_seq_of(meta) if isinstance(meta, dict) else 0
+
+
+def _library_for_item_dir(item_dir: Path) -> Path | None:
+    """Library root for a published item dir (`items/<shard>/<ULID>`), else None."""
+    item_dir = Path(item_dir)
+    if item_dir.parent.parent.name == "items":
+        return item_dir.parents[2]
+    return None
+
+
+def write_item_meta_first(
+    item_dir: Path,
+    meta: dict,
+    project_fn: Callable[[], None],
+    *,
+    library: Path | None = None,
+    db_seq: int | Callable[[], int] = 0,
+    bump_seq: bool = True,
+) -> None:
     """Meta-first write protocol: `meta.json` (truth) lands, then project.
 
     `project_fn` runs only after the atomic meta write succeeds, so a
     crash leaves truth ahead of the projection (repairable by
     verify/rebuild), never the reverse. The projection is caller code
     (DB transaction, sidecars) — this helper owns only the ordering.
+
+    The write runs under the per-Item flock (derived from the published
+    item-dir shape, or `library` for staging dirs). With `bump_seq`
+    (default) the item's `meta_seq` is set in place to
+    max(disk, DB, caller-preset) + 1 before the write, so a `project_fn`
+    closure capturing `meta` projects the new seq; missing seq reads 0
+    (no META_VERSION bump). Repair paths that must land an exact seq
+    (DB->meta rewrite) pass `bump_seq=False` with `meta_seq` preset.
     """
-    atomic_write_json(Path(item_dir) / "meta.json", meta)
-    project_fn()
+    root = Path(library) if library is not None else _library_for_item_dir(item_dir)
+    lock_ctx: contextlib.AbstractContextManager[None] = (
+        item_lock(root, Path(item_dir).name) if root is not None else contextlib.nullcontext()
+    )
+    with lock_ctx:
+        if bump_seq:
+            meta["meta_seq"] = (
+                max(_disk_meta_seq(item_dir), _resolve_db_seq(db_seq), _meta_seq_of(meta)) + 1
+            )
+        atomic_write_json(Path(item_dir) / "meta.json", meta)
+        project_fn()
+
+
+def mutate_item_meta_first(
+    item_dir: Path,
+    mutate: Callable[[dict], object],
+    project: Callable[[dict], None],
+    *,
+    library: Path,
+    db_seq: int | Callable[[], int] = 0,
+) -> dict:
+    """Item-locked read-modify-write: fresh meta in, mutate closure, bump, write, project.
+
+    The disk meta is re-read inside the item lock, then `mutate(meta)`
+    runs (returning False aborts with no write/project), `meta_seq` is
+    bumped to max(disk, DB) + 1, the meta lands atomically, and
+    `project(meta)` runs. Returns the resulting meta dict.
+    """
+    item_dir = Path(item_dir)
+    with item_lock(Path(library), item_dir.name):
+        try:
+            meta: dict = json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        disk_seq = _meta_seq_of(meta)
+        if mutate(meta) is False:
+            return meta
+        meta["meta_seq"] = max(disk_seq, _resolve_db_seq(db_seq)) + 1
+        atomic_write_json(item_dir / "meta.json", meta)
+        project(meta)
+        return meta
 
 
 def save_registry(library: Path, registry: dict) -> None:

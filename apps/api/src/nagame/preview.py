@@ -37,7 +37,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nagame.jobs import JobRecord, enqueue_job, register_handler
-from nagame.store import atomic_write_json, item_dir_for, new_ulid, write_item_meta_first
+from nagame.store import atomic_write_json, item_dir_for, mutate_item_meta_first, new_ulid
 from nagame.tables import item_color_histograms, item_text, items
 
 if TYPE_CHECKING:
@@ -429,9 +429,11 @@ def svg_dimensions(text: str) -> tuple[int | None, int | None]:
 # --- Item status bookkeeping (meta.json first, then DB) --------------------
 
 
-def _load_meta(item_dir: Path) -> dict:
-    """Read an Item's meta.json truth."""
-    return json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
+def _item_db_seq(engine: Engine, item_id: str) -> int:
+    """Current projection meta_seq for an Item (read inside the item lock)."""
+    with engine.connect() as conn:
+        seq = conn.execute(select(items.c.meta_seq).where(items.c.id == item_id)).scalar()
+    return int(seq or 0)
 
 
 def _parse_iso_datetime(value: str) -> datetime | None:
@@ -449,36 +451,23 @@ def _apply_preview_result(
     item_id: str,
     result: dict[str, Any],
 ) -> None:
-    """Persist a successful child result: meta.json, preview.json, DB."""
+    """Persist a successful child result: meta.json, preview.json, DB.
+
+    The child already ran (no lock is held during its execution); the
+    meta re-read, merge, seq bump, meta write and projection all happen
+    inside the item lock via `mutate_item_meta_first`.
+    """
     with engine.connect() as conn:
         row = conn.execute(select(items).where(items.c.id == item_id)).mappings().first()
     if row is None:
         raise PreviewError(f"item {item_id} not found")
-    meta_media = dict(row.get("media") or {})
     preview_info: dict[str, Any] = {
         "derivatives": list(result.get("derivatives", [])),
         "palette": list(result.get("palette", [])),
         "phash": result.get("phash"),
     }
     item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
-    meta = _load_meta(item_dir)
-    meta["preview_status"] = "done"
-    meta["thumbhash"] = result.get("thumbhash")
-    meta_media = dict(meta.get("media") or {})
-    meta_media["preview"] = preview_info
-    # EXIF basics (P3): recorded under media.exif; taken_at backfills meta
-    # + projection consistently when ingest left it empty.
     exif: dict[str, Any] = dict(result.get("exif") or {})
-    if exif:
-        meta_media["exif"] = exif
-    meta["media"] = meta_media
-    for field in ("width", "height", "duration_ms"):
-        if result.get(field) is not None:
-            meta[field] = result[field]
-    taken_at: datetime | None = None
-    if exif.get("taken_at") and not meta.get("taken_at"):
-        meta["taken_at"] = exif["taken_at"]
-        taken_at = _parse_iso_datetime(str(exif["taken_at"]))
 
     # OKLab histogram (P10): sidecar truth + DB row; palette derived above.
     histogram: list[dict[str, Any]] = list(result.get("color_histogram") or [])
@@ -490,29 +479,46 @@ def _apply_preview_result(
     }
     if histogram:
         sidecar["color_histogram"] = histogram
-    db_media = dict(row.get("media") or {})
-    db_media["preview"] = preview_info
-    if exif:
-        db_media["exif"] = exif
-    values: dict[str, Any] = {
-        "preview_status": "done",
-        "thumbhash": result.get("thumbhash"),
-        "media": db_media,
-    }
-    for field in ("width", "height", "duration_ms"):
-        if result.get(field) is not None:
-            values[field] = result[field]
-    if taken_at is not None:
-        values["taken_at"] = taken_at
     pdf_text: str | None = result.get("pdf_text") if "pdf_text" in result else None
 
-    def _project() -> None:
+    def _mutate(meta: dict) -> None:
+        """Merge the child result into the fresh (in-lock) meta."""
+        if "id" not in meta:
+            raise PreviewError(f"meta.json missing for item {item_id}")
+        meta["preview_status"] = "done"
+        meta["thumbhash"] = result.get("thumbhash")
+        meta_media = dict(meta.get("media") or {})
+        meta_media["preview"] = preview_info
+        # EXIF basics (P3): recorded under media.exif; taken_at backfills
+        # meta + projection consistently when ingest left it empty.
+        if exif:
+            meta_media["exif"] = exif
+        meta["media"] = meta_media
+        for field in ("width", "height", "duration_ms"):
+            if result.get(field) is not None:
+                meta[field] = result[field]
+        if exif.get("taken_at") and not meta.get("taken_at"):
+            meta["taken_at"] = exif["taken_at"]
+
+    def _project(meta: dict) -> None:
         """Sidecars + DB projection, after meta.json lands (S5).
 
         Writes preview.json, the ai/ histogram + PDF-text sidecars (truth
-        split), then one DB transaction: item update, histogram upsert,
-        PDF `item_text` upsert (P2/P3/P10).
+        split), then one DB transaction: item update (with meta_seq),
+        histogram upsert, PDF `item_text` upsert (P2/P3/P10).
         """
+        values: dict[str, Any] = {
+            "preview_status": "done",
+            "thumbhash": meta.get("thumbhash"),
+            "media": meta.get("media") or {},
+            "meta_seq": int(meta["meta_seq"]),
+        }
+        for field in ("width", "height", "duration_ms"):
+            if result.get(field) is not None:
+                values[field] = result[field]
+        taken_at = _parse_iso_datetime(str(meta["taken_at"])) if meta.get("taken_at") else None
+        if taken_at is not None:
+            values["taken_at"] = taken_at
         atomic_write_json(item_dir / "preview.json", sidecar)
         ai_dir = item_dir / "ai"
         ai_dir.mkdir(parents=True, exist_ok=True)
@@ -547,32 +553,56 @@ def _apply_preview_result(
                     )
                 )
 
-    write_item_meta_first(item_dir, meta, _project)
+    mutate_item_meta_first(
+        item_dir,
+        _mutate,
+        _project,
+        library=Path(library_path),
+        db_seq=lambda: _item_db_seq(engine, item_id),
+    )
+
+
+def _set_preview_status(
+    engine: Engine, library_path: Path, item_id: str, status: str, *, missing_ok: bool = False
+) -> None:
+    """Set preview_status in fresh meta (in-lock mutate) and project with seq."""
+    with engine.connect() as conn:
+        row = conn.execute(select(items.c.sha256).where(items.c.id == item_id)).mappings().first()
+    if row is None:
+        if missing_ok:
+            return
+        raise PreviewError(f"item {item_id} not found")
+    item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
+
+    def _mutate(meta: dict) -> bool:
+        """Stamp the status on the fresh meta; abort when meta.json is absent."""
+        if "id" not in meta:
+            return False
+        meta["preview_status"] = status
+        return True
+
+    def _project(meta: dict) -> None:
+        """Projection update (with meta_seq), run after meta.json lands (S5)."""
+        with engine.begin() as conn:
+            conn.execute(
+                update(items)
+                .where(items.c.id == item_id)
+                .values(preview_status=status, meta_seq=int(meta["meta_seq"]))
+            )
+
+    mutate_item_meta_first(
+        item_dir,
+        _mutate,
+        _project,
+        library=Path(library_path),
+        db_seq=lambda: _item_db_seq(engine, item_id),
+    )
 
 
 def _mark_preview_failed(engine: Engine, library_path: Path, item_id: str) -> None:
     """Best-effort preview_status=failed in meta.json and the projection."""
-    try:
-        with engine.connect() as conn:
-            row = (
-                conn.execute(select(items.c.sha256).where(items.c.id == item_id)).mappings().first()
-            )
-        if row is None:
-            return
-        item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
-        meta = _load_meta(item_dir)
-        meta["preview_status"] = "failed"
-
-        def _project_failed() -> None:
-            """Projection update, run after meta.json lands (S5)."""
-            with engine.begin() as conn:
-                conn.execute(
-                    update(items).where(items.c.id == item_id).values(preview_status="failed")
-                )
-
-        write_item_meta_first(item_dir, meta, _project_failed)
-    except Exception:  # noqa: BLE001 - the job error below is the real signal
-        pass
+    with contextlib.suppress(Exception):  # the job error below is the real signal
+        _set_preview_status(engine, library_path, item_id, "failed", missing_ok=True)
 
 
 def _set_preview_pending(engine: Engine, library_path: Path, item_id: str) -> None:
@@ -581,18 +611,7 @@ def _set_preview_pending(engine: Engine, library_path: Path, item_id: str) -> No
         row = conn.execute(select(items.c.sha256).where(items.c.id == item_id)).mappings().first()
     if row is None:
         return
-    item_dir = item_dir_for(library_path, str(row["sha256"]), item_id)
-    meta = _load_meta(item_dir)
-    meta["preview_status"] = "pending"
-
-    def _project_pending() -> None:
-        """Projection update, run after meta.json lands (S5)."""
-        with engine.begin() as conn:
-            conn.execute(
-                update(items).where(items.c.id == item_id).values(preview_status="pending")
-            )
-
-    write_item_meta_first(item_dir, meta, _project_pending)
+    _set_preview_status(engine, library_path, item_id, "pending", missing_ok=True)
 
 
 def retry_preview(engine: Engine, library_path: Path, item_id: str) -> Any:

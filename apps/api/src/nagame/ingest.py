@@ -26,11 +26,12 @@ from nagame.store import (
     empty_registry,
     hash_file,
     item_dir_for,
+    item_lock,
     list_item_dirs,
     load_registry,
+    mutate_registry,
     new_ulid,
     read_header,
-    save_registry,
     serialize_registry,
     sniff,
     stream_copy_hash,
@@ -183,6 +184,9 @@ class VerifyReport:
     missing_dirs: list[str] = field(default_factory=list)
     staging_orphans: list[str] = field(default_factory=list)
     missing_registry: bool = False
+    meta_ahead: list[str] = field(default_factory=list)
+    legacy_meta_wins: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -197,6 +201,9 @@ class VerifyReport:
                 self.missing_dirs,
                 self.staging_orphans,
                 bool(self.missing_registry),
+                self.meta_ahead,
+                self.legacy_meta_wins,
+                self.conflicts,
             ]
         )
 
@@ -212,6 +219,9 @@ class VerifyReport:
             "missing_dirs": self.missing_dirs,
             "staging_orphans": self.staging_orphans,
             "missing_registry": self.missing_registry,
+            "meta_ahead": self.meta_ahead,
+            "legacy_meta_wins": self.legacy_meta_wins,
+            "conflicts": self.conflicts,
         }
 
 
@@ -329,31 +339,39 @@ def _ensure_folders(
     library: Path, engine: Engine, folder_paths: list[str]
 ) -> tuple[dict[str, str], int]:
     """Create missing Folders in registry (truth) then DB; return path->id map."""
-    registry = load_registry(library)
-    by_path = {f["path"]: f["id"] for f in registry["folders"]}
-    created = 0
     wanted: set[str] = set()
     for path in folder_paths:
         parts = Path(path).parts
         for i in range(1, len(parts) + 1):
             wanted.add("/".join(parts[:i]))
-    for path in sorted(wanted, key=lambda p: (p.count("/"), p)):
-        if path in by_path:
-            continue
-        parent_path = "/".join(Path(path).parts[:-1])
-        folder_id = new_ulid()
-        registry["folders"].append(
-            {
-                "id": folder_id,
-                "name": Path(path).name,
-                "parent_id": by_path.get(parent_path),
-                "path": path,
-            }
-        )
-        by_path[path] = folder_id
-        created += 1
-    if created:
-        save_registry(library, registry)
+    holder: dict[str, object] = {"created": 0, "by_path": {}}
+
+    def _create(reg: dict) -> None:
+        """Append missing Folder entries to the registry (under its lock)."""
+        by_path = {f["path"]: f["id"] for f in reg["folders"]}
+        created = 0
+        for path in sorted(wanted, key=lambda p: (p.count("/"), p)):
+            if path in by_path:
+                continue
+            parent_path = "/".join(Path(path).parts[:-1])
+            folder_id = new_ulid()
+            reg["folders"].append(
+                {
+                    "id": folder_id,
+                    "name": Path(path).name,
+                    "parent_id": by_path.get(parent_path),
+                    "path": path,
+                }
+            )
+            by_path[path] = folder_id
+            created += 1
+        holder["created"] = created
+        holder["by_path"] = by_path
+
+    mutate_registry(library, _create)
+    created = int(holder["created"])  # type: ignore[arg-type]
+    by_path: dict[str, str] = dict(holder["by_path"])  # type: ignore[arg-type]
+    registry = load_registry(library)
     with engine.begin() as conn:
         existing = {
             row.path: row.id
@@ -492,7 +510,7 @@ def execute_import(
     (library / "items").mkdir(parents=True, exist_ok=True)
     (library / "staging").mkdir(parents=True, exist_ok=True)
     if not (library / "library.json").is_file():
-        save_registry(library, empty_registry())
+        mutate_registry(library, lambda reg: reg.update(empty_registry()))
     batch = batch_id or new_ulid()
     result = ImportResult(batch_id=batch)
 
@@ -648,8 +666,9 @@ def _submit_one(
             "deleted_at": None,
             "stack_id": None,
         }
-        # meta.json first (inside staging), then atomic publish into the shard (S5).
-        write_item_meta_first(work, meta, lambda: None)
+        # meta.json first (inside staging, under the item lock), then atomic
+        # publish into the shard (S5). Stage-copy/hash above ran lock-free.
+        write_item_meta_first(work, meta, lambda: None, library=library)
         shard = library / "items" / sha[:2]
         shard.mkdir(parents=True, exist_ok=True)
         target = shard / ulid
@@ -710,6 +729,9 @@ def _insert_projection(engine: Engine, meta: dict, entry: PlanEntry, batch_id: s
                 folder_ids=meta["folder_ids"],
                 created_at=now,
                 imported_at=now,
+                taken_at=_parse_dt(meta.get("taken_at")),
+                deleted_at=_parse_dt(meta.get("deleted_at")),
+                meta_seq=int(meta.get("meta_seq") or 0),
             )
         )
         for folder_id in meta["folder_ids"]:
@@ -827,33 +849,174 @@ def _meta_from_row(row: dict, tag_entries: list[dict] | None = None) -> dict:
         "imported_at": row["imported_at"].isoformat()
         if hasattr(row["imported_at"], "isoformat")
         else row["imported_at"],
-        "taken_at": None,
+        "taken_at": row["taken_at"].isoformat()
+        if row.get("taken_at") and hasattr(row["taken_at"], "isoformat")
+        else row.get("taken_at"),
         "deleted_at": row["deleted_at"].isoformat()
         if row.get("deleted_at") and hasattr(row["deleted_at"], "isoformat")
         else row.get("deleted_at"),
         "stack_id": row.get("stack_id"),
+        "meta_seq": int(row.get("meta_seq") or 0),
     }
 
 
+REQUIRED_META_KEYS = frozenset(
+    {
+        "id",
+        "sha256",
+        "ext",
+        "mime",
+        "size_bytes",
+        "title",
+        "submitted_filename",
+        "provenance",
+        "media",
+        "folder_ids",
+        "tags",
+        "preview_status",
+        "created_at",
+        "imported_at",
+    }
+)
+
+
+def _meta_seq_value(meta: dict) -> int:
+    """meta_seq of a meta dict; missing/invalid reads 0 (legacy tolerated)."""
+    try:
+        return int(meta.get("meta_seq") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _meta_diverges(meta: dict, row: dict, db_tag_names: list[str]) -> bool:
+    """Full-field meta-vs-projection comparison (seq handled by the caller).
+
+    Compares every projected field including preview_status, thumbhash,
+    media, dimensions and deleted_at/taken_at instants. `stack_id` is
+    deliberately excluded: purge clears it DB-only on siblings.
+    """
+    return (
+        meta.get("provenance") != (row.get("provenance") or [])
+        or meta.get("folder_ids") != (row.get("folder_ids") or [])
+        or meta.get("title") != row.get("title")
+        or meta.get("notes") != row.get("notes")
+        or meta.get("source_url") != row.get("source_url")
+        or bool(meta.get("favorite", False)) != bool(row.get("favorite", False))
+        or meta.get("rating") != row.get("rating")
+        or meta.get("ext") != row.get("ext")
+        or meta.get("mime") != row.get("mime")
+        or meta.get("size_bytes") != row.get("size_bytes")
+        or meta.get("submitted_filename") != row.get("submitted_filename")
+        or bool(meta.get("filename_mismatch", False)) != bool(row.get("filename_mismatch", False))
+        or meta.get("width") != row.get("width")
+        or meta.get("height") != row.get("height")
+        or meta.get("duration_ms") != row.get("duration_ms")
+        or meta.get("preview_status") != row.get("preview_status")
+        or meta.get("thumbhash") != row.get("thumbhash")
+        or meta.get("media") != (row.get("media") or {})
+        or _parse_dt(meta.get("taken_at")) != row.get("taken_at")
+        or _parse_dt(meta.get("deleted_at")) != row.get("deleted_at")
+        or meta.get("sha256") != row.get("sha256")
+        or _meta_tag_names(meta) != db_tag_names
+    )
+
+
 def rewrite_meta(library: Path, engine: Engine) -> list[str]:
-    """Rewrite corrupt/stale meta.json files from the DB projection. Returns fixed ULIDs."""
+    """Rewrite corrupt/sha-mismatch meta.json files FROM the DB. Returns fixed ULIDs.
+
+    Seq-ahead divergence is never rewritten here: meta is truth, and
+    `verify --repair` re-projects it into the DB instead. Rewritten
+    meta lands at the exact DB seq (no bump), taken_at included.
+    """
     fixed: list[str] = []
     report = _scan(library, engine)
-    for ulid in [*report.corrupt_meta, *report.stale_meta]:
+    for ulid in [*report.corrupt_meta, *report.hash_mismatch]:
         with engine.connect() as conn:
             row = conn.execute(select(items).where(items.c.id == ulid)).mappings().first()
         if row is None:
             continue
         item_dir = item_dir_for(library, str(row["sha256"]), ulid)
         if item_dir.is_dir():
-            # Meta repair from the projection: truth write only, no projection (S5).
+            # DB->meta repair: truth write only, exact DB seq, no projection (S5).
             write_item_meta_first(
                 item_dir,
                 _meta_from_row(dict(row), _tag_entries_for_item(engine, ulid)),
                 lambda: None,
+                library=Path(library),
+                bump_seq=False,
             )
             fixed.append(ulid)
     return fixed
+
+
+def _reproject_meta(engine: Engine, meta: dict) -> None:
+    """Project one meta.json (truth) into the DB: scalars+seq, folders, tags.
+
+    Mirrors rebuild's per-Item projection; unknown Folder/Tag ids are
+    skipped (concurrently deleted references never resurrect rows).
+    """
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    now = _now()
+    item_id = str(meta["id"])
+    with engine.begin() as conn:
+        conn.execute(
+            items.update()
+            .where(items.c.id == item_id)
+            .values(
+                sha256=meta["sha256"],
+                ext=meta["ext"],
+                mime=meta["mime"],
+                size_bytes=meta["size_bytes"],
+                title=meta["title"],
+                submitted_filename=meta["submitted_filename"],
+                filename_mismatch=meta.get("filename_mismatch", False),
+                width=meta.get("width"),
+                height=meta.get("height"),
+                duration_ms=meta.get("duration_ms"),
+                favorite=meta.get("favorite", False),
+                rating=meta.get("rating"),
+                source_url=meta.get("source_url"),
+                notes=meta.get("notes"),
+                provenance=meta.get("provenance", []),
+                media=meta.get("media", {}),
+                preview_status=meta.get("preview_status", "pending"),
+                thumbhash=meta.get("thumbhash"),
+                folder_ids=meta.get("folder_ids", []),
+                created_at=_parse_dt(meta.get("created_at")) or now,
+                imported_at=_parse_dt(meta.get("imported_at")) or now,
+                taken_at=_parse_dt(meta.get("taken_at")),
+                deleted_at=_parse_dt(meta.get("deleted_at")),
+                stack_id=meta.get("stack_id"),
+                meta_seq=_meta_seq_value(meta),
+            )
+        )
+        conn.execute(delete(item_folders).where(item_folders.c.item_id == item_id))
+        known_folders = {str(v) for v in conn.execute(select(folders.c.id)).scalars()}
+        for folder_id in meta.get("folder_ids", []):
+            if str(folder_id) in known_folders:
+                _insert_link(conn, item_id, str(folder_id))
+        conn.execute(delete(item_tags).where(item_tags.c.item_id == item_id))
+        tags_by_id = {
+            str(r.id): str(r.name) for r in conn.execute(select(tags.c.id, tags.c.name)).all()
+        }
+        tags_by_name = {name: tid for tid, name in tags_by_id.items()}
+        for entry in meta.get("tags", []):
+            if not isinstance(entry, dict):
+                continue
+            tag_id = str(entry.get("tag_id") or "") or tags_by_name.get(str(entry.get("name", "")))
+            if tag_id and tag_id in tags_by_id:
+                conn.execute(
+                    pg_insert(item_tags)
+                    .values(
+                        item_id=item_id,
+                        tag_id=tag_id,
+                        source=str(entry.get("source", "user")),
+                        actor=entry.get("actor"),
+                        term_at_write=str(entry.get("term_at_write", entry.get("name", ""))),
+                    )
+                    .on_conflict_do_nothing()
+                )
 
 
 def _scan(library: Path, engine: Engine | None) -> VerifyReport:
@@ -883,6 +1046,13 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
         except (OSError, ValueError):
             report.corrupt_meta.append(ulid)
             continue
+        if (
+            not isinstance(meta, dict)
+            or str(meta.get("id")) != ulid
+            or not set(meta) >= REQUIRED_META_KEYS
+        ):
+            report.corrupt_meta.append(ulid)
+            continue
         originals = [p for p in item_dir.iterdir() if p.name.startswith("original.")]
         if not originals:
             report.missing_original.append(ulid)
@@ -895,16 +1065,20 @@ def _scan(library: Path, engine: Engine | None) -> VerifyReport:
         if row is None:
             if engine is not None:
                 report.unprojected.append(ulid)
-        elif (
-            meta.get("provenance") != (row.get("provenance") or [])
-            or meta.get("folder_ids") != (row.get("folder_ids") or [])
-            or meta.get("title") != row.get("title")
-            or meta.get("notes") != row.get("notes")
-            or meta.get("source_url") != row.get("source_url")
-            or bool(meta.get("favorite", False)) != bool(row.get("favorite", False))
-            or _meta_tag_names(meta) != db_tag_names.get(ulid, [])
-        ):
-            report.stale_meta.append(ulid)
+            continue
+        if not _meta_diverges(meta, row, db_tag_names.get(ulid, [])):
+            if _meta_seq_value(meta) > int(row.get("meta_seq") or 0):
+                report.meta_ahead.append(ulid)  # content equal: align DB seq on repair
+            continue
+        meta_seq = _meta_seq_value(meta)
+        db_seq = int(row.get("meta_seq") or 0)
+        if meta_seq > db_seq:
+            report.meta_ahead.append(ulid)  # crash window: re-project meta->DB
+        elif meta_seq == 0 and db_seq == 0:
+            report.legacy_meta_wins.append(ulid)  # legacy bootstrap: meta wins
+        else:
+            # DB-ahead or equal-seq divergence: conflict, never auto-repaired.
+            report.conflicts.append(ulid)
     report.missing_dirs = sorted(set(db_rows) - seen_ids)
     return report
 
@@ -932,10 +1106,30 @@ def verify_library(
         )
         with contextlib.suppress(IntegrityError):
             _insert_projection(engine, meta, entry, batch_id=None)  # type: ignore[arg-type]
+    # Meta-ahead (incl. legacy both-0): re-project meta->DB under the item
+    # lock; meta.json itself is never rewritten on this path. Conflicts
+    # (DB-ahead / equal-seq divergent) stay untouched and keep exit != 0.
+    for ulid in [*report.meta_ahead, *report.legacy_meta_wins]:
+        item_dir = next((d for d in list_item_dirs(library) if d.name == ulid), None)
+        if item_dir is None:
+            continue
+        with item_lock(library, ulid):
+            try:
+                fresh: dict = json.loads((item_dir / "meta.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(fresh, dict) and str(fresh.get("id")) == ulid:
+                _reproject_meta(engine, fresh)
     rewrite_meta(library, engine)
     if report.missing_registry:
         registry = _registry_from_db(engine)
-        save_registry(library, registry)
+
+        def _restore(reg: dict, _new: dict = registry) -> None:
+            """Replace the registry contents with the DB-derived snapshot."""
+            reg.clear()
+            reg.update(_new)
+
+        mutate_registry(library, _restore)
     staging = library / "staging"
     if staging.is_dir():
         for child in staging.iterdir():
@@ -1058,6 +1252,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                     name=smart["name"],
                     query=smart["query"],
                     cached_count=smart.get("cached_count"),
+                    count_refreshed_at=_parse_dt(smart.get("count_refreshed_at")),
                     created_at=_parse_dt(smart.get("created_at")) or _now(),
                     updated_at=_parse_dt(smart.get("updated_at")) or _now(),
                 )
@@ -1101,6 +1296,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                     taken_at=_parse_dt(meta.get("taken_at")),
                     deleted_at=_parse_dt(meta.get("deleted_at")),
                     stack_id=meta.get("stack_id"),
+                    meta_seq=_meta_seq_value(meta),
                 )
             )
             for folder_id in meta.get("folder_ids", []):

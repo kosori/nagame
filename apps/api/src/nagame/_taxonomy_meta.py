@@ -18,7 +18,6 @@ from nagame._taxonomy_core import (
     _fetch_item,
     _is_empty_text,
     _optional_text,
-    _read_meta,
     _validate_name,
 )
 from nagame._taxonomy_tags import resolve_or_create_tag_entries
@@ -194,10 +193,28 @@ def set_favorite(
 def toggle_favorite(
     library: Path, engine: Engine, item_id: str, *, actor: str | None = None
 ) -> dict:
-    """Flip the binary Favorite flag; returns the updated Item."""
-    with engine.connect() as conn:
-        current = bool(_fetch_item(conn, item_id)["favorite"])
-    return set_favorite(library, engine, item_id, not current, actor=actor)
+    """Flip the binary Favorite flag; returns the updated Item.
+
+    The flip reads the fresh meta inside the item lock, so concurrent
+    toggles/edits never stale-clobber each other.
+    """
+
+    def _flip(meta: dict, _conn: object) -> dict:
+        """Invert Favorite on the fresh meta and return the scalar to project."""
+        flipped = not bool(meta.get("favorite", False))
+        meta["favorite"] = flipped
+        return {"favorite": flipped}
+
+    _apply_item_state(
+        library,
+        engine,
+        item_id,
+        mutate=_flip,
+        action="item.metadata_updated",
+        actor=actor,
+        payload={"fields": ["favorite"]},
+    )
+    return get_item(engine, item_id)
 
 
 def record_bulk_batch(
@@ -255,58 +272,71 @@ def merge_duplicate(
         raise TaxonomyError("provenance_entry must be a mapping")
     library = Path(library)
     with engine.connect() as conn:
-        row = _fetch_item(conn, item_id)
-        meta = _read_meta(library, row)
-        current_folders = _current_folder_ids(conn, item_id, meta)
-        current_entries = _current_tag_entries(conn, item_id)
+        _fetch_item(conn, item_id)
 
+    # Resolve/create drop-context Folders/tags BEFORE the item lock (the
+    # registry-touching work is released); the union itself happens
+    # inside the item-lock closure against fresh meta+DB state.
     wanted_folders: list[str] = []
     with engine.connect() as conn:
         for fid in folder_ids:
             _fetch_folder(conn, str(fid))
             if str(fid) not in wanted_folders:
                 wanted_folders.append(str(fid))
-    added_folders = [f for f in wanted_folders if f not in current_folders]
-    desired_folders = [*current_folders, *added_folders]
-
     additions = resolve_or_create_tag_entries(
         library, engine, tag_terms, source=source, actor=actor
     )
-    have_tags = {str(e["tag_id"]) for e in current_entries}
-    added_entries = [e for e in additions if e["tag_id"] not in have_tags]
-    desired_entries = sorted([*current_entries, *added_entries], key=lambda e: str(e["name"]))
+    outcome: dict[str, Any] = {"folders": [], "tags": [], "filled": []}
 
-    scalars: dict[str, Any] = {}
-    filled: list[str] = []
-    if _is_empty_text(meta.get("notes")) and not _is_empty_text(notes):
-        scalars["notes"] = notes
-        filled.append("notes")
-    if _is_empty_text(meta.get("source_url")) and not _is_empty_text(source_url):
-        scalars["source_url"] = source_url
-        filled.append("source_url")
+    def _union(meta: dict, conn: object) -> dict:
+        """Union memberships, fill empty fields, append provenance (in-lock)."""
+        current_folders = _current_folder_ids(conn, item_id, meta)  # type: ignore[arg-type]
+        added_folders = [f for f in wanted_folders if f not in current_folders]
+        meta["folder_ids"] = [*current_folders, *added_folders]
+        current_entries = _current_tag_entries(conn, item_id)  # type: ignore[arg-type]
+        have_tags = {str(e["tag_id"]) for e in current_entries}
+        added_entries = [e for e in additions if e["tag_id"] not in have_tags]
+        meta["tags"] = sorted([*current_entries, *added_entries], key=lambda e: str(e["name"]))
+        values: dict[str, Any] = {}
+        filled: list[str] = []
+        if _is_empty_text(meta.get("notes")) and not _is_empty_text(notes):
+            meta["notes"] = notes
+            values["notes"] = notes
+            filled.append("notes")
+        if _is_empty_text(meta.get("source_url")) and not _is_empty_text(source_url):
+            meta["source_url"] = source_url
+            values["source_url"] = source_url
+            filled.append("source_url")
+        provenance = [*(meta.get("provenance") or []), dict(provenance_entry)]
+        meta["provenance"] = provenance
+        values["provenance"] = provenance
+        outcome["folders"] = added_folders
+        outcome["tags"] = [str(e["name"]) for e in added_entries]
+        outcome["filled"] = filled
+        return {
+            **values,
+            "_replace_folders": True,
+            "_replace_tags": True,
+            "_payload": {
+                "added_folder_ids": added_folders,
+                "added_tags": outcome["tags"],
+                "filled_fields": filled,
+            },
+        }
 
-    provenance = [*(meta.get("provenance") or []), dict(provenance_entry)]
     _apply_item_state(
         library,
         engine,
         item_id,
-        scalar_values=scalars,
-        folder_ids=desired_folders,
-        tag_entries=desired_entries,
-        provenance=provenance,
+        mutate=_union,
         action="item.duplicate_imported",
         actor=actor,
         batch_id=batch_id,
-        payload={
-            "origin_path": provenance_entry.get("origin_path"),
-            "added_folder_ids": added_folders,
-            "added_tags": [e["name"] for e in added_entries],
-            "filled_fields": filled,
-        },
+        payload={"origin_path": provenance_entry.get("origin_path")},
     )
     return MergeResult(
         item_id=item_id,
-        added_folder_ids=tuple(added_folders),
-        added_tags=tuple(str(e["name"]) for e in added_entries),
-        filled_fields=tuple(filled),
+        added_folder_ids=tuple(outcome["folders"]),
+        added_tags=tuple(outcome["tags"]),
+        filled_fields=tuple(outcome["filled"]),
     )
