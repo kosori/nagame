@@ -39,7 +39,7 @@ import {
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
-import type { LibrarySearch } from './search-params';
+import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
 import { buildQueryAST, itemsQueryKey } from './search-params';
 
 /**
@@ -121,6 +121,31 @@ async function fetchSearchPage(
 		throw new Error('search failed');
 	}
 	return data;
+}
+
+/**
+ * One-off limit-1 search for jump-to-date resolve (#36): the caller
+ * supplies the current-filter AST plus the picked-date bound (see
+ * lib/jump-to-date); returns the first matching Item id, if any. Kept
+ * out of react-query — a jump is a one-shot resolution, not a view.
+ */
+export async function searchFirstItemId(
+	query: QueryAST,
+	sort: LibrarySort
+): Promise<string | null> {
+	const { data } = await searchItemsEndpointSearchPost({
+		body: {
+			query: query as Record<string, unknown>,
+			limit: 1,
+			cursor: null,
+			sort,
+		},
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('search failed');
+	}
+	return data.items[0]?.id ?? null;
 }
 
 /**

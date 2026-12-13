@@ -10,6 +10,7 @@ service unions leaf Folder/tag memberships and fills only empty fields.
 
 import contextlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -19,11 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, delete, insert, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from nagame.store import (
     META_VERSION,
     empty_registry,
+    ensure_library_dirs,
     hash_file,
     item_dir_for,
     item_lock,
@@ -49,6 +51,7 @@ from nagame.tables import (
     item_text,
     items,
     jobs,
+    models,
     smart_folders,
     spots,
     tag_aliases,
@@ -117,11 +120,24 @@ class ImportPlan:
     folders: list[str] = field(default_factory=list)
     case_collision_warnings: list[dict] = field(default_factory=list)
     total_bytes: int = 0
+    duplicate_bytes: int = 0
     new_items: int = 0
     hash_computed: bool = False
 
+    @property
+    def projected_bytes(self) -> int:
+        """Bytes an execute would land: new-Item bytes when hashed, else total."""
+        if self.hash_computed:
+            return sum(e.size_bytes for e in self.ingest)
+        return self.total_bytes
+
+    @property
+    def projected_basis(self) -> str:
+        """Projection honesty basis: hashed-new-bytes vs unhashed upper bound."""
+        return "new_bytes_hashed" if self.hash_computed else "total_unhashed_upper_bound"
+
     def to_dict(self) -> dict:
-        """JSON-ready plan (projected GB = total_bytes / 1e9 for display)."""
+        """JSON-ready plan (projected_gb = projected_bytes / 1e9; total kept for compat)."""
         return {
             "source": self.source,
             "ingest": [e.to_dict() for e in self.ingest],
@@ -132,7 +148,10 @@ class ImportPlan:
             "folders": self.folders,
             "case_collision_warnings": self.case_collision_warnings,
             "total_bytes": self.total_bytes,
-            "projected_gb": round(self.total_bytes / 1e9, 6),
+            "duplicate_bytes": self.duplicate_bytes,
+            "projected_bytes": self.projected_bytes,
+            "projected_gb": round(self.projected_bytes / 1e9, 6),
+            "projected_basis": self.projected_basis,
             "new_items": self.new_items,
             "hash_computed": self.hash_computed,
         }
@@ -320,11 +339,13 @@ def build_plan(source: Path, engine: Engine | None = None, hash_files: bool = Fa
                 plan.duplicates.append(
                     {
                         "path": entry.path,
+                        "bytes": entry.size_bytes,
                         "sha256": sha,
                         "reason": "exact_duplicate",
                         "duplicate_of": seen.get(sha),
                     }
                 )
+                plan.duplicate_bytes += entry.size_bytes
             else:
                 seen[sha] = entry.path
                 plan.ingest.append(entry)
@@ -510,6 +531,7 @@ def execute_import(
     provenance_by_path: dict[str, dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
 ) -> ImportResult:
     """Execute a lossless import of a file or folder tree into the library.
 
@@ -519,10 +541,14 @@ def execute_import(
     uniform `source_kind`/`origin_url`/`source_url`/`folder_path` apply to
     every entry; `provenance_by_path[relpath]` (keys source_kind, origin_url,
     origin_path_override, source_url) wins per entry (zip members).
+    `disk_usage` is the #33 injection seam for the internal publish guard:
+    at critical usage no Item is published (DiskCriticalError aborts the
+    batch), covering CLI/watcher paths that bypass HTTP handlers.
     """
+    from nagame.imports import DiskCriticalError
+
     library = Path(library)
-    (library / "items").mkdir(parents=True, exist_ok=True)
-    (library / "staging").mkdir(parents=True, exist_ok=True)
+    ensure_library_dirs(library)
     if not (library / "library.json").is_file():
         mutate_registry(library, lambda reg: reg.update(empty_registry()))
     batch = batch_id or new_ulid()
@@ -571,7 +597,10 @@ def execute_import(
                 drop_tag_entries=drop_tag_entries,
                 notes=notes,
                 source_url=source_url,
+                disk_usage=disk_usage,
             )
+        except DiskCriticalError:
+            raise  # critical disk will not recover mid-batch; abort, publish nothing more
         except Exception as exc:  # per-file isolation: one bad file never blocks the batch
             result.errors.append({"path": entry.path, "reason": str(exc)})
             continue
@@ -600,6 +629,17 @@ def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
     return None if str(parent) == "." else parent.as_posix()
 
 
+def _ensure_publish_fits(library: Path, disk_usage: tuple[int, int, int] | None) -> None:
+    """Fit-only disk guard immediately before publish rename (#33).
+
+    Lazy import: nagame.imports imports execute_import from this module, so
+    the guard must resolve at call time, not module load.
+    """
+    from nagame.imports import ensure_fits_in_free
+
+    ensure_fits_in_free(Path(library), usage=disk_usage)
+
+
 def _submit_one(
     library: Path,
     engine: Engine,
@@ -610,6 +650,7 @@ def _submit_one(
     drop_tag_entries: list[dict] | None = None,
     notes: str | None = None,
     source_url: str | None = None,
+    disk_usage: tuple[int, int, int] | None = None,
 ) -> tuple[str, str]:
     """Stage-copy+hash one file; new Item or duplicate provenance. Returns (outcome, item id)."""
     staging_dir = Path(tempfile.mkdtemp(dir=library / "staging", prefix="incoming-"))
@@ -686,6 +727,7 @@ def _submit_one(
         shard = library / "items" / sha[:2]
         shard.mkdir(parents=True, exist_ok=True)
         target = shard / ulid
+        _ensure_publish_fits(library, disk_usage)
         os.rename(work, target)
         try:
             _insert_projection(engine, meta, entry, batch_id)
@@ -1258,8 +1300,71 @@ def _registry_from_db(engine: Engine) -> dict:
     )
 
 
+def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
+    """Validate one ADR 0006 embeddings sidecar; return (model, vector).
+
+    Raises ValueError with a human reason on corruption or any
+    filename/content/dim mismatch, so rebuild can record a per-Item
+    error and continue. Filename grammar: `embeddings.<model_name>.`
+    `<revision>.json` where model_name is the single dot-free token
+    after `embeddings.` and revision is the (possibly dotted) rest.
+    """
+    parts = path.stem.split(".")
+    if len(parts) < 3 or parts[0] != "embeddings" or not parts[1] or not ".".join(parts[2:]):
+        raise ValueError("malformed filename (expected embeddings.<model_name>.<revision>.json)")
+    file_model, file_revision = parts[1], ".".join(parts[2:])
+    try:
+        data: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"corrupt sidecar: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("model"), dict):
+        raise ValueError("missing model block")
+    model = data["model"]
+    name, revision = model.get("name"), model.get("revision")
+    if not isinstance(name, str) or not isinstance(revision, str) or not name or not revision:
+        raise ValueError("model name/revision missing or not a string")
+    if name != file_model or revision != file_revision:
+        raise ValueError(
+            f"filename model {file_model}/{file_revision} != content model {name}/{revision}"
+        )
+    if len(name) > 256 or len(revision) > 256:
+        raise ValueError("model name/revision exceeds column length")
+    dim = model.get("dim")
+    if type(dim) is not int or dim != 512:
+        raise ValueError(f"dim mismatch: expected 512, got {dim!r}")
+    sha256 = model.get("sha256")
+    if sha256 is not None and (not isinstance(sha256, str) or len(sha256) > 64):
+        raise ValueError("model sha256 is not a string of at most 64 chars")
+    embedding = data.get("embedding")
+    if not isinstance(embedding, list) or len(embedding) != dim:
+        got = len(embedding) if isinstance(embedding, list) else type(embedding).__name__
+        raise ValueError(f"embedding length {got} != dim {dim}")
+    vector: list[float] = []
+    for index, value in enumerate(embedding):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"embedding[{index}] is not a number")
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise ValueError(f"embedding[{index}] is not finite") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"embedding[{index}] is not finite")
+        if abs(number) > 65504:
+            raise ValueError(f"embedding[{index}] outside halfvec range")
+        vector.append(number)
+    return {"name": name, "revision": revision, "sha256": sha256, "dim": dim}, vector
+
+
 def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
-    """Reconstruct the projection from library files alone (AI sidecars untouched)."""
+    """Reconstruct the projection from library files alone.
+
+    Embeddings sidecars (ADR 0006) are restored: models upserted by
+    (name, revision), embeddings rows inserted, and item_ai_state
+    (kind=embed, done) upserted. Invalid sidecars become per-Item
+    errors and never abort the rebuild. item_ai_state for other
+    kinds is explicitly a non-goal: only embed is restored from
+    sidecars; other kinds rebuild as pending/absent by existing paths.
+    """
     library = Path(library)
     result = RebuildResult()
     registry = load_registry(library)
@@ -1409,7 +1514,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         )
                         .on_conflict_do_nothing()
                     )
-            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text.
+            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text + embeddings.
             ai_dir = item_dir_for(library, str(meta["sha256"]), str(meta["id"])) / "ai"
             histogram_path = ai_dir / "color_histogram.json"
             if histogram_path.is_file():
@@ -1437,6 +1542,78 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                     )
                 except OSError:
                     result.errors.append(f"{meta['id']}: unreadable pdf text sidecar")
+            # Embeddings sidecars (ADR 0006): restore models + embeddings +
+            # item_ai_state(kind=embed) only; other AI kinds are a non-goal
+            # here (see rebuild_index docstring). Sidecar is truth, never
+            # recomputed; the rows below are its disposable projection.
+            if ai_dir.is_dir():
+                from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                for sidecar_path in sorted(ai_dir.iterdir()):
+                    if not (
+                        sidecar_path.is_file()
+                        and sidecar_path.name.startswith("embeddings.")
+                        and sidecar_path.name.endswith(".json")
+                    ):
+                        continue
+                    try:
+                        model_info, vector = _load_embeddings_sidecar(sidecar_path)
+                        with conn.begin_nested():
+                            model_id = conn.execute(
+                                pg_insert(models)
+                                .values(
+                                    id=new_ulid(),
+                                    name=model_info["name"],
+                                    revision=model_info["revision"],
+                                    sha256=model_info["sha256"],
+                                    dim=model_info["dim"],
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["name", "revision"],
+                                    set_={
+                                        "sha256": model_info["sha256"],
+                                        "dim": model_info["dim"],
+                                    },
+                                )
+                                .returning(models.c.id)
+                            ).scalar_one()
+                            conn.execute(
+                                pg_insert(embeddings)
+                                .values(
+                                    item_id=meta["id"],
+                                    model_id=model_id,
+                                    embedding=vector,
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["item_id", "model_id"],
+                                    set_={"embedding": vector},
+                                )
+                            )
+                            conn.execute(
+                                pg_insert(item_ai_state)
+                                .values(
+                                    item_id=meta["id"],
+                                    kind="embed",
+                                    status="done",
+                                    model_rev=model_info["revision"],
+                                )
+                                .on_conflict_do_update(
+                                    index_elements=["item_id", "kind"],
+                                    set_={
+                                        "status": "done",
+                                        "model_rev": model_info["revision"],
+                                    },
+                                )
+                            )
+                    except (OSError, ValueError) as exc:
+                        result.errors.append(
+                            f"{meta['id']}: invalid embeddings sidecar {sidecar_path.name}: {exc}"
+                        )
+                    except SQLAlchemyError as exc:
+                        result.errors.append(
+                            f"{meta['id']}: invalid embeddings sidecar "
+                            f"{sidecar_path.name}: could not restore: {exc}"
+                        )
             if meta.get("preview_status") == "pending":
                 conn.execute(
                     insert(jobs).values(

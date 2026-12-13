@@ -145,6 +145,27 @@ def ensure_disk_capacity(
     return status
 
 
+def ensure_fits_in_free(
+    library_path: Path,
+    already_on_disk_bytes: int = 0,
+    *,
+    usage: tuple[int, int, int] | None = None,
+) -> DiskStatus:
+    """Fit-only check for bytes already staged on the library filesystem (#33).
+
+    Refuses only when actual usage is at/over critical (>=85%). The
+    already-on-disk bytes are already counted in the used/free snapshot, so
+    they are never projected again — adding them would double-count the
+    caller's own staging and refuse fits that actually land.
+    """
+    if already_on_disk_bytes < 0:
+        raise ValueError("already_on_disk_bytes must be >= 0")
+    status = disk_status(library_path, usage=usage)
+    if status.level == "critical":
+        raise DiskCriticalError("library disk is critical; import refused")
+    return status
+
+
 def sanitize_folder(folder: str | None) -> str | None:
     """Validate a drop-context Folder path: relative, no traversal, no empties."""
     if folder is None:
@@ -225,21 +246,25 @@ def import_upload(
     batch_id: str | None = None,
     folder: str | None = None,
     disk_usage: tuple[int, int, int] | None = None,
+    declared_bytes: int | None = None,
 ) -> ImportOutcome:
     """Web upload: stream to staging (capped), then land via execute_import.
 
     Provenance records `source=web_upload` with the submitted filename as
     origin_path. Duplicate bytes append provenance + union Folder instead
-    of a second Item (ingest pipeline semantics).
+    of a second Item (ingest pipeline semantics). When the caller knows a
+    declared length (Content-Length), capacity is preflighted against it
+    before any staging write; after staging the fit-only check decides —
+    the staged bytes are already on disk and must not be double-counted.
     """
     library = Path(library)
     folder_path = sanitize_folder(folder)
-    status = ensure_disk_capacity(library, 0, usage=disk_usage)
+    status = ensure_disk_capacity(library, declared_bytes or 0, usage=disk_usage)
     staging_root = library / "staging"
     staged = stream_to_staging(chunks, staging_root, filename, max_bytes=max_bytes)
     work_dir = staged.path.parent.parent
     try:
-        status = ensure_disk_capacity(library, staged.size_bytes, usage=disk_usage)
+        status = ensure_fits_in_free(library, staged.size_bytes, usage=disk_usage)
         result = execute_import(
             staged.path,
             library=library,
@@ -247,6 +272,7 @@ def import_upload(
             batch_id=batch_id,
             source_kind="web_upload",
             folder_path=folder_path,
+            disk_usage=disk_usage,
             provenance_by_path={
                 staged.filename: {"origin_path_override": staged.filename},
             },
@@ -592,6 +618,20 @@ def extract_zip(
     return extraction
 
 
+def zip_declared_uncompressed_bytes(zip_path: Path) -> int:
+    """Sum of ZipInfo.file_size over the archive (#33 pre-extract projection).
+
+    Reads only the central directory. A declared-size lie (small declared,
+    big actual) cannot bypass the bound: extraction enforces its own
+    streaming quota per chunk before any member lands.
+    """
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            return sum(info.file_size for info in archive.infolist())
+    except (OSError, zipfile.BadZipFile, EOFError):
+        raise ZipImportError("not a readable zip archive") from None
+
+
 def import_zip(
     zip_path: Path,
     library: Path,
@@ -619,15 +659,17 @@ def import_zip(
         raise UploadTooLargeError("zip archive exceeds the size cap")
     folder_path = sanitize_folder(folder)
     status = ensure_disk_capacity(library, 0, usage=disk_usage)
+    # Declared-size precheck BEFORE any extraction write (#33); the
+    # streaming quota inside extract_zip remains the bound against lies.
+    declared = zip_declared_uncompressed_bytes(zip_path)
+    status = ensure_disk_capacity(library, declared, usage=disk_usage)
     (library / "staging").mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=library / "staging", prefix="zip-"))
     try:
         tree = work / "tree"
         extract_dir = tree.joinpath(*folder_path.split("/")) if folder_path else tree
         extraction = extract_zip(zip_path, extract_dir, limits=limits)
-        status = ensure_disk_capacity(
-            library, extraction.total_uncompressed_bytes, usage=disk_usage
-        )
+        status = ensure_fits_in_free(library, extraction.total_uncompressed_bytes, usage=disk_usage)
         batch = batch_id or new_ulid()
         if extraction.extracted:
             archive_name = zip_name or zip_path.name
@@ -637,6 +679,7 @@ def import_zip(
                 library=library,
                 engine=engine,
                 batch_id=batch,
+                disk_usage=disk_usage,
                 source_kind="zip_import",
                 provenance_by_path={
                     f"{prefix}{rel}": {"origin_path_override": f"{archive_name}!{rel}"}
@@ -662,6 +705,7 @@ def fetch_url_to_staging(
     limits: UrlLimits | None = None,
     resolver: Resolver | None = None,
     transport: Transport | None = None,
+    on_declared_length: Callable[[int], object] | None = None,
 ) -> FetchedUrl:
     """SSRF-guarded fetch streamed to staging under the size cap.
 
@@ -669,6 +713,9 @@ def fetch_url_to_staging(
     modes raise UrlImportError with one generic message; the staged partial
     is always removed. Content type comes from magic bytes downstream (the
     ingest sniff); the header is carried through for the record only.
+    `on_declared_length`, when given, runs with the remote Content-Length
+    before any staging write (#33 disk preflight); its exceptions propagate
+    unchanged (never collapsed into the generic URL error).
     """
     limits = limits or UrlLimits()
     resolve = resolver or _default_resolver
@@ -697,10 +744,13 @@ def fetch_url_to_staging(
             declared = headers.get("content-length")
             if declared is not None:
                 try:
-                    if int(declared) > limits.max_bytes:
-                        raise UrlTooLargeError(_URL_GENERIC)
+                    declared_int = int(declared)
                 except ValueError:
                     raise UrlImportError(_URL_GENERIC) from None
+                if declared_int > limits.max_bytes:
+                    raise UrlTooLargeError(_URL_GENERIC)
+                if on_declared_length is not None:
+                    on_declared_length(declared_int)
             parsed = urlsplit(clean)
             base = unquote(Path(parsed.path).name) if parsed.path else ""
             filename = sanitize_filename(base) if base else "download"
@@ -769,15 +819,17 @@ def import_from_url(
         limits=limits,
         resolver=resolver,
         transport=transport,
+        on_declared_length=lambda n: ensure_disk_capacity(library, n, usage=disk_usage),
     )
     work_dir = fetched.path.parent.parent
     try:
-        status = ensure_disk_capacity(library, fetched.size_bytes, usage=disk_usage)
+        status = ensure_fits_in_free(library, fetched.size_bytes, usage=disk_usage)
         result = execute_import(
             fetched.path,
             library=library,
             engine=engine,
             batch_id=batch_id,
+            disk_usage=disk_usage,
             source_kind="url_import",
             origin_url=fetched.final_url,
             source_url=fetched.final_url,

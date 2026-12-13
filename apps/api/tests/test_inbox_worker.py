@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, func, select, text
 
-from nagame import worker as worker_module
 from nagame.imports import DiskCriticalError
 from nagame.ingest import InboxWatcher
 from nagame.tables import items
@@ -59,7 +58,6 @@ def test_inbox_drain_disk_critical_leaves_files_staged(
     migrated_engine: Engine,
     library_path: Path,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Critical disk: drain refuses, file stays staged; next drain imports it."""
     inbox = tmp_path / "inbox"
@@ -67,16 +65,13 @@ def test_inbox_drain_disk_critical_leaves_files_staged(
     (inbox / "shot.png").write_bytes(PNG_BYTES)
     watcher = InboxWatcher(inbox, library_path, stable_polls=1)
 
-    def _critical(_path: Path) -> None:
-        raise DiskCriticalError("library disk is critical; import refused")
-
-    monkeypatch.setattr(worker_module, "ensure_disk_capacity", _critical)
     with pytest.raises(DiskCriticalError):
-        drain_inbox_once(migrated_engine, library_path, inbox, watcher=watcher)
+        drain_inbox_once(
+            migrated_engine, library_path, inbox, watcher=watcher, disk_usage=(1000, 900, 100)
+        )
     assert _item_count(migrated_engine) == 0
     assert (library_path / "staging" / "inbox" / "shot.png").is_file()
 
-    monkeypatch.undo()
     result = drain_inbox_once(migrated_engine, library_path, inbox, watcher=watcher)
     assert result is not None and result.new_items == 1
     assert _item_count(migrated_engine) == 1

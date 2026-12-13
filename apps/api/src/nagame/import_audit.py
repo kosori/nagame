@@ -526,7 +526,9 @@ def run_audit(
             "errors": plan_dict["errors"],
             "folders": len(plan_dict["folders"]),
             "total_bytes": plan_dict["total_bytes"],
+            "duplicate_bytes": plan_dict["duplicate_bytes"],
             "projected_gb": plan_dict["projected_gb"],
+            "projected_basis": plan_dict["projected_basis"],
         },
         "execute": {
             "batch_id": result.batch_id,
