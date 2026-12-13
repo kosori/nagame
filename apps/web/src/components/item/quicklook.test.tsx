@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QuickLookOverlay } from './quicklook';
 
 /** One Item fixture (mirrors the inspector.test factory shape). */
-function item(): ItemResponse {
+function item(overrides: Partial<ItemResponse> = {}): ItemResponse {
 	return {
 		id: '01ITEM',
 		sha256: 'ab'.repeat(32),
@@ -33,16 +33,17 @@ function item(): ItemResponse {
 		deleted_at: null,
 		stack_id: null,
 		tags: [],
+		...overrides,
 	} as ItemResponse;
 }
 
 /** Static-render the overlay at a fake viewport width (node harness). */
-function renderAtWidth(width: number): string {
+function renderAtWidth(width: number, fixture: ItemResponse = item()): string {
 	vi.stubGlobal('window', { innerWidth: width });
 	try {
 		return renderToStaticMarkup(
 			<QueryClientProvider client={new QueryClient()}>
-				<QuickLookOverlay item={item()} onClose={vi.fn()} />
+				<QuickLookOverlay item={fixture} onClose={vi.fn()} />
 			</QueryClientProvider>
 		);
 	} finally {
@@ -66,5 +67,17 @@ describe('QuickLookOverlay inspector at desktop width', () => {
 		const html = renderAtWidth(900);
 		expect(html).toContain('QuickLook preview');
 		expect(html).not.toContain('Add to favorites');
+	});
+
+	it('renders a malformed payload (missing tags/media/provenance) without crashing', () => {
+		const malformed = item({
+			tags: undefined as unknown as string[],
+			folder_ids: undefined as unknown as string[],
+			provenance: undefined as unknown as ItemResponse['provenance'],
+			media: undefined as unknown as ItemResponse['media'],
+		});
+		const html = renderAtWidth(1440, malformed);
+		expect(html).toContain('QuickLook preview');
+		expect(html).toContain('Save');
 	});
 });

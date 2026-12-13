@@ -1,6 +1,6 @@
 import { IconArrowLeft, IconDownload } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
 	InspectorHost,
@@ -44,6 +44,8 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
  */
 function ItemPage() {
 	const { itemId } = Route.useParams();
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const item = useQuery(itemQueryOptions(itemId));
 	const mode = useInspectorMode();
 	const [sheetOpen, setSheetOpen] = useState(false);
@@ -63,12 +65,34 @@ function ItemPage() {
 		setSheetOpen(false);
 	}, []);
 
+	/** Back to the library, carrying this Item id for tile focus return. */
+	const backToLibrary = useCallback(() => {
+		void navigate({ to: '/', state: { focusItemId: itemId } });
+	}, [navigate, itemId]);
+
+	/** Post-trash: the Item is gone from the library — leave the stale
+	 * detail page (its query would 404) for the gallery instead. */
+	const onItemTrashed = useCallback(() => {
+		void queryClient.invalidateQueries({ queryKey: ['items.detail', itemId] });
+		backToLibrary();
+	}, [backToLibrary, itemId, queryClient]);
+
 	// Space = QuickLook from detail, unless focus is in a form/control.
+	// Esc = back to library (same as the Back link), unless a layer
+	// (QuickLook overlay / inspector Sheet) is open — those own their Esc.
 	useEffect(() => {
 		if (!item.data) {
 			return;
 		}
 		function onKeyDown(event: KeyboardEvent): void {
+			if (event.key === 'Escape') {
+				if (quickLookOpen || sheetOpen) {
+					return;
+				}
+				event.preventDefault();
+				backToLibrary();
+				return;
+			}
 			if (event.key !== ' ' || event.metaKey || event.ctrlKey || event.altKey) {
 				return;
 			}
@@ -82,16 +106,19 @@ function ItemPage() {
 		return () => {
 			window.removeEventListener('keydown', onKeyDown);
 		};
-	}, [item.data, openQuickLook]);
+	}, [backToLibrary, item.data, openQuickLook, quickLookOpen, sheetOpen]);
 
 	const { data } = item;
-	const inspector = data ? <InspectorPanel items={[data]} /> : null;
+	const inspector = data ? (
+		<InspectorPanel items={[data]} onItemTrashed={onItemTrashed} />
+	) : null;
 
 	return (
 		<main className='mx-auto flex max-w-6xl flex-col gap-4 p-4 sm:p-6'>
 			<div className='flex flex-wrap items-center gap-2'>
 				<Link
 					className='text-primary flex w-fit items-center gap-1 text-sm hover:underline'
+					state={{ focusItemId: itemId }}
 					to='/'
 				>
 					<IconArrowLeft aria-hidden='true' className='size-4' />
@@ -158,7 +185,11 @@ function ItemPage() {
 			)}
 
 			{data && quickLookOpen ? (
-				<QuickLookOverlay item={data} onClose={closeQuickLook} />
+				<QuickLookOverlay
+					item={data}
+					onClose={closeQuickLook}
+					onItemTrashed={onItemTrashed}
+				/>
 			) : null}
 		</main>
 	);

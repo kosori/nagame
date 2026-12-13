@@ -15,7 +15,7 @@ import {
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 import { formatBytes } from '@/lib/inspector';
-import { canEmptyTrash, trashDaysLabel } from '@/lib/trash';
+import { canEmptyTrash, trashDaysLabel, trashPreviewCounts } from '@/lib/trash';
 
 const PAGE_LIMIT = 50;
 
@@ -122,6 +122,10 @@ function TrashPage() {
 	const onRetry = useCallback(() => {
 		void trash.refetch();
 	}, [trash]);
+	const onRetryPreview = useCallback(() => {
+		void preview.refetch();
+	}, [preview]);
+	const previewCounts = trashPreviewCounts(preview.data);
 
 	const canEmpty = canEmptyTrash(confirmInput, total);
 	const isLoadingTrash: boolean = trash.isPending;
@@ -196,15 +200,29 @@ function TrashPage() {
 				<p className='text-muted-foreground text-sm'>
 					{en.trash.emptyTrashBody}
 				</p>
-				{preview.data ? (
+				{preview.isError ? (
+					<div className='flex flex-col items-start gap-2'>
+						<p className='text-sm' role='alert'>
+							{en.trash.previewError}
+						</p>
+						<Button
+							onClick={onRetryPreview}
+							size='sm'
+							type='button'
+							variant='outline'
+						>
+							{en.gallery.retry}
+						</Button>
+					</div>
+				) : preview.data ? (
 					<div className='text-meta text-muted-foreground flex flex-col gap-1'>
 						<span>
 							{en.trash.previewTotal(
-								preview.data.trashed_count,
-								formatBytes(preview.data.trashed_bytes)
+								previewCounts.trashedCount,
+								formatBytes(previewCounts.trashedBytes)
 							)}
 						</span>
-						<span>{en.trash.previewEligible(preview.data.eligible_count)}</span>
+						<span>{en.trash.previewEligible(previewCounts.eligibleCount)}</span>
 					</div>
 				) : null}
 				<label className='text-meta text-muted-foreground flex flex-col gap-1'>
@@ -223,7 +241,7 @@ function TrashPage() {
 				) : null}
 				<Button
 					className='w-fit'
-					disabled={!canEmpty || emptyMutation.isPending}
+					disabled={!canEmpty || emptyMutation.isPending || preview.isError}
 					onClick={onEmptyTrash}
 					size='sm'
 					type='button'

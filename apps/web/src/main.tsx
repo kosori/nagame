@@ -17,6 +17,10 @@ declare module '@tanstack/react-router' {
 	interface Register {
 		router: typeof router;
 	}
+	/** Focus-return target carried from the detail page back to the gallery. */
+	interface HistoryState {
+		focusItemId?: string;
+	}
 }
 
 /** Mount the SPA: QueryClientProvider outside RouterProvider. */

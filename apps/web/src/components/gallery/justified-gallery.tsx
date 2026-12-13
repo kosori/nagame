@@ -54,6 +54,10 @@ type GalleryProps = {
 	/** Jump-to-date target Item id (P4): scrolls its row into view once.
 	 * Best-effort: only scrolls when the Item is in the loaded pages. */
 	scrollToItemId?: string | null;
+	/** Return-from-detail target Item id (router state): scrolls to its
+	 * tile and focuses it once; absent Items (e.g. just trashed) focus
+	 * the gallery container instead. */
+	focusItemId?: string | null;
 };
 
 /**
@@ -71,6 +75,7 @@ function JustifiedGallery({
 	selectedIds,
 	onToggleSelect,
 	scrollToItemId,
+	focusItemId,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
@@ -170,6 +175,55 @@ function JustifiedGallery({
 		scrolledToRef.current = scrollToItemId;
 		virtualizer.scrollToIndex(rowIndex, { align: 'start' });
 	}, [items, rows, scrollToItemId, virtualizer]);
+
+	// Return from detail (Back/Esc/post-trash): focus the originating
+	// tile once per distinct target, mirroring focusTile's rAF retry.
+	// Limitation: a target absent from the loaded pages (trashed Items
+	// leave the list; deep-linked Items may sit beyond page one) gets
+	// focus on the scroll container instead of its tile.
+	const focusedRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!focusItemId || focusedRef.current === focusItemId) {
+			return;
+		}
+		const flatIndex = items.findIndex((item) => item.id === focusItemId);
+		if (flatIndex < 0) {
+			if (items.length === 0) {
+				return;
+			}
+			focusedRef.current = focusItemId;
+			scrollRef.current?.focus();
+			return;
+		}
+		const rowIndex = rows.findIndex(
+			(row) =>
+				flatIndex >= row.startIndex &&
+				flatIndex < row.startIndex + row.tiles.length
+		);
+		if (rowIndex < 0) {
+			return;
+		}
+		focusedRef.current = focusItemId;
+		setActiveIndex(flatIndex);
+		virtualizer.scrollToIndex(rowIndex, { align: 'auto' });
+		const attempt = (remaining: number): void => {
+			const element = scrollRef.current?.querySelector<HTMLElement>(
+				`[data-item-id="${focusItemId}"]`
+			);
+			if (element) {
+				element.focus();
+				return;
+			}
+			if (remaining > 0) {
+				requestAnimationFrame(() => {
+					attempt(remaining - 1);
+				});
+			}
+		};
+		requestAnimationFrame(() => {
+			attempt(4);
+		});
+	}, [focusItemId, items, rows, virtualizer]);
 
 	const virtualItems = virtualizer.getVirtualItems();
 	const lastVirtual = virtualItems.at(-1);
@@ -281,7 +335,11 @@ function JustifiedGallery({
 
 	return (
 		<>
-			<div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4' ref={scrollRef}>
+			<div
+				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				ref={scrollRef}
+				tabIndex={-1}
+			>
 				<div
 					className='relative w-full'
 					style={{
@@ -357,30 +415,36 @@ function GalleryTile({
 	onToggleSelect,
 }: TileProps) {
 	const [loaded, setLoaded] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const imgRef = useRef<HTMLImageElement>(null);
+	const svg = isSvgItem(item);
+	const derivative: DerivativeName = svg ? 'svg' : scrub;
+	const thumbSrc = mediaUrl(item.id, derivative);
+	// A fresh derivative (or a newly landed ThumbHash) re-arms the tile:
+	// the preview job filling in later may make a 404ing thumb appear.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: deps are reset triggers, not reads
+	useEffect(() => {
+		setFailed(false);
+		setLoaded(false);
+	}, [item.thumbhash, thumbSrc]);
+	// Cached-image race only; load/error events ride the React props below.
 	useEffect(() => {
 		const image = imgRef.current;
-		if (!image) {
-			return;
-		}
-		if (image.complete) {
+		if (image?.complete && image.naturalWidth > 0) {
 			setLoaded(true);
-			return;
 		}
-		const onLoad = () => {
-			setLoaded(true);
-		};
-		image.addEventListener('load', onLoad);
-		return () => {
-			image.removeEventListener('load', onLoad);
-		};
+	}, []);
+
+	const onThumbError = useCallback(() => {
+		setFailed(true);
+	}, []);
+	const onThumbLoad = useCallback(() => {
+		setLoaded(true);
 	}, []);
 	const placeholder = useMemo(
 		() => thumbhashDataUrl(item.thumbhash),
 		[item.thumbhash]
 	);
-	const svg = isSvgItem(item);
-	const derivative: DerivativeName = svg ? 'svg' : scrub;
 	const video = isVideoItem(item);
 	const onTileClick = useCallback(
 		(event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -432,20 +496,29 @@ function GalleryTile({
 							width={Math.round(width)}
 						/>
 					) : null}
-					<img
-						alt=''
-						className={cn(
-							'absolute inset-0 h-full w-full transition-opacity',
-							svg ? 'bg-stage object-contain' : 'object-cover',
-							loaded ? 'opacity-100' : 'opacity-0'
-						)}
-						decoding='async'
-						height={Math.round(height)}
-						loading='lazy'
-						ref={imgRef}
-						src={mediaUrl(item.id, derivative)}
-						width={Math.round(width)}
-					/>
+					{/* Pending preview (thumb 404s until the job runs): hide the
+					    broken img and keep the ThumbHash/muted box beneath. */}
+					{failed ? null : (
+						<>
+							{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
+							<img
+								alt=''
+								className={cn(
+									'absolute inset-0 h-full w-full transition-opacity',
+									svg ? 'bg-stage object-contain' : 'object-cover',
+									loaded ? 'opacity-100' : 'opacity-0'
+								)}
+								decoding='async'
+								height={Math.round(height)}
+								loading='lazy'
+								onError={onThumbError}
+								onLoad={onThumbLoad}
+								ref={imgRef}
+								src={thumbSrc}
+								width={Math.round(width)}
+							/>
+						</>
+					)}
 					{video ? (
 						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
 							<IconPlayerPlay aria-hidden='true' className='size-3' />

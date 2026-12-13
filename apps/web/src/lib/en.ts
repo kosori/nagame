@@ -182,6 +182,8 @@ export const en = {
 			`${count} trashed (${bytes})`,
 		previewEligible: (count: number) =>
 			`${count} past the 30-day retention (auto-purge eligible)`,
+		previewError:
+			'Could not load the empty-trash preview. Counts are unavailable — retry before emptying.',
 		confirmLabel: 'Type "empty" to confirm',
 		confirmPlaceholder: 'empty',
 		emptyTrash: 'Empty trash permanently',

@@ -63,25 +63,35 @@ function applyPatch(
 				: item.source_url,
 		favorite:
 			typeof patch.favorite === 'boolean' ? patch.favorite : item.favorite,
-		tags: Array.isArray(patch.tags) ? (patch.tags as string[]) : item.tags,
+		tags: Array.isArray(patch.tags)
+			? (patch.tags as string[])
+			: Array.isArray(item.tags)
+				? item.tags
+				: [],
 		folder_ids: Array.isArray(patch.folder_ids)
 			? (patch.folder_ids as string[])
-			: item.folder_ids,
+			: Array.isArray(item.folder_ids)
+				? item.folder_ids
+				: [],
 	};
 }
 
 /** Seed an editable draft from an Item's current values. */
 function draftFrom(item: ItemResponse): ItemDraft {
 	return {
-		title: item.title,
+		title: typeof item.title === 'string' ? item.title : '',
 		notes: item.notes ?? null,
 		sourceUrl: item.source_url ?? null,
-		tags: [...item.tags],
-		folderIds: [...item.folder_ids],
+		tags: Array.isArray(item.tags) ? [...item.tags] : [],
+		folderIds: Array.isArray(item.folder_ids) ? [...item.folder_ids] : [],
 	};
 }
 
-type ItemInspectorProps = { item: ItemResponse };
+type ItemInspectorProps = {
+	item: ItemResponse;
+	/** Detail page hook: after trash succeeds, the host navigates away. */
+	onItemTrashed?: (itemId: string) => void;
+};
 
 /**
  * Single-Item Properties form (#12): Title/tags/Folders/notes/Favorite/
@@ -90,11 +100,13 @@ type ItemInspectorProps = { item: ItemResponse };
  * (#13, restore-as-was from the Trash view). Technical fields are
  * never sent in the patch (the service rejects them whole).
  */
-function ItemInspector({ item }: ItemInspectorProps) {
+function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 	const queryClient = useQueryClient();
 	const folders = useQuery(foldersQueryOptions());
 	const tagOptionsQuery = useQuery(tagsQueryOptions());
-	const tagOptions: TagOption[] = tagOptionsQuery.data ?? [];
+	const tagOptions: TagOption[] = Array.isArray(tagOptionsQuery.data)
+		? tagOptionsQuery.data
+		: [];
 	const [draft, setDraft] = useState<ItemDraft>(() => draftFrom(item));
 	const tagListId = useId().replace(/:/gu, '');
 	const [tagInput, setTagInput] = useState('');
@@ -147,6 +159,7 @@ function ItemInspector({ item }: ItemInspectorProps) {
 			void queryClient.invalidateQueries({ queryKey: detailKey });
 			void queryClient.invalidateQueries({ queryKey: ['trash.list'] });
 			void queryClient.invalidateQueries({ queryKey: ['trash.preview'] });
+			onItemTrashed?.(item.id);
 		},
 	});
 
@@ -351,7 +364,7 @@ function ItemInspector({ item }: ItemInspectorProps) {
 						{en.inspector.folders}
 					</legend>
 					<div className='flex max-h-48 flex-col gap-1 overflow-y-auto'>
-						{(folders.data ?? []).map((folder) => (
+						{(Array.isArray(folders.data) ? folders.data : []).map((folder) => (
 							<FolderCheckboxRow
 								checked={draft.folderIds.includes(folder.id)}
 								folderId={folder.id}
@@ -469,10 +482,12 @@ function TagDatalist({
 	id: string;
 	tagOptions: TagOption[];
 }) {
-	const values = tagOptions.flatMap((tag) => [
-		tag.name,
-		...(tag.aliases ?? []),
-	]);
+	const values = (Array.isArray(tagOptions) ? tagOptions : []).flatMap(
+		(tag) => [
+			typeof tag?.name === 'string' ? tag.name : '',
+			...(Array.isArray(tag?.aliases) ? tag.aliases : []),
+		]
+	);
 	return (
 		<datalist id={id}>
 			{values.map((value) => (
@@ -555,7 +570,10 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 			bulkMutation.mutate({
 				item_ids: itemIds,
 				add_tags: terms.map((term) =>
-					canonicalForTerm(tagOptionsQuery.data ?? [], term)
+					canonicalForTerm(
+						Array.isArray(tagOptionsQuery.data) ? tagOptionsQuery.data : [],
+						term
+					)
 				),
 			});
 		}
@@ -643,7 +661,7 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 						value={bulkFolderId}
 					>
 						<option value=''>{en.inspector.folders}</option>
-						{(folders.data ?? []).map((folder) => (
+						{(Array.isArray(folders.data) ? folders.data : []).map((folder) => (
 							<option key={folder.id} value={folder.id}>
 								{folder.path}
 							</option>
@@ -713,28 +731,35 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 type PanelProps = {
 	items: ItemResponse[];
 	onClearSelection?: () => void;
+	/** Forwarded to the single-Item form (detail page post-trash navigation). */
+	onItemTrashed?: (itemId: string) => void;
 };
 
 /**
  * Inspector body: placeholder (none), single-Item form (one), or the
  * multi-select aggregate (many) — never both forms at once (#12).
  */
-function InspectorPanel({ items, onClearSelection }: PanelProps) {
-	if (items.length === 0) {
+function InspectorPanel({
+	items,
+	onClearSelection,
+	onItemTrashed,
+}: PanelProps) {
+	const list = Array.isArray(items) ? items : [];
+	if (list.length === 0) {
 		return (
 			<p className='text-muted-foreground text-sm'>
 				{en.inspector.noSelection}
 			</p>
 		);
 	}
-	if (items.length === 1) {
-		const [item] = items;
+	if (list.length === 1) {
+		const [item] = list;
 		if (item) {
-			return <ItemInspector item={item} />;
+			return <ItemInspector item={item} onItemTrashed={onItemTrashed} />;
 		}
 	}
 	return (
-		<AggregateInspector items={items} onClearSelection={onClearSelection} />
+		<AggregateInspector items={list} onClearSelection={onClearSelection} />
 	);
 }
 

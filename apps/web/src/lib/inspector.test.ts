@@ -94,6 +94,73 @@ describe('malformed API fields (QA toLowerCase crash)', () => {
 		expect(canonicalForTerm(malformed, 'brand')).toBe('brand');
 		expect(tagSuggestions(malformed, 'pho')).toEqual([{ canonical: 'photo' }]);
 	});
+
+	it('tag lookups tolerate non-array aliases and a non-array tag list', () => {
+		const malformed = [
+			{ id: 'y', name: 'photo', aliases: 'wallpapers' },
+		] as unknown as Parameters<typeof canonicalForTerm>[0];
+		expect(canonicalForTerm(malformed, 'wallpapers')).toBe('wallpapers');
+		expect(tagSuggestions(malformed, 'pho')).toEqual([{ canonical: 'photo' }]);
+		const notAList = { id: 'z' } as unknown as Parameters<
+			typeof canonicalForTerm
+		>[0];
+		expect(canonicalForTerm(notAList, 'brand')).toBe('brand');
+		expect(tagSuggestions(notAList, 'pho')).toEqual([]);
+	});
+
+	it('aggregateSelection tolerates missing tags/folder_ids (e.tags crash)', () => {
+		const malformed = item({
+			tags: undefined as unknown as string[],
+			folder_ids: undefined as unknown as string[],
+		});
+		expect(aggregateSelection([malformed])).toEqual({
+			count: 1,
+			favorite: 'none',
+			tags: [],
+			commonTags: [],
+			folderIds: [],
+		});
+		const notAList = undefined as unknown as ItemResponse[];
+		expect(aggregateSelection(notAList).count).toBe(0);
+	});
+
+	it('buildItemPatch tolerates missing original tags/folder_ids', () => {
+		const malformed = item({
+			tags: undefined as unknown as string[],
+			folder_ids: undefined as unknown as string[],
+		});
+		expect(
+			buildItemPatch(malformed, {
+				title: 'Original title',
+				notes: null,
+				sourceUrl: null,
+				tags: [],
+				folderIds: [],
+			})
+		).toEqual({});
+	});
+
+	it('provenanceOrigins tolerates a non-array provenance payload', () => {
+		const malformed = item({
+			provenance: { origin_path: '/inbox/a.jpg' } as unknown as [],
+		});
+		expect(provenanceOrigins(malformed)).toEqual([]);
+	});
+
+	it('formatters tolerate non-finite sizes/durations', () => {
+		expect(formatBytes(Number.NaN)).toBe('0 B');
+		expect(formatBytes(undefined as unknown as number)).toBe('0 B');
+		expect(formatDuration(Number.NaN)).toBe('0:00');
+	});
+
+	it('previewKindFor does not call an undefined duration a video', () => {
+		const malformed = item({
+			ext: 'bin',
+			mime: undefined as unknown as string,
+			duration_ms: undefined as unknown as number,
+		});
+		expect(previewKindFor(malformed)).toBe('other');
+	});
 });
 
 describe('aggregateSelection', () => {
