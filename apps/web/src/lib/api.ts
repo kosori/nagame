@@ -39,6 +39,7 @@ import {
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { countsSignature, hasActiveLanes, nextPollMs } from './jobs';
 import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
 import { buildQueryAST, itemsQueryKey } from './search-params';
 
@@ -437,10 +438,54 @@ export function setupStatusQueryOptions() {
 	});
 }
 
+/** Per-Query poll tracker (#38): keyed by Query identity (stable per cache entry) so the interval callback — recomputed on renders/setOptions — counts each fetched poll once via dataUpdatedAt. */
+type PollTracker = {
+	dataUpdatedAt: number;
+	signature: string;
+	unchangedPolls: number;
+};
+
+const pollTrackers = new WeakMap<object, PollTracker>();
+
 /**
- * Jobs status (#15): polls every 2s only while a lane has queued or
- * running work, otherwise rests (no busy polling when idle/hidden —
- * TanStack also pauses refetch on hidden tabs by default).
+ * Next jobs poll delay (#38): `false` while hidden or idle; otherwise
+ * the lib/jobs backoff ladder, resetting when lane counts change.
+ */
+function jobsPollInterval(query: {
+	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
+}): number | false {
+	if (
+		typeof document !== 'undefined' &&
+		document.visibilityState === 'hidden'
+	) {
+		return false;
+	}
+	const { data } = query.state;
+	if (!hasActiveLanes(data?.lanes)) {
+		pollTrackers.delete(query);
+		return false;
+	}
+	let tracker = pollTrackers.get(query);
+	if (!tracker) {
+		tracker = { dataUpdatedAt: -1, signature: '', unchangedPolls: 0 };
+		pollTrackers.set(query, tracker);
+	}
+	if (query.state.dataUpdatedAt !== tracker.dataUpdatedAt) {
+		const signature = countsSignature(data?.lanes);
+		tracker.unchangedPolls =
+			signature === tracker.signature ? tracker.unchangedPolls + 1 : 0;
+		tracker.signature = signature;
+		tracker.dataUpdatedAt = query.state.dataUpdatedAt;
+	}
+	return nextPollMs({ active: true, unchangedPolls: tracker.unchangedPolls });
+}
+
+/**
+ * Jobs status (#15/#38): polls only while a lane has queued or running
+ * work, with 2s→15s backoff on stagnant polls; pauses explicitly when
+ * hidden (refetchIntervalInBackground: false + visibility guard), and
+ * rests entirely when idle. Shared by the Jobs page and the global
+ * JobsStatusWatcher (same key/cache entry — one fetch stream).
  */
 export function jobsStatusQueryOptions() {
 	return queryOptions({
@@ -452,13 +497,8 @@ export function jobsStatusQueryOptions() {
 			}
 			return data;
 		},
-		refetchInterval: (query) => {
-			const lanes = query.state.data?.lanes ?? [];
-			const active = lanes.some(
-				(lane) => (lane.counts.queued ?? 0) + (lane.counts.running ?? 0) > 0
-			);
-			return active ? 2000 : false;
-		},
+		refetchInterval: jobsPollInterval,
+		refetchIntervalInBackground: false,
 	});
 }
 
