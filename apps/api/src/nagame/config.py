@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    log_level: str = "INFO"
     database_url: str = "postgresql+psycopg://nagame:change-me@db:5432/nagame"
     library_path: str = "/var/lib/nagame/library"
     inbox_path: str = "/var/lib/nagame/inbox"

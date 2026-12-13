@@ -22,6 +22,7 @@ from nagame.config import Settings
 from nagame.imports import ensure_fits_in_free
 from nagame.ingest import ImportResult, InboxWatcher, execute_import
 from nagame.jobs import run_loop
+from nagame.logging_config import configure_logging
 from nagame.preview import PreviewCaps, register_preview_handler
 from nagame.trash import ensure_daily_purge_job, register_trash_purge_handler
 
@@ -126,6 +127,7 @@ def _inbox_loop(engine: Engine, library: Path, inbox: Path, poll_seconds: float)
 def main() -> None:
     """Run the light-lane loop: ingest/preview/poster kinds, never AI kinds."""
     settings = Settings()
+    configure_logging(settings.log_level)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     register_preview_handler(
         engine,

@@ -13,11 +13,13 @@ from sqlalchemy import create_engine
 
 from nagame.config import Settings
 from nagame.jobs import load_average_gate, run_loop
+from nagame.logging_config import configure_logging
 
 
 def main() -> None:
     """Run the AI-lane loop behind the configurable load gate."""
     settings = Settings()
+    configure_logging(settings.log_level)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     worker_id = f"worker-ai-{socket.gethostname()}-{os.getpid()}"
     gate = load_average_gate(settings.ai_max_load_average) if settings.ai_gate_enabled else None
