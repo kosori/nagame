@@ -24,6 +24,7 @@ def main() -> int:
     parser.add_argument("--count", type=int, default=50000)
     parser.add_argument("--seed", type=int, default=9)
     parser.add_argument("--reps", type=int, default=5)
+    parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument(
         "--database-url",
         default=os.environ.get("DATABASE_URL") or os.environ.get("TEST_DATABASE_URL") or "",
@@ -40,7 +41,7 @@ def main() -> int:
     engine = create_engine(args.database_url)
     try:
         stats = generate_synthetic(engine, args.count, seed=args.seed)
-        results = measure(engine, stats, reps=args.reps)
+        results = measure(engine, stats, reps=args.reps, warmup=args.warmup)
     finally:
         engine.dispose()
     print(
