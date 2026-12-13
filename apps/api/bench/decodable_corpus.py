@@ -58,9 +58,7 @@ def _image_bytes(rng: random.Random, kind: str, width: int, height: int) -> byte
     for _ in range(3):
         gain = rng.uniform(0.4, 1.0)
         offset = rng.randint(0, 90)
-        channels.append(
-            base.point(lambda v, g=gain, o=offset: max(0, min(255, int(v * g) + o)))
-        )
+        channels.append(base.point(lambda v, g=gain, o=offset: max(0, min(255, int(v * g) + o))))
     gradient = Image.merge("RGB", channels)
     noise = Image.frombytes("RGB", (tile, tile), rng.randbytes(tile * tile * 3))
     image = Image.blend(gradient, noise, alpha).resize((width, height), Image.BILINEAR)
@@ -158,9 +156,7 @@ def _migrate(database_url: str) -> None:
     command.upgrade(config, "head")
 
 
-def run(
-    source: Path, library: Path, engine: Any, manifest: dict[str, Any]
-) -> dict[str, Any]:
+def run(source: Path, library: Path, engine: Any, manifest: dict[str, Any]) -> dict[str, Any]:
     """Import the generated corpus via `execute_import` and reconcile counts."""
     load_before = [round(v, 2) for v in os.getloadavg()]
     started = time.perf_counter()
