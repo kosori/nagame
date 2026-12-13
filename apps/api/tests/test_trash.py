@@ -576,6 +576,127 @@ def test_clear_successor_is_recreated_by_throttled_self_heal(
     assert len(healed) == 1 and healed[0] not in (job.id, successor, recreated[0])
 
 
+def test_purge_crash_windows_rerun_converges(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28 (A1 protocol intact): crash after scrub / mid-rmtree / post-rmtree
+    each leave a retryable state; rerunning purge converges (missing dir
+    tolerated, row deleted)."""
+    scrub_id, rmtree_id, after_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    for item_id in (scrub_id, rmtree_id, after_id):
+        trash.trash_item(library_path, migrated_engine, item_id, now=now - timedelta(days=40))
+    dirs = {
+        item_id: item_dir(library_path, migrated_engine, item_id) for item_id in seeded["item_ids"]
+    }
+
+    # Window 1: crash after the registry scrub, before rmtree.
+    original_scrub = trash._scrub_board_refs
+
+    def scrub_then_crash(library: Path, item_id: str) -> None:
+        """Scrub for real, then die before the item lock/rmtree."""
+        original_scrub(library, item_id)
+        if item_id == scrub_id:
+            raise RuntimeError("crash after scrub")
+
+    monkeypatch.setattr(trash, "_scrub_board_refs", scrub_then_crash)
+    with pytest.raises(RuntimeError, match="crash after scrub"):
+        trash.purge_item(library_path, migrated_engine, scrub_id)
+    monkeypatch.setattr(trash, "_scrub_board_refs", original_scrub)
+    assert dirs[scrub_id].is_dir()
+    assert deleted_at_of(migrated_engine, scrub_id) is not None
+
+    # Window 2: crash mid-rmtree (files gone, empty dir + DB row remain).
+    real_rmtree = trash.shutil.rmtree
+
+    def partial_rmtree(target: Path, *_args: Any, **_kwargs: Any) -> None:
+        """Delete the files, then die leaving the directory behind."""
+        for path in Path(target).iterdir():
+            if path.is_file():
+                path.unlink()
+        raise RuntimeError("crash mid-rmtree")
+
+    monkeypatch.setattr(trash.shutil, "rmtree", partial_rmtree)
+    with pytest.raises(RuntimeError, match="crash mid-rmtree"):
+        trash.purge_item(library_path, migrated_engine, rmtree_id)
+    assert dirs[rmtree_id].is_dir()
+    assert deleted_at_of(migrated_engine, rmtree_id) is not None
+
+    # Window 3: crash after rmtree completed, before the DB delete.
+    def rmtree_then_crash(target: Path, *args: Any, **kwargs: Any) -> None:
+        """Remove the tree for real, then die before the DB transaction."""
+        real_rmtree(target, *args, **kwargs)
+        raise RuntimeError("crash after rmtree")
+
+    monkeypatch.setattr(trash.shutil, "rmtree", rmtree_then_crash)
+    with pytest.raises(RuntimeError, match="crash after rmtree"):
+        trash.purge_item(library_path, migrated_engine, after_id)
+    monkeypatch.setattr(trash.shutil, "rmtree", real_rmtree)
+    assert not dirs[after_id].exists()
+    assert deleted_at_of(migrated_engine, after_id) is not None
+
+    # Rerun every window to completion.
+    for item_id in (scrub_id, rmtree_id, after_id):
+        assert trash.purge_item(library_path, migrated_engine, item_id) == item_id
+        assert not dirs[item_id].exists()
+        with migrated_engine.connect() as conn:
+            assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+
+
+def test_verify_repair_reaps_unadoptable_orphan_dirs(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: dir-without-DB-row orphans that cannot be adopted are removed on
+    --repair and listed; valid unprojected dirs are adopted, DB-backed
+    corrupt dirs are rewritten — never reaped."""
+    valid_id, hash_id, db_backed_id = seeded["item_ids"]
+    valid_dir = item_dir(library_path, migrated_engine, valid_id)
+    hash_dir = item_dir(library_path, migrated_engine, hash_id)
+    db_backed_dir = item_dir(library_path, migrated_engine, db_backed_id)
+
+    # Valid but unprojected (crash between publish and DB insert).
+    with migrated_engine.begin() as conn:
+        conn.execute(text("DELETE FROM items WHERE id = :i"), {"i": valid_id})
+    # Hash-mismatch orphan: meta sha tampered, then the row deleted.
+    hash_meta = json.loads((hash_dir / "meta.json").read_text())
+    hash_meta["sha256"] = "0" * 64
+    (hash_dir / "meta.json").write_text(json.dumps(hash_meta))
+    with migrated_engine.begin() as conn:
+        conn.execute(text("DELETE FROM items WHERE id = :i"), {"i": hash_id})
+    # Corrupt orphan: partial-rmtree leftover with no row at all.
+    orphan_id = new_ulid()
+    orphan_dir = item_dir_for(library_path, "a" * 64, orphan_id)
+    orphan_dir.mkdir(parents=True)
+    (orphan_dir / "meta.json").write_text("{not json")
+    (orphan_dir / "original.png").write_bytes(png_bytes())
+    # DB-backed corrupt meta: row present, so repair rewrites instead.
+    (db_backed_dir / "meta.json").write_text("{not json")
+
+    scan = verify_library(library_path, engine=migrated_engine)
+    assert scan.ok is False
+    assert orphan_id in scan.orphan_dirs
+    assert hash_id in scan.orphan_dirs
+    assert valid_id in scan.unprojected and valid_id not in scan.orphan_dirs
+    assert db_backed_id in scan.corrupt_meta and db_backed_id not in scan.orphan_dirs
+
+    repaired = verify_library(library_path, engine=migrated_engine, repair=True)
+    assert not orphan_dir.exists()
+    assert not hash_dir.exists()
+    assert set(repaired.removed_orphans) == {orphan_id, hash_id}
+    assert repaired.orphan_dirs == []
+    # Adopted, not reaped.
+    assert valid_dir.is_dir()
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == valid_id)).first() is not None
+    # Rewritten from the DB, not reaped.
+    assert db_backed_dir.is_dir()
+    assert json.loads((db_backed_dir / "meta.json").read_text())["id"] == db_backed_id
+    assert repaired.ok is True
+
+
 def test_reimport_while_trashed_appends_provenance_and_stays_trashed(
     migrated_engine: Engine, library_path: Path, seeded: dict[str, Any], tmp_path: Path
 ) -> None:

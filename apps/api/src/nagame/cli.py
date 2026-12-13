@@ -122,7 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "adopt unprojected, re-project meta-ahead into the DB, rewrite "
-            "corrupt meta from the DB; conflicts stay untouched (exit 1)"
+            "corrupt meta from the DB, reap unadoptable orphan dirs (no DB row); "
+            "conflicts stay untouched (exit 1)"
         ),
     )
     sub.add_parser(
