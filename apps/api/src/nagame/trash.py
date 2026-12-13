@@ -30,7 +30,6 @@ Semantics (ticket #13 / spec #1):
   Owner sessions (never tokens); write tokens may trash/restore.
 """
 
-import json
 import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -44,10 +43,10 @@ from nagame import taxonomy
 from nagame.jobs import JobRecord, enqueue_job, get_job, register_handler
 from nagame.store import (
     item_dir_for,
-    load_registry,
+    item_lock,
+    mutate_item_meta_first,
+    mutate_registry,
     new_ulid,
-    save_registry,
-    write_item_meta_first,
 )
 from nagame.tables import (
     embeddings,
@@ -101,6 +100,13 @@ def _fetch_deleted_at(conn: Connection, item_id: str) -> datetime | None:
     return row["deleted_at"]
 
 
+def _item_db_seq(engine: Engine, item_id: str) -> int:
+    """Current projection meta_seq for an Item (read inside the item lock)."""
+    with engine.connect() as conn:
+        seq = conn.execute(select(items.c.meta_seq).where(items.c.id == item_id)).scalar()
+    return int(seq or 0)
+
+
 def _apply_deleted_at(
     library: Path,
     engine: Engine,
@@ -110,7 +116,12 @@ def _apply_deleted_at(
     actor: str | None,
     action: str,
 ) -> dict:
-    """Write `deleted_at` to meta.json (truth) first, then the projection + event."""
+    """Write `deleted_at` to meta.json (truth) first, then the projection + event.
+
+    Runs as an in-lock mutation closure: the already-in-target-state
+    check re-reads the fresh meta, so a concurrent trash/restore race
+    aborts instead of refreshing the purge clock or double-logging.
+    """
     library = Path(library)
     with engine.connect() as conn:
         row = conn.execute(select(items.c.sha256).where(items.c.id == item_id)).mappings().first()
@@ -118,13 +129,27 @@ def _apply_deleted_at(
             raise TrashNotFoundError(f"item not found: {item_id}")
         sha = str(row["sha256"])
     item_dir = item_dir_for(library, sha, item_id)
-    meta: dict[str, Any] = json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
-    meta["deleted_at"] = deleted_at.isoformat() if deleted_at is not None else None
 
-    def _project() -> None:
+    def _mutate(meta: dict[str, Any]) -> bool:
+        """Stamp deleted_at on the fresh meta; abort when already in state."""
+        if "id" not in meta:
+            raise TrashNotFoundError(f"meta.json missing for item {item_id}")
+        already = meta.get("deleted_at") is not None
+        if deleted_at is not None and already:
+            return False
+        if deleted_at is None and not already:
+            return False
+        meta["deleted_at"] = deleted_at.isoformat() if deleted_at is not None else None
+        return True
+
+    def _project(meta: dict[str, Any]) -> None:
         """Projection + event transaction, run after meta.json lands (S5)."""
         with engine.begin() as conn:
-            conn.execute(update(items).where(items.c.id == item_id).values(deleted_at=deleted_at))
+            conn.execute(
+                update(items)
+                .where(items.c.id == item_id)
+                .values(deleted_at=deleted_at, meta_seq=int(meta["meta_seq"]))
+            )
             conn.execute(
                 insert(events).values(
                     id=new_ulid(),
@@ -136,7 +161,13 @@ def _apply_deleted_at(
                 )
             )
 
-    write_item_meta_first(item_dir, meta, _project)
+    mutate_item_meta_first(
+        item_dir,
+        _mutate,
+        _project,
+        library=library,
+        db_seq=lambda: _item_db_seq(engine, item_id),
+    )
     return get_item_for_trash(engine, item_id)
 
 
@@ -245,25 +276,22 @@ def _scrub_board_refs(library: Path, item_id: str) -> None:
     `purge_item`'s transaction. The registry is rewritten only when
     something changed.
     """
-    registry = load_registry(Path(library))
-    boards = registry.get("boards") or []
-    changed = False
-    for board in boards:
-        if not isinstance(board, dict):
-            continue
-        entries = board.get("spots")
-        if not isinstance(entries, list):
-            continue
-        kept = [
-            entry
-            for entry in entries
-            if not (isinstance(entry, dict) and entry.get("item_id") == item_id)
-        ]
-        if len(kept) != len(entries):
-            board["spots"] = kept
-            changed = True
-    if changed:
-        save_registry(Path(library), registry)
+
+    def _scrub(registry: dict) -> None:
+        """Drop Board Spot entries for this Item (under the registry lock)."""
+        for board in registry.get("boards") or []:
+            if not isinstance(board, dict):
+                continue
+            entries = board.get("spots")
+            if not isinstance(entries, list):
+                continue
+            board["spots"] = [
+                entry
+                for entry in entries
+                if not (isinstance(entry, dict) and entry.get("item_id") == item_id)
+            ]
+
+    mutate_registry(Path(library), _scrub)
 
 
 def purge_item(
@@ -287,40 +315,44 @@ def purge_item(
     if row is None:
         raise TrashNotFoundError(f"item not found: {item_id}")
     sha = str(row["sha256"])
+    # Registry scrub first (its own lock, released), then the item lock
+    # spans rmtree + DB delete: atomic_write_json mkdirs dirs on write,
+    # so no meta writer may race the directory removal.
     _scrub_board_refs(library, item_id)
     target = item_dir_for(library, sha, item_id)
-    if target.exists():
-        shutil.rmtree(target)
-    with engine.begin() as conn:
-        # No stacks table exists yet: clear the opaque stack ref on siblings.
-        conn.execute(update(items).where(items.c.stack_id == item_id).values(stack_id=None))
-        # Real Spot shape (P9): purge closes the remembered-Spot window.
-        conn.execute(delete(spots).where(spots.c.item_id == item_id))
-        for table in (
-            item_tags,
-            item_folders,
-            item_ai_state,
-            embeddings,
-            item_text,
-            item_color_histograms,
-        ):
-            conn.execute(delete(table).where(table.c.item_id == item_id))
-        conn.execute(
-            update(jobs)
-            .where(jobs.c.item_id == item_id, jobs.c.state == "queued")
-            .values(state="cancelled", updated_at=moment)
-        )
-        conn.execute(
-            insert(events).values(
-                id=new_ulid(),
-                actor=actor,
-                action="item.purged",
-                item_id=item_id,
-                batch_id=None,
-                payload={"sha256": sha},
+    with item_lock(library, item_id):
+        if target.exists():
+            shutil.rmtree(target)
+        with engine.begin() as conn:
+            # No stacks table exists yet: clear the opaque stack ref on siblings.
+            conn.execute(update(items).where(items.c.stack_id == item_id).values(stack_id=None))
+            # Real Spot shape (P9): purge closes the remembered-Spot window.
+            conn.execute(delete(spots).where(spots.c.item_id == item_id))
+            for table in (
+                item_tags,
+                item_folders,
+                item_ai_state,
+                embeddings,
+                item_text,
+                item_color_histograms,
+            ):
+                conn.execute(delete(table).where(table.c.item_id == item_id))
+            conn.execute(
+                update(jobs)
+                .where(jobs.c.item_id == item_id, jobs.c.state == "queued")
+                .values(state="cancelled", updated_at=moment)
             )
-        )
-        conn.execute(delete(items).where(items.c.id == item_id))
+            conn.execute(
+                insert(events).values(
+                    id=new_ulid(),
+                    actor=actor,
+                    action="item.purged",
+                    item_id=item_id,
+                    batch_id=None,
+                    payload={"sha256": sha},
+                )
+            )
+            conn.execute(delete(items).where(items.c.id == item_id))
     return item_id
 
 

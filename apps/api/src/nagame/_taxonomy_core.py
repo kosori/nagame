@@ -5,7 +5,7 @@ constants, records, validation, registry/meta access, the canonical
 subtree walk, and `_apply_item_state`. `nagame.taxonomy` re-exports all.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,9 +17,10 @@ from sqlalchemy.engine import Connection
 from nagame.store import (
     item_dir_for,
     load_registry,
+    mutate_item_meta_first,
     new_ulid,
+    registry_lock,
     save_registry,
-    write_item_meta_first,
 )
 from nagame.tables import (
     events,
@@ -194,8 +195,15 @@ def _registry(library: Path) -> dict:
 
 
 def _save_registry(library: Path, registry: dict) -> None:
-    """Persist library.json atomically (registry is Folder/Tag truth)."""
-    save_registry(Path(library), registry)
+    """Persist library.json atomically (registry is Folder/Tag truth).
+
+    Leaf lock: the write itself runs under the registry flock. Callers
+    doing load-mutate-save should prefer `store.mutate_registry` so the
+    load is inside the lock too; this locked save remains the guard for
+    any direct caller.
+    """
+    with registry_lock(Path(library)):
+        save_registry(Path(library), registry)
 
 
 def _registry_folder(registry: dict, folder_id: str) -> dict | None:
@@ -344,6 +352,13 @@ def _current_tag_entries(conn: Connection, item_id: str) -> list[dict]:
     ]
 
 
+def _item_db_seq(engine: Engine, item_id: str) -> int:
+    """Current projection meta_seq for an Item (read inside the item lock)."""
+    with engine.connect() as conn:
+        seq = conn.execute(select(items.c.meta_seq).where(items.c.id == item_id)).scalar()
+    return int(seq or 0)
+
+
 def _apply_item_state(
     library: Path,
     engine: Engine,
@@ -353,44 +368,99 @@ def _apply_item_state(
     folder_ids: Sequence[str] | None = None,
     tag_entries: Sequence[Mapping[str, Any]] | None = None,
     provenance: Sequence[Mapping[str, Any]] | None = None,
+    mutate: Callable[[dict, Connection], Mapping[str, Any] | bool | None] | None = None,
     action: str | None = None,
     actor: str | None = None,
     batch_id: str | None = None,
     payload: Mapping[str, Any] | None = None,
 ) -> dict:
-    """Write one Item's meta.json (truth) first, then its DB projection."""
+    """Write one Item's meta.json (truth) first, then its DB projection.
+
+    The item lock is owned here (via `mutate_item_meta_first`): the meta
+    is re-read fresh inside the lock, `mutate(meta, conn)` runs against
+    that fresh meta (union/fill closures re-read DB memberships there),
+    explicit sets apply on top, referenced Folder/Tag ids are
+    re-validated against the DB inside the closure (a concurrent
+    delete raises TaxonomyNotFoundError before anything is written),
+    seq bumps to max(disk, DB) + 1, meta lands, then the projection
+    (scalars + meta_seq, membership replaces, event) commits.
+
+    `mutate` returns DB scalar values to project, or False to abort the
+    write entirely (idempotent no-ops). Special returned keys (popped,
+    never projected as columns): `_replace_folders` / `_replace_tags`
+    ask for membership replacement from the mutated meta, `_payload`
+    merges into the event payload.
+    """
     library = Path(library)
     with engine.connect() as conn:
         row = _fetch_item(conn, item_id)
-    meta = _read_meta(library, row)
-    values: dict[str, Any] = dict(scalar_values or {})
-    if values:
-        meta.update(values)
-    if folder_ids is not None:
-        meta["folder_ids"] = list(folder_ids)
-        values["folder_ids"] = list(folder_ids)
-    if tag_entries is not None:
-        meta["tags"] = [dict(e) for e in tag_entries]
-    if provenance is not None:
-        meta["provenance"] = [dict(p) for p in provenance]
-        values["provenance"] = [dict(p) for p in provenance]
+    item_dir = _meta_path(library, row).parent
+    holder: dict[str, Any] = {"values": {}, "payload": {}, "folders": False, "tags": False}
 
-    def _project() -> None:
-        """DB projection transaction, run after meta.json lands (S5)."""
-        with engine.begin() as conn:
-            if values:
-                conn.execute(update(items).where(items.c.id == item_id).values(**values))
+    def _mutate(meta: dict) -> bool:
+        """Fresh-meta closure: user mutate, explicit sets, id re-validation."""
+        if "id" not in meta:
+            raise TaxonomyError(f"meta.json missing for item {item_id}")
+        values: dict[str, Any] = {}
+        with engine.connect() as conn:
+            if mutate is not None:
+                extra = mutate(meta, conn)
+                if extra is False:
+                    return False
+                extra_map: Mapping[str, Any] = extra if isinstance(extra, Mapping) else {}
+                for key, val in extra_map.items():
+                    if key == "_replace_folders":
+                        holder["folders"] = bool(val)
+                    elif key == "_replace_tags":
+                        holder["tags"] = bool(val)
+                    elif key == "_payload":
+                        holder["payload"] = dict(val or {})
+                    else:
+                        values[key] = val
+            if scalar_values:
+                meta.update(scalar_values)
+                values.update(scalar_values)
             if folder_ids is not None:
-                conn.execute(delete(item_folders).where(item_folders.c.item_id == item_id))
                 for fid in folder_ids:
+                    _fetch_folder(conn, str(fid))
+                meta["folder_ids"] = [str(f) for f in folder_ids]
+                values["folder_ids"] = [str(f) for f in folder_ids]
+                holder["folders"] = True
+            elif holder["folders"]:
+                for fid in meta.get("folder_ids", []):
+                    _fetch_folder(conn, str(fid))
+            if tag_entries is not None:
+                for entry in tag_entries:
+                    _fetch_tag(conn, str(entry["tag_id"]))
+                meta["tags"] = [dict(e) for e in tag_entries]
+                holder["tags"] = True
+            elif holder["tags"]:
+                for entry in meta.get("tags", []):
+                    _fetch_tag(conn, str(entry["tag_id"]))
+            if provenance is not None:
+                meta["provenance"] = [dict(p) for p in provenance]
+                values["provenance"] = [dict(p) for p in provenance]
+        holder["values"] = values
+        return True
+
+    def _project(meta: dict) -> None:
+        """DB projection transaction, run after meta.json lands (S5)."""
+        values: dict[str, Any] = {**holder["values"], "meta_seq": int(meta["meta_seq"])}
+        if holder["folders"]:
+            values["folder_ids"] = list(meta.get("folder_ids", []))
+        with engine.begin() as conn:
+            conn.execute(update(items).where(items.c.id == item_id).values(**values))
+            if holder["folders"]:
+                conn.execute(delete(item_folders).where(item_folders.c.item_id == item_id))
+                for fid in meta.get("folder_ids", []):
                     conn.execute(
                         pg_insert(item_folders)
-                        .values(item_id=item_id, folder_id=fid)
+                        .values(item_id=item_id, folder_id=str(fid))
                         .on_conflict_do_nothing()
                     )
-            if tag_entries is not None:
+            if holder["tags"]:
                 conn.execute(delete(item_tags_table).where(item_tags_table.c.item_id == item_id))
-                for entry in tag_entries:
+                for entry in meta.get("tags", []):
                     conn.execute(
                         pg_insert(item_tags_table)
                         .values(
@@ -410,10 +480,16 @@ def _apply_item_state(
                         action=action,
                         item_id=item_id,
                         batch_id=batch_id,
-                        payload=dict(payload or {}),
+                        payload={**dict(payload or {}), **holder["payload"]},
                     )
                 )
 
-    write_item_meta_first(_meta_path(library, row).parent, meta, _project)
+    mutate_item_meta_first(
+        item_dir,
+        _mutate,
+        _project,
+        library=library,
+        db_seq=lambda: _item_db_seq(engine, item_id),
+    )
     with engine.connect() as conn:
         return _fetch_item(conn, item_id)
