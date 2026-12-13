@@ -1,0 +1,59 @@
+name: Nightly ARM Playwright smoke
+
+# Nightly ARM smoke (#42), not a PR gate: runs the same 3 golden paths as
+# the PR smoke job in ci.yml (scripts/e2e-smoke.sh) on a GitHub-hosted
+# arm64 runner. Caveat: the GitHub arm64 VM != the target 2-core/11GiB
+# VPS — this catches the arch/chromium/glibc class of failures only, not
+# VPS contention/resource limits. The PR gate in ci.yml is unchanged.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-arm-e2e
+  cancel-in-progress: false
+
+jobs:
+  nightly-arm-e2e:
+    name: Nightly ARM Playwright smoke
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_USER: nagame
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: nagame_e2e
+        ports: [ 5432:5432 ]
+        options: >-
+          --health-cmd "pg_isready -U nagame -d nagame_e2e"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_e2e
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - run: bun install --frozen-lockfile
+      - run: cd apps/api && uv sync --frozen
+      # Browser binaries only; apt deps are never cached — `playwright
+      # install --with-deps` below still installs them every run.
+      - uses: actions/cache@v4
+        with:
+          path: apps/web/.e2e/browsers
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/web/package.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - run: cd apps/web && bunx playwright install --with-deps chromium
+      - run: bash scripts/e2e-smoke.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: apps/web/test-results
+          retention-days: 7
