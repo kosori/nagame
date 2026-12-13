@@ -60,7 +60,8 @@ docker run -d --name nagame-evidence-pg --shm-size=1gb \
 docker exec -i nagame-evidence-pg psql -U postgres -d nagame_evidence \
   -v ON_ERROR_STOP=1 < scripts/evidence/pgvector_gate.sql
 
-# 5. Adversarial preview containment (uses the pg container from step 4)
+# 5. Adversarial preview containment (uses the pg container from step 4;
+#    the huge.pdf cases additionally need poppler's pdftoppm on PATH)
 $PY scripts/evidence/preview_containment.py \
   --samples $NAGAME_EVIDENCE_CACHE/samples \
   --pg-container nagame-evidence-pg \

@@ -529,6 +529,54 @@ def test_pdf_page_one_raster_derivatives(
     assert (item_dir / "thumb512.webp").is_file()
 
 
+def _write_huge_pdf(path: Path) -> None:
+    """30-page PDF; each page is a 3000px-long-edge raster at 150dpi."""
+    page = gradient_image((3000, 2000))
+    page.save(path, "PDF", resolution=150.0, save_all=True, append_images=[page] * 29)
+
+
+@pytest.mark.skipif(not HAS_POPPLER, reason="pdftoppm not installed")
+def test_huge_pdf_contained_and_queue_drains(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """30pp 3000px PDF: preview done under caps; next queued item still drains."""
+    src = tmp_path / "huge.pdf"
+    _write_huge_pdf(src)
+    item_id = ingest_file(migrated_engine, library_path, src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    assert item_row(migrated_engine, item_id)["preview_status"] == "done"
+    row = item_row(migrated_engine, item_id)
+    item_dir = item_dir_for(library_path, row["sha256"], item_id)
+    assert max(derivative_dims(item_dir / "thumb512.webp")) == 512  # page-1 raster
+    assert (item_dir / "preview.webp").is_file()
+
+    nxt = tmp_path / "next.png"
+    gradient_image((200, 100)).save(nxt)
+    next_id = ingest_file(migrated_engine, library_path, nxt)
+    assert drain(migrated_engine, library_path)["state"] == "done"  # queue survives
+    assert item_row(migrated_engine, next_id)["preview_status"] == "done"
+
+
+@pytest.mark.skipif(not HAS_POPPLER, reason="pdftoppm not installed")
+def test_huge_pdf_starved_caps_fail_then_retry_succeeds(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Huge PDF under 32MB caps: contained failure; retry under normal caps succeeds."""
+    src = tmp_path / "huge.pdf"
+    _write_huge_pdf(src)
+    item_id = ingest_file(migrated_engine, library_path, src)
+
+    starved = PreviewCaps(timeout_seconds=30.0, memory_bytes=32 * 1024 * 1024)
+    assert drain(migrated_engine, library_path, caps=starved)["state"] == "failed"
+    assert item_row(migrated_engine, item_id)["preview_status"] == "failed"
+
+    job = retry_preview(migrated_engine, library_path, item_id)
+    assert job.state == "queued"
+    assert item_row(migrated_engine, item_id)["preview_status"] == "pending"
+    assert drain(migrated_engine, library_path)["state"] == "done"
+    assert item_row(migrated_engine, item_id)["preview_status"] == "done"
+
+
 # --- SVG through ingest ---
 
 

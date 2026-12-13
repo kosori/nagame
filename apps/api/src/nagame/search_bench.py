@@ -157,8 +157,17 @@ def _p95(values_ms: list[float]) -> float:
     return ordered[index]
 
 
-def _time_runs(fn: Any, reps: int) -> dict[str, Any]:
-    """Time `fn` `reps` times; return median/p95/max in ms."""
+def _time_runs(fn: Any, reps: int, warmup: int = 2) -> dict[str, Any]:
+    """Run `fn` `warmup` times untimed, then time `reps` steady-state runs.
+
+    Warmup timings are recorded under `warmup_ms` (cold values reported,
+    never hidden) but excluded from median/p95/max, which are steady-state.
+    """
+    warmup_runs: list[float] = []
+    for _ in range(warmup):
+        start = time.perf_counter()
+        fn()
+        warmup_runs.append((time.perf_counter() - start) * 1000)
     runs: list[float] = []
     for _ in range(reps):
         start = time.perf_counter()
@@ -169,6 +178,7 @@ def _time_runs(fn: Any, reps: int) -> dict[str, Any]:
         "p95_ms": round(_p95(runs), 2),
         "max_ms": round(max(runs), 2),
         "runs_ms": [round(r, 2) for r in runs],
+        "warmup_ms": [round(r, 2) for r in warmup_runs],
     }
 
 
@@ -183,8 +193,14 @@ def _ast(all_=None, scope=None) -> dict[str, Any]:
     }
 
 
-def measure(engine: Engine, stats: dict[str, Any], *, reps: int = 5) -> dict[str, Any]:
-    """Measure representative queries (search, keyword, tags, subtree, facets)."""
+def measure(
+    engine: Engine, stats: dict[str, Any], *, reps: int = 5, warmup: int = 2
+) -> dict[str, Any]:
+    """Measure representative queries (search, keyword, tags, subtree, facets).
+
+    Each query kind gets `warmup` untimed reps first; its p95/median/max
+    are steady-state, with cold `warmup_ms` reported alongside.
+    """
     root_id = stats["roots"][0]
 
     def first_page(ast: dict[str, Any]) -> None:
@@ -239,6 +255,7 @@ def measure(engine: Engine, stats: dict[str, Any], *, reps: int = 5) -> dict[str
     return {
         "count": stats["count"],
         "reps": reps,
+        "warmup": warmup,
         "slo_p95_ms": 300,
-        "queries": {name: _time_runs(fn, reps) for name, fn in queries.items()},
+        "queries": {name: _time_runs(fn, reps, warmup=warmup) for name, fn in queries.items()},
     }

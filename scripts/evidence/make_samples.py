@@ -6,6 +6,7 @@ Outputs (under --out):
   ocr/             60 text images at 1920x1080 (gates downscale from these)
   big50mp.jpg      ~50MP progressive JPEG built from a smooth gradient
   corrupt.jpg      truncated/garbage JPEG bytes
+  huge.pdf         30-page PDF, 3000px-long-edge pages (#21 containment case)
 
 Deterministic: every pattern derives from its index / a fixed-seed RNG.
 """
@@ -143,6 +144,13 @@ def big_jpeg(path: Path) -> None:
     Image.fromarray(arr).save(path, "JPEG", quality=80, progressive=True)
 
 
+def huge_pdf(path: Path) -> None:
+    """Write a 30-page PDF whose pages are 3000px rasters at 150dpi."""
+    page = Image.new("RGB", (3000, 2000), (220, 30, 30))
+    page.paste(Image.new("RGB", (750, 500), (30, 30, 220)), (0, 0))
+    page.save(path, "PDF", resolution=150.0, save_all=True, append_images=[page] * 29)
+
+
 def main() -> None:
     """Generate all sample corpora under --out."""
     ap = argparse.ArgumentParser()
@@ -165,6 +173,7 @@ def main() -> None:
 
     if not args.skip_big:
         big_jpeg(out / "big50mp.jpg")
+    huge_pdf(out / "huge.pdf")
     # Corrupt: valid SOI + truncated entropy garbage.
     (out / "corrupt.jpg").write_bytes(b"\xff\xd8\xff\xe0" + bytes(range(256)) * 8 + b"\xff\xd9")
     print(f"samples written to {out}")
