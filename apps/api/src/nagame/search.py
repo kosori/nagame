@@ -42,7 +42,7 @@ import base64
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -220,14 +220,21 @@ class SearchPage:
 
 @dataclass(frozen=True)
 class SmartFolderRecord:
-    """One persisted SmartFolder: name + canonical Query AST + cached count."""
+    """One persisted SmartFolder: name + canonical Query AST + cached count.
+
+    `live_count`/`count_stale` are computed on read (never persisted):
+    stale iff never refreshed or the live total moved from the cached one.
+    """
 
     id: str
     name: str
     query: dict[str, Any]
     cached_count: int | None = None
+    count_refreshed_at: Any = None
     created_at: Any = None
     updated_at: Any = None
+    live_count: int | None = None
+    count_stale: bool | None = None
 
 
 # --- AST migration stub, parsing, normalization --------------------------------
@@ -1107,8 +1114,44 @@ def _smart_record(row: Mapping[str, Any]) -> SmartFolderRecord:
         name=str(row["name"]),
         query=dict(row["query"]),
         cached_count=int(row["cached_count"]) if row.get("cached_count") is not None else None,
+        count_refreshed_at=row.get("count_refreshed_at"),
         created_at=row.get("created_at"),
         updated_at=row.get("updated_at"),
+    )
+
+
+def _is_count_stale(
+    cached_count: int | None, count_refreshed_at: Any, live_count: int | None
+) -> bool:
+    """Derived staleness: never refreshed, uncountable, or live moved from cached.
+
+    Deviation from the spec's TTL wording (#26): there is no write-on-GET
+    TTL refresh. Staleness is computed on read from the live total, and the
+    cached count moves only on explicit refresh (or creation).
+    """
+    return (
+        count_refreshed_at is None
+        or cached_count is None
+        or live_count is None
+        or live_count != cached_count
+    )
+
+
+def _live_count(engine: Engine, query: Mapping[str, Any] | QueryAST) -> int | None:
+    """Live total for a persisted AST (one count query), or None if unexecutable."""
+    try:
+        return search_items(engine, query, limit=1).total
+    except SearchError:
+        return None
+
+
+def _with_live_count(engine: Engine, record: SmartFolderRecord) -> SmartFolderRecord:
+    """Attach the computed live count + derived staleness to a record (read-only)."""
+    live = _live_count(engine, record.query)
+    return replace(
+        record,
+        live_count=live,
+        count_stale=_is_count_stale(record.cached_count, record.count_refreshed_at, live),
     )
 
 
@@ -1170,22 +1213,24 @@ def create_smart_folder(
             )
         )
         row = _fetch_smart_folder(conn, record_id)
-    return _smart_record(row)
+    return replace(_smart_record(row), live_count=page.total, count_stale=False)
 
 
 def get_smart_folder(engine: Engine, folder_id: str) -> SmartFolderRecord:
-    """SmartFolder by id."""
+    """SmartFolder by id (DB projection read; live/stale computed on read)."""
     with engine.connect() as conn:
-        return _smart_record(_fetch_smart_folder(conn, folder_id))
+        record = _smart_record(_fetch_smart_folder(conn, folder_id))
+    return _with_live_count(engine, record)
 
 
 def list_smart_folders(engine: Engine) -> list[SmartFolderRecord]:
-    """All SmartFolders in creation order."""
+    """All SmartFolders in creation order (DB projection reads, live counts on read)."""
     with engine.connect() as conn:
         rows = conn.execute(
             select(smart_folders).order_by(smart_folders.c.created_at, smart_folders.c.id)
         ).mappings()
-        return [_smart_record(dict(r)) for r in rows]
+        records = [_smart_record(dict(r)) for r in rows]
+    return [_with_live_count(engine, r) for r in records]
 
 
 def delete_smart_folder(library: Path, engine: Engine, folder_id: str) -> None:
@@ -1212,14 +1257,69 @@ def run_smart_folder(
     cursor: str | None = None,
     sort: str = "created_desc",
 ) -> SearchPage:
-    """Run a SmartFolder's persisted AST live; refreshes its cached count."""
+    """Run a SmartFolder's persisted AST live. Pure read: writes nothing.
+
+    The page total is the live count; the persisted cached count moves only
+    on explicit `refresh_smart_folder` (or creation), never on run.
+    """
     with engine.connect() as conn:
         row = _fetch_smart_folder(conn, folder_id)
-    page = search_items(engine, row["query"], limit=limit, cursor=cursor, sort=sort)
+    return search_items(engine, row["query"], limit=limit, cursor=cursor, sort=sort)
+
+
+def _persist_refreshed_count(
+    engine: Engine, folder_id: str, count: int, refreshed_at: datetime
+) -> None:
+    """DB projection write of a refreshed count (runs after the registry lands)."""
     with engine.begin() as conn:
         conn.execute(
             update(smart_folders)
             .where(smart_folders.c.id == folder_id)
-            .values(cached_count=page.total)
+            .values(cached_count=count, count_refreshed_at=refreshed_at, updated_at=refreshed_at)
         )
-    return page
+
+
+def refresh_smart_folder(library: Path, engine: Engine, folder_id: str) -> SmartFolderRecord:
+    """Explicitly refresh the cached count: registry first, DB projection second.
+
+    The live total is computed BEFORE the registry lock is taken (the lock
+    is never held across search execution), then persisted under the
+    registry lock. A crash between the two writes leaves the registry
+    ahead; `rebuild_index` converges the projection back to it.
+    """
+    with engine.connect() as conn:
+        row = _fetch_smart_folder(conn, folder_id)
+    live = search_items(engine, row["query"], limit=1).total
+    refreshed_at = datetime.now(UTC)
+
+    def _iso(value: object) -> object:
+        """ISO-8601 for datetimes, passthrough otherwise."""
+        return value.isoformat() if isinstance(value, datetime) else value
+
+    def _refresh(registry: dict) -> None:
+        """Update (or synthesize) the registry entry (in-lock)."""
+        entries = registry.get("smart_folders") or []
+        for entry in entries:
+            if isinstance(entry, dict) and str(entry.get("id")) == folder_id:
+                entry["cached_count"] = live
+                entry["count_refreshed_at"] = refreshed_at.isoformat()
+                entry["updated_at"] = refreshed_at.isoformat()
+                return
+        entries.append(
+            {
+                "id": folder_id,
+                "name": str(row["name"]),
+                "query": dict(row["query"]),
+                "cached_count": live,
+                "count_refreshed_at": refreshed_at.isoformat(),
+                "created_at": _iso(row.get("created_at")),
+                "updated_at": refreshed_at.isoformat(),
+            }
+        )
+        registry["smart_folders"] = entries
+
+    mutate_registry(Path(library), _refresh)
+    _persist_refreshed_count(engine, folder_id, live, refreshed_at)
+    with engine.connect() as conn:
+        fresh = _fetch_smart_folder(conn, folder_id)
+    return replace(_smart_record(fresh), live_count=live, count_stale=False)

@@ -692,6 +692,10 @@ export type SmartFolderCreateRequest = {
  * SmartFolderResponse
  *
  * One SmartFolder record.
+ *
+ * `count_stale` is derived on read (never persisted): true when the count
+ * was never refreshed or the live total differs from the cached one —
+ * the #26 deviation from the spec's TTL wording (no write-on-GET).
  */
 export type SmartFolderResponse = {
     /**
@@ -712,6 +716,18 @@ export type SmartFolderResponse = {
      * Cached Count
      */
     cached_count?: number | null;
+    /**
+     * Count Refreshed At
+     */
+    count_refreshed_at?: string | null;
+    /**
+     * Live Count
+     */
+    live_count?: number | null;
+    /**
+     * Count Stale
+     */
+    count_stale?: boolean;
     /**
      * Created At
      */
@@ -745,7 +761,7 @@ export type SmartFolderRunRequest = {
 /**
  * SmartFolderRunResponse
  *
- * SmartFolder run: the folder plus its live page.
+ * SmartFolder run: the folder plus its live page (`live_count` mirrors `total`).
  */
 export type SmartFolderRunResponse = {
     /**
@@ -760,6 +776,10 @@ export type SmartFolderRunResponse = {
      * Next Cursor
      */
     next_cursor?: string | null;
+    /**
+     * Live Count
+     */
+    live_count: number;
     smart_folder: SmartFolderResponse;
 };
 
@@ -1752,6 +1772,36 @@ export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses = {
 };
 
 export type GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse = GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses[keyof GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponses];
+
+export type RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostData = {
+    body?: never;
+    path: {
+        /**
+         * Smart Folder Id
+         */
+        smart_folder_id: string;
+    };
+    query?: never;
+    url: '/smart-folders/{smart_folder_id}/refresh';
+};
+
+export type RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostError = RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostErrors[keyof RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostErrors];
+
+export type RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: SmartFolderResponse;
+};
+
+export type RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponse = RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponses[keyof RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponses];
 
 export type RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData = {
     body: SmartFolderRunRequest;

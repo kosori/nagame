@@ -215,6 +215,7 @@ def serialize_registry(
     tags: Sequence[Mapping] = (),
     tag_groups: Sequence[Mapping] = (),
     smart_folders: Sequence[Mapping] = (),
+    boards: Sequence[Mapping] = (),
 ) -> dict:
     """Canonical registry dict from row mappings (the one registry serializer).
 
@@ -227,6 +228,32 @@ def serialize_registry(
     def _iso(value: object) -> object:
         """ISO-8601 for datetimes, passthrough otherwise."""
         return value.isoformat() if isinstance(value, datetime) else value
+
+    def _float(value: object) -> float | None:
+        """Float for spot geometry/crop values, None passthrough."""
+        return None if value is None else float(value)  # type: ignore[arg-type]
+
+    def _spot(spot: Mapping) -> dict:
+        """One Spot registry entry mirroring the `spots` table columns."""
+        return {
+            "id": str(spot["id"]),
+            "board_id": str(spot["board_id"]) if spot.get("board_id") else None,
+            "item_id": str(spot["item_id"]) if spot.get("item_id") else None,
+            "type": str(spot["type"]),
+            "x": _float(spot.get("x")),
+            "y": _float(spot.get("y")),
+            "w": _float(spot.get("w")),
+            "h": _float(spot.get("h")),
+            "z": int(spot.get("z") or 0),
+            "crop_x": _float(spot.get("crop_x")),
+            "crop_y": _float(spot.get("crop_y")),
+            "crop_w": _float(spot.get("crop_w")),
+            "crop_h": _float(spot.get("crop_h")),
+            "text": spot.get("text"),
+            "remembered": bool(spot.get("remembered", False)),
+            "created_at": _iso(spot.get("created_at")),
+            "updated_at": _iso(spot.get("updated_at")),
+        }
 
     return {
         "schema_version": REGISTRY_VERSION,
@@ -267,7 +294,16 @@ def serialize_registry(
             }
             for s in smart_folders
         ],
-        "boards": [],
+        "boards": [
+            {
+                "id": str(b["id"]),
+                "name": str(b["name"]),
+                "created_at": _iso(b.get("created_at")),
+                "updated_at": _iso(b.get("updated_at")),
+                "spots": [_spot(s) for s in b.get("spots", [])],
+            }
+            for b in boards
+        ],
     }
 
 
