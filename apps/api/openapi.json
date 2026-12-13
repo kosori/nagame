@@ -995,13 +995,56 @@
         }
       }
     },
+    "/smart-folders/{smart_folder_id}/refresh": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Refresh Smart Folder Endpoint",
+        "description": "Explicitly refresh a SmartFolder's cached count (write scope; session CSRF).\n\nRegistry-first persist under the registry lock, then the DB projection;\na crash in between converges via rebuild (registry is the truth).",
+        "operationId": "refresh_smart_folder_endpoint_smart_folders__smart_folder_id__refresh_post",
+        "parameters": [
+          {
+            "name": "smart_folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Smart Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartFolderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/smart-folders/{smart_folder_id}/run": {
       "post": {
         "tags": [
           "search"
         ],
         "summary": "Run Smart Folder Endpoint",
-        "description": "Run a SmartFolder's persisted AST live: page + total + refreshed count.",
+        "description": "Run a SmartFolder's persisted AST live: pure read (never refreshes the count).",
         "operationId": "run_smart_folder_endpoint_smart_folders__smart_folder_id__run_post",
         "parameters": [
           {
@@ -2602,6 +2645,34 @@
             ],
             "title": "Cached Count"
           },
+          "count_refreshed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Refreshed At"
+          },
+          "live_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Count"
+          },
+          "count_stale": {
+            "type": "boolean",
+            "title": "Count Stale",
+            "default": false
+          },
           "created_at": {
             "anyOf": [
               {
@@ -2635,7 +2706,7 @@
           "query"
         ],
         "title": "SmartFolderResponse",
-        "description": "One SmartFolder record."
+        "description": "One SmartFolder record.\n\n`count_stale` is derived on read (never persisted): true when the count\nwas never refreshed or the live total differs from the cached one \u2014\nthe #26 deviation from the spec's TTL wording (no write-on-GET)."
       },
       "SmartFolderRunRequest": {
         "properties": {
@@ -2698,6 +2769,10 @@
             ],
             "title": "Next Cursor"
           },
+          "live_count": {
+            "type": "integer",
+            "title": "Live Count"
+          },
           "smart_folder": {
             "$ref": "#/components/schemas/SmartFolderResponse"
           }
@@ -2707,10 +2782,11 @@
         "required": [
           "items",
           "total",
+          "live_count",
           "smart_folder"
         ],
         "title": "SmartFolderRunResponse",
-        "description": "SmartFolder run: the folder plus its live page."
+        "description": "SmartFolder run: the folder plus its live page (`live_count` mirrors `total`)."
       },
       "TagResponse": {
         "properties": {
