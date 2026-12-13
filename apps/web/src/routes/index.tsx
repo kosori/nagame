@@ -850,6 +850,7 @@ function LibraryPage() {
 					) : (
 						<JustifiedGallery
 							focusItemId={focusItemIdFromState}
+							gallerySearch={rawSearch}
 							hasNextPage={results.hasNextPage}
 							isFetchingNextPage={results.isFetchingNextPage}
 							items={items}
