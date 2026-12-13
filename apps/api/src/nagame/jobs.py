@@ -39,7 +39,9 @@ DEFAULT_BACKOFF_BASE_SECONDS = 1.0
 MAX_BACKOFF_SECONDS = 3600.0
 
 LoadGate = Callable[[], bool]
-JobHandler = Callable[["JobRecord"], None]
+# Handlers may return a result (e.g. the trash purge's PurgeResult);
+# process_next ignores it, direct callers/tests may inspect it (#28).
+JobHandler = Callable[["JobRecord"], Any]
 
 
 class JobsError(ValueError):

@@ -461,23 +461,50 @@ def purge_all_trashed(
     return result.purged_ids
 
 
-def ensure_daily_purge_job(engine: Engine, *, now: datetime | None = None) -> JobRecord:
+def ensure_daily_purge_job(
+    engine: Engine,
+    *,
+    now: datetime | None = None,
+    exclude_job_id: str | None = None,
+    run_after: datetime | None = None,
+) -> JobRecord:
     """Return the pending `trash_purge` job, enqueueing one when none is pending.
 
     Scheduler seam for the daily job: the light worker calls this at
     startup and the handler re-schedules +24h on completion, so exactly
     one purge run is ever outstanding. No separate scheduler daemon.
+
+    `exclude_job_id` is the currently-running job itself (#28): without
+    it the handler's finally would always find its own running row and
+    never enqueue tomorrow's successor. `run_after` defers a newly
+    enqueued job (the handler passes +24h); startup seeding passes
+    nothing and keeps its immediate semantics.
     """
+    _ = _resolve_now(now)
+    stmt = (
+        select(jobs.c.id)
+        .where(jobs.c.kind == PURGE_KIND, jobs.c.state.in_(("queued", "running")))
+        .order_by(jobs.c.created_at, jobs.c.id)
+        .limit(1)
+    )
+    if exclude_job_id is not None:
+        stmt = stmt.where(jobs.c.id != exclude_job_id)
     with engine.connect() as conn:
-        pending = conn.execute(
-            select(jobs.c.id)
-            .where(jobs.c.kind == PURGE_KIND, jobs.c.state.in_(("queued", "running")))
-            .order_by(jobs.c.created_at, jobs.c.id)
-            .limit(1)
-        ).first()
+        pending = conn.execute(stmt).first()
     if pending is not None:
         return get_job(engine, str(pending[0]))
-    return enqueue_job(engine, PURGE_KIND, payload={"trigger": "daily"})
+    return enqueue_job(engine, PURGE_KIND, payload={"trigger": "daily"}, run_after=run_after)
+
+
+def _record_purge_result(engine: Engine, job: JobRecord, result: PurgeResult) -> None:
+    """Persist the handler result on the job row (#28: failures are recorded).
+
+    Merged into the running job's payload; `complete_job`/`fail_job`
+    never overwrite payload, so the record survives either outcome.
+    """
+    payload = {**(job.payload or {}), "purge_result": result.to_dict()}
+    with engine.begin() as conn:
+        conn.execute(update(jobs).where(jobs.c.id == job.id).values(payload=payload))
 
 
 def make_trash_purge_handler(
@@ -485,20 +512,42 @@ def make_trash_purge_handler(
     library: Path,
     *,
     now_provider: Callable[[], datetime] | None = None,
-) -> Callable[[JobRecord], None]:
-    """Build the jobs handler for kind=trash_purge bound to engine/library."""
+) -> Callable[[JobRecord], PurgeResult]:
+    """Build the jobs handler for kind=trash_purge bound to engine/library.
 
-    def handle(job: JobRecord) -> None:
-        """Purge Items past the 30-day retention, then schedule tomorrow's run."""
-        _ = job
+    The successor is enqueued in `finally` (#28) — excluding this job —
+    so the chain survives the purge raising, failing every attempt, or
+    the enqueue itself transiently failing (the worker's throttled
+    self-heal tick is the backstop for that last case). A purge
+    exception still propagates after the successor attempt, so the
+    jobs machinery retries/fails this job with `last_error` recorded.
+    Per-Item failures are isolated by `purge_eligible` and recorded
+    in the returned result (and on the job row), never raised here.
+    """
+
+    def handle(job: JobRecord) -> PurgeResult:
+        """Purge eligible Items, record the result, always chain tomorrow's run."""
         moment = now_provider() if now_provider is not None else datetime.now(UTC)
-        purge_eligible(library, engine, now=moment)
-        enqueue_job(
-            engine,
-            PURGE_KIND,
-            payload={"trigger": "daily"},
-            run_after=moment + timedelta(days=1),
-        )
+        try:
+            result = purge_eligible(library, engine, now=moment)
+            _record_purge_result(engine, job, result)
+            if result.failures:
+                logger.warning(
+                    "daily purge recorded %d per-item failure(s): %s",
+                    len(result.failures),
+                    result.failures,
+                )
+            return result
+        finally:
+            try:
+                ensure_daily_purge_job(
+                    engine,
+                    now=moment,
+                    exclude_job_id=job.id,
+                    run_after=moment + timedelta(days=1),
+                )
+            except Exception:  # noqa: BLE001 - never mask the purge outcome; tick heals
+                logger.exception("could not enqueue successor daily purge job")
 
     return handle
 
@@ -508,7 +557,7 @@ def register_trash_purge_handler(
     library: Path,
     *,
     now_provider: Callable[[], datetime] | None = None,
-) -> Callable[[JobRecord], None]:
+) -> Callable[[JobRecord], PurgeResult]:
     """Register (replacing any stub) the trash_purge handler in HANDLERS."""
     handler = make_trash_purge_handler(engine, library, now_provider=now_provider)
     register_handler(PURGE_KIND, handler)

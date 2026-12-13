@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from nagame import auth_service, trash
 from nagame.config import Settings
 from nagame.ingest import execute_import, verify_library
-from nagame.jobs import lane_for_kind, process_next
+from nagame.jobs import get_job, lane_for_kind, process_next, register_handler
 from nagame.main import create_app
 from nagame.search import search_items
 from nagame.store import item_dir_for, new_ulid
@@ -375,6 +375,118 @@ def test_purge_eligible_per_item_failure_does_not_stop_rest(
     assert retry.purged_ids == [first_id]
     assert retry.failures == {}
     assert not doomed_dir.exists()
+
+
+def _pending_purge_jobs(engine: Engine) -> list[str]:
+    """Ids of queued/running trash_purge jobs, oldest first."""
+    with engine.connect() as conn:
+        return [
+            str(v)
+            for v in conn.execute(
+                select(jobs.c.id)
+                .where(jobs.c.kind == "trash_purge", jobs.c.state.in_(("queued", "running")))
+                .order_by(jobs.c.created_at, jobs.c.id)
+            ).scalars()
+        ]
+
+
+def _drain_purge_job(engine: Engine, handler: Callable, *, now: datetime) -> Any:
+    """Process the light lane until the trash_purge job is done/failed (#28 chain)."""
+    moment = now
+    record = None
+    for _ in range(30):
+        claimed = process_next(
+            engine,
+            "light",
+            "worker-test",
+            handlers={"preview": lambda _job: None, "trash_purge": handler},
+            now=moment,
+            backoff_base_seconds=1.0,
+        )
+        if claimed is None:
+            break
+        if claimed.kind == "trash_purge":
+            record = claimed
+            if claimed.run_after is not None:
+                moment = claimed.run_after
+            if claimed.state in ("done", "failed"):
+                break
+    return record
+
+
+def test_ensure_daily_purge_job_excluding_current_enqueues_successor(
+    migrated_engine: Engine,
+) -> None:
+    """#28: dedupe excludes the running job itself, then dedupes the successor."""
+    current = trash.ensure_daily_purge_job(migrated_engine)
+    successor = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    assert successor.id != current.id
+    assert successor.kind == "trash_purge"
+    again = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    assert again.id == successor.id
+    assert _pending_purge_jobs(migrated_engine) == [current.id, successor.id] or set(
+        _pending_purge_jobs(migrated_engine)
+    ) == {current.id, successor.id}
+
+
+def test_handler_raises_three_times_failed_and_successor_pending(
+    migrated_engine: Engine, library_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#28: handler raising on every attempt fails the job, successor still queued."""
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+
+    def boom(*_args: Any, **_kwargs: Any) -> Any:
+        """Purge itself is down on every attempt."""
+        raise RuntimeError("purge down")
+
+    monkeypatch.setattr(trash, "purge_eligible", boom)
+    register_handler("trash_purge", handler)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+
+    assert record is not None and record.id == job.id
+    assert record.state == "failed"
+    assert record.attempts == 3
+    assert record.last_error is not None and "purge down" in record.last_error
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1
+    assert pending[0] != job.id
+    assert trash.ensure_daily_purge_job(migrated_engine).id == pending[0]
+
+
+def test_handler_records_per_item_failures_in_job_result(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: per-Item failures land in the handler result (job payload), rest purge."""
+    first_id, second_id, _live_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, first_id, now=now - timedelta(days=40))
+    trash.trash_item(library_path, migrated_engine, second_id, now=now - timedelta(days=39))
+
+    original_purge_item = trash.purge_item
+
+    def flaky_purge_item(library: Path, engine: Engine, item_id: str, **kwargs: Any) -> str:
+        """Fail only the oldest Item, delegate everything else."""
+        if item_id == first_id:
+            raise RuntimeError("boom-first")
+        return original_purge_item(library, engine, item_id, **kwargs)
+
+    monkeypatch.setattr(trash, "purge_item", flaky_purge_item)
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+    record = _drain_purge_job(migrated_engine, handler, now=now)
+
+    assert record is not None and record.id == job.id
+    assert record.state == "done"
+    result = get_job(migrated_engine, job.id).payload.get("purge_result", {})
+    assert result.get("purged_ids") == [second_id]
+    assert result.get("failures") == {first_id: "boom-first"}
+    # Successor was enqueued in finally despite the per-Item failure.
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1 and pending[0] != job.id
 
 
 def test_reimport_while_trashed_appends_provenance_and_stays_trashed(
