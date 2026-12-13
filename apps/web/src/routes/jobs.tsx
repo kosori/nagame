@@ -7,7 +7,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { itemAiStateQueryOptions, jobsStatusQueryOptions } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
-import { aiStateLabel, jobStateChips, laneSummary } from '@/lib/jobs';
+import {
+	aiStateLabel,
+	jobStateChips,
+	laneSummary,
+	liveSummary,
+} from '@/lib/jobs';
 
 type JobsSearch = { item?: string };
 
@@ -22,12 +27,12 @@ export const Route = createFileRoute('/jobs')({
 	component: JobsPage,
 });
 
-/** One lane card: state chips plus a polite one-sentence live summary. */
+/** One lane card: visible sentence summary plus state chips (no live region). */
 function LaneCard({ lane }: { lane: LaneStatusResponse }) {
 	return (
 		<section className='border-border rounded-panel border p-4'>
 			<h2 className='text-base font-semibold capitalize'>{lane.lane}</h2>
-			<p aria-live='polite' className='text-meta text-muted-foreground mt-1'>
+			<p className='text-meta text-muted-foreground mt-1'>
 				{laneSummary(lane)}
 			</p>
 			<div className='mt-3 flex flex-wrap gap-1.5'>
@@ -41,6 +46,24 @@ function LaneCard({ lane }: { lane: LaneStatusResponse }) {
 				))}
 			</div>
 		</section>
+	);
+}
+
+/**
+ * Lane cards under the page's single polite+atomic live region: joined
+ * lane summaries announced once per change (stagnant polls keep the
+ * identical text, so nothing re-announces).
+ */
+export function JobsLanes({ lanes }: { lanes: LaneStatusResponse[] }) {
+	return (
+		<div className='flex flex-col gap-3'>
+			<p aria-atomic='true' aria-live='polite' className='sr-only'>
+				{liveSummary(lanes)}
+			</p>
+			{lanes.map((lane) => (
+				<LaneCard key={lane.lane} lane={lane} />
+			))}
+		</div>
 	);
 }
 
@@ -142,11 +165,7 @@ function JobsPage() {
 			) : lanes.length === 0 ? (
 				<p className='text-muted-foreground text-sm'>{en.jobsPage.noLanes}</p>
 			) : (
-				<div className='flex flex-col gap-3'>
-					{lanes.map((lane) => (
-						<LaneCard key={lane.lane} lane={lane} />
-					))}
-				</div>
+				<JobsLanes lanes={lanes} />
 			)}
 			{search.item ? <ItemAiStateSection itemId={search.item} /> : null}
 		</main>

@@ -71,6 +71,16 @@ export function laneSummary(lane: LaneStatusResponse): string {
 	return `${lane.lane}: ${parts.join(', ')}${pausedNote}`;
 }
 
+/**
+ * Joined one-sentence-per-lane summary for the page-level live region.
+ * Pure/deterministic: a stagnant poll yields the identical string, so
+ * the DOM text node never changes and nothing re-announces.
+ */
+export function liveSummary(lanes: readonly LaneStatusResponse[]): string {
+	const list = Array.isArray(lanes) ? lanes : [];
+	return en.jobsPage.liveSummary(list.map((lane) => laneSummary(lane)));
+}
+
 /** Catalogue label for one `item_ai_state` status (pending reads as queued). */
 export function aiStateLabel(status: string): string {
 	switch (status) {

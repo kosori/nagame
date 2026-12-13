@@ -16,6 +16,11 @@
  *   --stage            —                   detail backdrop, slight blue-grey
  *   --muted-foreground oklch(0.556 0 0)    oklch(0.44 0 0): AA at small sizes
  *                                          (frame greys ~3.2-3.5:1 fail AA)
+ *   button focus ring  focus-visible:ring-3 / aria-invalid:ring-3 (upstream)
+ *                                          focus-visible:ring-2 / aria-invalid:ring-2
+ *                                          (frame 2px focus rings; --ring blue)
+ *   input focus ring   focus-visible:ring-3 / aria-invalid:ring-3 (upstream)
+ *                                          focus-visible:ring-2 / aria-invalid:ring-2
  *
  * Unchanged from upstream: all neutral surfaces/foregrounds/borders.
  * Light theme only in v1 — `.dark` values are kept dark-ready upstream

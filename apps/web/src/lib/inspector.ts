@@ -1,4 +1,5 @@
-import type { ItemResponse } from '@nagame/api-client';
+import type { FolderResponse, ItemResponse } from '@nagame/api-client';
+import { en } from './en';
 
 /**
  * Pure inspector/QuickLook state logic (#12): responsive mode breakpoints,
@@ -130,15 +131,44 @@ export type SelectionAggregate = {
 	favorite: 'all' | 'none' | 'mixed';
 	tags: { name: string; count: number }[];
 	commonTags: string[];
+	/** Combined Folder ids in first-seen order (compat; see `folders`). */
 	folderIds: string[];
+	/** Combined Folders: catalogue path (id fallback when unknown), count-desc. */
+	folders: { id: string; path: string; count: number }[];
+	commonFolderIds: string[];
 };
 
-/** Combine selected Items into the aggregate inspector summary. */
+/** Catalogue path per Folder id; malformed rows fall back to the id itself. */
+function folderPathById(
+	folders: readonly Pick<FolderResponse, 'id' | 'path'>[]
+): Map<string, string> {
+	const paths = new Map<string, string>();
+	for (const folder of Array.isArray(folders) ? folders : []) {
+		if (!folder || typeof folder !== 'object') {
+			continue;
+		}
+		if (typeof folder.id === 'string' && folder.id) {
+			paths.set(
+				folder.id,
+				typeof folder.path === 'string' && folder.path ? folder.path : folder.id
+			);
+		}
+	}
+	return paths;
+}
+
+/**
+ * Combine selected Items into the aggregate inspector summary. `folders`
+ * is the catalogue list used to resolve display paths; unknown ids fall
+ * back to the id as their own path so no membership is silently dropped.
+ */
 export function aggregateSelection(
-	items: readonly Pick<ItemResponse, 'favorite' | 'tags' | 'folder_ids'>[]
+	items: readonly Pick<ItemResponse, 'favorite' | 'tags' | 'folder_ids'>[],
+	folders: readonly Pick<FolderResponse, 'id' | 'path'>[] = []
 ): SelectionAggregate {
 	const list = Array.isArray(items) ? items : [];
 	const tagCounts = new Map<string, number>();
+	const folderCounts = new Map<string, number>();
 	const folderIds: string[] = [];
 	let favoriteCount = 0;
 	for (const item of list) {
@@ -151,7 +181,9 @@ export function aggregateSelection(
 		for (const tag of asStringArray(item.tags)) {
 			tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 		}
-		for (const folderId of asStringArray(item.folder_ids)) {
+		// One count per Item per Folder (a duplicated id is one membership).
+		for (const folderId of new Set(asStringArray(item.folder_ids))) {
+			folderCounts.set(folderId, (folderCounts.get(folderId) ?? 0) + 1);
 			if (!folderIds.includes(folderId)) {
 				folderIds.push(folderId);
 			}
@@ -160,6 +192,15 @@ export function aggregateSelection(
 	const tags = [...tagCounts.entries()]
 		.map(([name, count]) => ({ name, count }))
 		.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+	const paths = folderPathById(folders);
+	const combinedFolders = [...folderCounts.entries()]
+		.map(([id, count]) => ({ id, path: paths.get(id) ?? id, count }))
+		.sort(
+			(a, b) =>
+				b.count - a.count ||
+				a.path.localeCompare(b.path) ||
+				a.id.localeCompare(b.id)
+		);
 	return {
 		count: list.length,
 		favorite:
@@ -176,6 +217,13 @@ export function aggregateSelection(
 						.filter((tag) => tag.count === list.length)
 						.map((tag) => tag.name),
 		folderIds,
+		folders: combinedFolders,
+		commonFolderIds:
+			list.length <= 1
+				? combinedFolders.map((folder) => folder.id)
+				: combinedFolders
+						.filter((folder) => folder.count === list.length)
+						.map((folder) => folder.id),
 	};
 }
 
@@ -323,7 +371,10 @@ function exifRows(media: ItemResponse['media']): TechnicalRow[] {
 			typeof value === 'number' ||
 			typeof value === 'boolean'
 		) {
-			rows.push({ label: `EXIF ${key}`, value: String(value) });
+			rows.push({
+				label: en.inspector.technicalLabels.exif(key),
+				value: String(value),
+			});
 		}
 	}
 	return rows;
@@ -331,22 +382,29 @@ function exifRows(media: ItemResponse['media']): TechnicalRow[] {
 
 /** Read-only Technical section rows: hash, dims, duration, size, EXIF, dates. */
 export function technicalRows(item: ItemResponse): TechnicalRow[] {
+	const labels = en.inspector.technicalLabels;
 	const rows: TechnicalRow[] = [
-		{ label: 'SHA-256', value: item.sha256 },
-		{ label: 'Type', value: `${item.mime} (${item.ext})` },
-		{ label: 'Size', value: formatBytes(item.size_bytes) },
-		{ label: 'Submitted filename', value: item.submitted_filename },
-		{ label: 'Preview status', value: item.preview_status },
-		{ label: 'Added', value: item.imported_at },
+		{ label: labels.sha256, value: item.sha256 },
+		{ label: labels.type, value: `${item.mime} (${item.ext})` },
+		{ label: labels.size, value: formatBytes(item.size_bytes) },
+		{ label: labels.submittedFilename, value: item.submitted_filename },
+		{ label: labels.previewStatus, value: item.preview_status },
+		{ label: labels.added, value: item.imported_at },
 	];
 	if (item.width !== null && item.height !== null) {
-		rows.push({ label: 'Dimensions', value: `${item.width} × ${item.height}` });
+		rows.push({
+			label: labels.dimensions,
+			value: `${item.width} × ${item.height}`,
+		});
 	}
 	if (typeof item.duration_ms === 'number') {
-		rows.push({ label: 'Duration', value: formatDuration(item.duration_ms) });
+		rows.push({
+			label: labels.duration,
+			value: formatDuration(item.duration_ms),
+		});
 	}
 	if (item.taken_at) {
-		rows.push({ label: 'Taken', value: item.taken_at });
+		rows.push({ label: labels.taken, value: item.taken_at });
 	}
 	rows.push(...exifRows(item.media));
 	return rows;

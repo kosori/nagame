@@ -119,6 +119,8 @@ describe('malformed API fields (QA toLowerCase crash)', () => {
 			tags: [],
 			commonTags: [],
 			folderIds: [],
+			folders: [],
+			commonFolderIds: [],
 		});
 		const notAList = undefined as unknown as ItemResponse[];
 		expect(aggregateSelection(notAList).count).toBe(0);
@@ -189,6 +191,76 @@ describe('aggregateSelection', () => {
 		]);
 		expect(aggregate.commonTags).toEqual(['blue']);
 		expect(aggregate.folderIds).toEqual(['f1', 'f2']);
+		// No Folder catalogue passed: ids are their own fallback paths.
+		expect(aggregate.folders).toEqual([
+			{ id: 'f1', path: 'f1', count: 2 },
+			{ id: 'f2', path: 'f2', count: 1 },
+		]);
+		// f1 is on 2 of 3 items (the third item has no Folders): none common.
+		expect(aggregate.commonFolderIds).toEqual([]);
+	});
+
+	it('aggregates combined Folders by catalogue path, count-desc then path', () => {
+		const folders = [
+			{ id: 'f1', path: '/refs' },
+			{ id: 'f2', path: '/refs/2026' },
+			{ id: 'f3', path: '/inbox' },
+		];
+		const aggregate = aggregateSelection(
+			[
+				item({ id: 'a', folder_ids: ['f1', 'f1', 'f2', 'f9'] }),
+				item({ id: 'b', folder_ids: ['f1', 'f3'] }),
+				item({ id: 'c', folder_ids: ['f1'] }),
+			],
+			folders
+		);
+		// f1 on all 3 (dup within a counts once); f9 unknown -> path is the id.
+		expect(aggregate.folders).toEqual([
+			{ id: 'f1', path: '/refs', count: 3 },
+			{ id: 'f3', path: '/inbox', count: 1 },
+			{ id: 'f2', path: '/refs/2026', count: 1 },
+			{ id: 'f9', path: 'f9', count: 1 },
+		]);
+		expect(aggregate.commonFolderIds).toEqual(['f1']);
+		// Compat field keeps first-seen order.
+		expect(aggregate.folderIds).toEqual(['f1', 'f2', 'f9', 'f3']);
+	});
+
+	it('treats every Folder as common for a single-item selection', () => {
+		const aggregate = aggregateSelection(
+			[item({ folder_ids: ['f2', 'f1'] })],
+			[
+				{ id: 'f1', path: '/refs' },
+				{ id: 'f2', path: '/inbox' },
+			]
+		);
+		expect(aggregate.folders).toEqual([
+			{ id: 'f2', path: '/inbox', count: 1 },
+			{ id: 'f1', path: '/refs', count: 1 },
+		]);
+		expect(aggregate.commonFolderIds).toEqual(['f2', 'f1']);
+	});
+
+	it('aggregateSelection tolerates a malformed Folder catalogue', () => {
+		const items = [item({ folder_ids: ['f1', 'f2'] })];
+		const malformed = [
+			{ id: 'f1' },
+			{ path: '/orphan' },
+			null,
+			{ id: 'f2', path: 42 },
+		] as unknown as Parameters<typeof aggregateSelection>[1];
+		// Missing/non-string paths fall back to the Folder id; id-less rows skip.
+		expect(aggregateSelection(items, malformed).folders).toEqual([
+			{ id: 'f1', path: 'f1', count: 1 },
+			{ id: 'f2', path: 'f2', count: 1 },
+		]);
+		const notAList = undefined as unknown as Parameters<
+			typeof aggregateSelection
+		>[1];
+		expect(aggregateSelection(items, notAList).folders).toEqual([
+			{ id: 'f1', path: 'f1', count: 1 },
+			{ id: 'f2', path: 'f2', count: 1 },
+		]);
 	});
 
 	it('reports uniform favorite states and handles empty selection', () => {
@@ -200,6 +272,8 @@ describe('aggregateSelection', () => {
 			tags: [],
 			commonTags: [],
 			folderIds: [],
+			folders: [],
+			commonFolderIds: [],
 		});
 	});
 });
