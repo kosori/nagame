@@ -240,7 +240,8 @@ def test_purge_eligible_only_after_30d_and_deletes_files_and_projection(
     assert (doomed_dir / "original.png").is_file()
 
     purged = trash.purge_eligible(library_path, migrated_engine, now=now)
-    assert purged == [old_id]
+    assert purged.purged_ids == [old_id]
+    assert purged.failures == {}
     assert not doomed_dir.exists()  # files + meta + derivatives gone
     with migrated_engine.begin() as conn:
         assert conn.execute(select(items).where(items.c.id == old_id)).first() is None
@@ -271,7 +272,7 @@ def test_purge_eligible_only_after_30d_and_deletes_files_and_projection(
     # Young trashed + live Items survive; purge is idempotent.
     assert deleted_at_of(migrated_engine, young_id) is not None
     assert deleted_at_of(migrated_engine, live_id) is None
-    assert trash.purge_eligible(library_path, migrated_engine, now=now) == []
+    assert trash.purge_eligible(library_path, migrated_engine, now=now).purged_ids == []
 
 
 def test_daily_purge_job_handler_and_scheduler_seam(
@@ -310,6 +311,70 @@ def test_daily_purge_job_handler_and_scheduler_seam(
     nxt = trash.ensure_daily_purge_job(migrated_engine)
     assert nxt.id != first.id
     assert nxt.run_after is not None and nxt.run_after > datetime.now(UTC)
+
+
+def test_boundary_exactly_30d_eligible_in_preview_and_purge(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: exactly-30d is eligible everywhere — one boundary source."""
+    item_id = seeded["item_ids"][0]
+    deleted = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+    moment = deleted + timedelta(days=30)
+    trash.trash_item(library_path, migrated_engine, item_id, now=deleted)
+
+    assert trash.is_purge_eligible(deleted, moment) is True
+    assert trash.is_purge_eligible(deleted, moment - timedelta(seconds=1)) is False
+    assert trash.is_purge_eligible(deleted, moment + timedelta(seconds=1)) is True
+
+    assert (
+        trash.purge_preview(migrated_engine, now=moment - timedelta(seconds=1))["eligible_count"]
+        == 0
+    )
+    assert trash.purge_preview(migrated_engine, now=moment)["eligible_count"] == 1
+
+    result = trash.purge_eligible(library_path, migrated_engine, now=moment)
+    assert result.purged_ids == [item_id]
+    assert result.failures == {}
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+
+
+def test_purge_eligible_per_item_failure_does_not_stop_rest(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: one Item's purge failure is collected; the rest still purge."""
+    first_id, second_id, _live_id = seeded["item_ids"]
+    now = datetime.now(UTC)
+    trash.trash_item(library_path, migrated_engine, first_id, now=now - timedelta(days=40))
+    trash.trash_item(library_path, migrated_engine, second_id, now=now - timedelta(days=39))
+    doomed_dir = item_dir(library_path, migrated_engine, first_id)
+
+    original_purge_item = trash.purge_item
+
+    def flaky_purge_item(library: Path, engine: Engine, item_id: str, **kwargs: Any) -> str:
+        """Fail only the oldest Item, delegate everything else."""
+        if item_id == first_id:
+            raise RuntimeError("boom-first")
+        return original_purge_item(library, engine, item_id, **kwargs)
+
+    monkeypatch.setattr(trash, "purge_item", flaky_purge_item)
+    result = trash.purge_eligible(library_path, migrated_engine, now=now)
+    assert result.purged_ids == [second_id]
+    assert result.failures == {first_id: "boom-first"}
+    # The failed Item survives intact for the next run; the rest are gone.
+    assert doomed_dir.is_dir()
+    assert deleted_at_of(migrated_engine, first_id) is not None
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == second_id)).first() is None
+
+    monkeypatch.setattr(trash, "purge_item", original_purge_item)
+    retry = trash.purge_eligible(library_path, migrated_engine, now=now)
+    assert retry.purged_ids == [first_id]
+    assert retry.failures == {}
+    assert not doomed_dir.exists()
 
 
 def test_reimport_while_trashed_appends_provenance_and_stays_trashed(

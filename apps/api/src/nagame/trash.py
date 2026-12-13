@@ -30,8 +30,10 @@ Semantics (ticket #13 / spec #1):
   Owner sessions (never tokens); write tokens may trash/restore.
 """
 
+import logging
 import shutil
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -61,6 +63,8 @@ from nagame.tables import (
     spots,
 )
 from nagame.taxonomy import TaxonomyNotFoundError
+
+logger = logging.getLogger(__name__)
 
 RETENTION_DAYS = 30
 PURGE_KIND = "trash_purge"
@@ -218,6 +222,31 @@ def purge_at_for(deleted_at: datetime) -> datetime:
     return deleted_at + timedelta(days=RETENTION_DAYS)
 
 
+def _aware(moment: datetime) -> datetime:
+    """Instant as aware UTC (naive stamps are read as UTC, never local)."""
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def is_purge_eligible(deleted_at: datetime, now: datetime) -> bool:
+    """Single purge boundary (#28): eligible iff purge_at <= now (exactly-30d counts)."""
+    return purge_at_for(_aware(deleted_at)) <= _aware(now)
+
+
+@dataclass
+class PurgeResult:
+    """Outcome of a bulk purge: purged ids plus per-Item failures (#28).
+
+    A failure for one Item is recorded here and never stops the rest.
+    """
+
+    purged_ids: list[str] = field(default_factory=list)
+    failures: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        """JSON-ready purge result (recorded on the daily job row)."""
+        return {"purged_ids": list(self.purged_ids), "failures": dict(self.failures)}
+
+
 def list_trash(engine: Engine, *, limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
     """One page of trashed Items (oldest first = purge soonest) plus the total."""
     with engine.connect() as conn:
@@ -238,31 +267,23 @@ def list_trash(engine: Engine, *, limit: int = 50, offset: int = 0) -> tuple[lis
     return [get_item_for_trash(engine, str(item_id)) for item_id in ids], total
 
 
-def _purge_cutoff(now: datetime) -> datetime:
-    """Items trashed before this instant are purge-eligible."""
-    return now - timedelta(days=RETENTION_DAYS)
-
-
 def purge_preview(engine: Engine, *, now: datetime | None = None) -> dict:
-    """Dry-run counts for empty-trash / the daily job: all trashed vs eligible."""
+    """Dry-run counts for empty-trash / the daily job: all trashed vs eligible (#28).
+
+    Eligibility is `is_purge_eligible` per row — the same boundary the
+    purge path uses, so preview and purge can never disagree.
+    """
     moment = _resolve_now(now)
-    cutoff = _purge_cutoff(moment)
     with engine.connect() as conn:
-        trashed_count, trashed_bytes = conn.execute(
-            select(func.count(), func.coalesce(func.sum(items.c.size_bytes), 0)).where(
-                items.c.deleted_at.is_not(None)
-            )
-        ).one()
-        eligible_count, eligible_bytes = conn.execute(
-            select(func.count(), func.coalesce(func.sum(items.c.size_bytes), 0)).where(
-                items.c.deleted_at.is_not(None), items.c.deleted_at < cutoff
-            )
-        ).one()
+        rows = conn.execute(
+            select(items.c.deleted_at, items.c.size_bytes).where(items.c.deleted_at.is_not(None))
+        ).all()
+    eligible = [(deleted, size) for deleted, size in rows if is_purge_eligible(deleted, moment)]
     return {
-        "trashed_count": int(trashed_count),
-        "trashed_bytes": int(trashed_bytes),
-        "eligible_count": int(eligible_count),
-        "eligible_bytes": int(eligible_bytes),
+        "trashed_count": len(rows),
+        "trashed_bytes": sum(int(size or 0) for _deleted, size in rows),
+        "eligible_count": len(eligible),
+        "eligible_bytes": sum(int(size or 0) for _deleted, size in eligible),
     }
 
 
@@ -357,16 +378,38 @@ def purge_item(
 
 
 def _trashed_item_ids(engine: Engine, *, eligible_only: bool, now: datetime) -> list[str]:
-    """Trashed Item ids, oldest first; eligible-only applies the 30d cutoff."""
+    """Trashed Item ids, oldest first; eligible-only applies `is_purge_eligible` (#28)."""
     stmt = (
-        select(items.c.id)
+        select(items.c.id, items.c.deleted_at)
         .where(items.c.deleted_at.is_not(None))
         .order_by(items.c.deleted_at, items.c.id)
     )
-    if eligible_only:
-        stmt = stmt.where(items.c.deleted_at < _purge_cutoff(now))
     with engine.connect() as conn:
-        return [str(v) for v in conn.execute(stmt).scalars()]
+        rows = conn.execute(stmt).all()
+    return [
+        str(item_id)
+        for item_id, deleted_at in rows
+        if not eligible_only or is_purge_eligible(deleted_at, now)
+    ]
+
+
+def _purge_item_ids(
+    library: Path,
+    engine: Engine,
+    item_ids: list[str],
+    *,
+    actor: str | None,
+    moment: datetime,
+) -> PurgeResult:
+    """Purge each Item in isolation (#28): failures collected, the rest continue."""
+    result = PurgeResult()
+    for item_id in item_ids:
+        try:
+            result.purged_ids.append(purge_item(library, engine, item_id, actor=actor, now=moment))
+        except Exception as exc:  # noqa: BLE001 - per-Item isolation is the point
+            result.failures[item_id] = str(exc) or repr(exc)
+            logger.exception("purge failed for item %s; continuing with the rest", item_id)
+    return result
 
 
 def purge_eligible(
@@ -375,13 +418,20 @@ def purge_eligible(
     *,
     actor: str | None = "system:trash_purge",
     now: datetime | None = None,
-) -> list[str]:
-    """Hard-delete every Item trashed more than 30 days ago. Returns purged ids."""
+) -> PurgeResult:
+    """Hard-delete every purge-eligible Item (30d boundary, #28).
+
+    Per-Item isolated: one failure is recorded in `result.failures`
+    and never stops the remaining Items from purging.
+    """
     moment = _resolve_now(now)
-    return [
-        purge_item(library, engine, item_id, actor=actor, now=moment)
-        for item_id in _trashed_item_ids(engine, eligible_only=True, now=moment)
-    ]
+    return _purge_item_ids(
+        library,
+        engine,
+        _trashed_item_ids(engine, eligible_only=True, now=moment),
+        actor=actor,
+        moment=moment,
+    )
 
 
 def purge_all_trashed(
@@ -391,12 +441,24 @@ def purge_all_trashed(
     actor: str | None = None,
     now: datetime | None = None,
 ) -> list[str]:
-    """Hard-delete every trashed Item regardless of age (Owner empty-trash)."""
+    """Hard-delete every trashed Item regardless of age (Owner empty-trash).
+
+    Per-Item isolated like `purge_eligible`, but the HTTP caller needs a
+    plain id list: any collected failure surfaces as one `TrashError`
+    after every Item has been attempted.
+    """
     moment = _resolve_now(now)
-    return [
-        purge_item(library, engine, item_id, actor=actor, now=moment)
-        for item_id in _trashed_item_ids(engine, eligible_only=False, now=moment)
-    ]
+    result = _purge_item_ids(
+        library,
+        engine,
+        _trashed_item_ids(engine, eligible_only=False, now=moment),
+        actor=actor,
+        moment=moment,
+    )
+    if result.failures:
+        failed = ", ".join(f"{item_id}: {error}" for item_id, error in result.failures.items())
+        raise TrashError(f"failed to purge {len(result.failures)} item(s): {failed}")
+    return result.purged_ids
 
 
 def ensure_daily_purge_job(engine: Engine, *, now: datetime | None = None) -> JobRecord:
