@@ -39,6 +39,7 @@ from nagame.store import (
     write_item_meta_first,
 )
 from nagame.tables import (
+    boards,
     embeddings,
     events,
     folders,
@@ -51,6 +52,7 @@ from nagame.tables import (
     jobs,
     models,
     smart_folders,
+    spots,
     tag_aliases,
     tag_group_members,
     tag_groups,
@@ -1180,8 +1182,25 @@ def _registry_from_db(engine: Engine) -> dict:
                 select(smart_folders).order_by(smart_folders.c.created_at, smart_folders.c.id)
             ).mappings()
         ]
+        board_rows = [
+            dict(r)
+            for r in conn.execute(
+                select(boards).order_by(boards.c.created_at, boards.c.id)
+            ).mappings()
+        ]
+        spots_by_board: dict[str, list[dict]] = {}
+        for r in conn.execute(
+            select(spots).order_by(spots.c.board_id, spots.c.z, spots.c.created_at, spots.c.id)
+        ).mappings():
+            spots_by_board.setdefault(str(r["board_id"]), []).append(dict(r))
+        for board in board_rows:
+            board["spots"] = spots_by_board.get(str(board["id"]), [])
     return serialize_registry(
-        folders=folder_rows, tags=tag_rows, tag_groups=group_rows, smart_folders=smart_rows
+        folders=folder_rows,
+        tags=tag_rows,
+        tag_groups=group_rows,
+        smart_folders=smart_rows,
+        boards=board_rows,
     )
 
 
@@ -1282,6 +1301,8 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
         ):
             conn.execute(delete(table))
         conn.execute(delete(jobs).where(jobs.c.kind == "preview"))
+        conn.execute(delete(spots))
+        conn.execute(delete(boards))
         conn.execute(delete(smart_folders))
         conn.execute(delete(items))
         conn.execute(delete(folders))
@@ -1333,7 +1354,9 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         )
                     )
 
+        item_ids: set[str] = set()
         for meta in metas:
+            item_ids.add(str(meta["id"]))
             conn.execute(
                 insert(items).values(
                     id=meta["id"],
@@ -1504,6 +1527,49 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         item_id=meta["id"],
                         payload={"item_id": meta["id"]},
                         state="queued",
+                    )
+                )
+        for board in registry.get("boards", []):
+            if not isinstance(board, dict) or not all(k in board for k in ("id", "name")):
+                result.errors.append(f"board malformed: {board!r}")
+                continue
+            conn.execute(
+                insert(boards).values(
+                    id=board["id"],
+                    name=board["name"],
+                    created_at=_parse_dt(board.get("created_at")) or _now(),
+                    updated_at=_parse_dt(board.get("updated_at")) or _now(),
+                )
+            )
+            for spot in board.get("spots", []):
+                if not isinstance(spot, dict) or not all(
+                    k in spot for k in ("id", "type", "x", "y", "w", "h")
+                ):
+                    result.errors.append(f"spot malformed: {spot!r}")
+                    continue
+                spot_item_id = spot.get("item_id")
+                if spot_item_id is not None and str(spot_item_id) not in item_ids:
+                    result.errors.append(f"{spot['id']}: unknown item {spot_item_id}")
+                    continue
+                conn.execute(
+                    insert(spots).values(
+                        id=spot["id"],
+                        board_id=board["id"],
+                        item_id=spot_item_id,
+                        type=spot["type"],
+                        x=spot["x"],
+                        y=spot["y"],
+                        w=spot["w"],
+                        h=spot["h"],
+                        z=spot.get("z", 0),
+                        crop_x=spot.get("crop_x"),
+                        crop_y=spot.get("crop_y"),
+                        crop_w=spot.get("crop_w"),
+                        crop_h=spot.get("crop_h"),
+                        text=spot.get("text"),
+                        remembered=bool(spot.get("remembered", False)),
+                        created_at=_parse_dt(spot.get("created_at")) or _now(),
+                        updated_at=_parse_dt(spot.get("updated_at")) or _now(),
                     )
                 )
         conn.execute(

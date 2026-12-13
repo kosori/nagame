@@ -6,6 +6,7 @@ identical bytes find the trashed Item by SHA, append SourceProvenance, and
 the Item stays trashed until an explicit restore surfaces the new origin.
 """
 
+import json
 import struct
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -14,17 +15,17 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, insert, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from nagame import auth_service, trash
 from nagame.config import Settings
-from nagame.ingest import execute_import
+from nagame.ingest import execute_import, verify_library
 from nagame.jobs import lane_for_kind, process_next
 from nagame.main import create_app
 from nagame.search import search_items
-from nagame.store import item_dir_for
-from nagame.tables import items, jobs
+from nagame.store import item_dir_for, new_ulid
+from nagame.tables import boards, items, jobs, spots
 from nagame.taxonomy import create_tag, update_item_metadata
 
 PASSWORD = "correct horse battery staple"
@@ -50,9 +51,10 @@ def clean_projection(migrated_engine: Engine) -> None:
     with migrated_engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE item_tags, item_folders, item_ai_state, embeddings, "
-                "item_text, tag_group_members, jobs, lane_controls, events, items, folders, "
-                "tags, tag_aliases, tag_groups, models RESTART IDENTITY CASCADE"
+                "TRUNCATE smart_folders, spots, boards, item_tags, item_folders, "
+                "item_ai_state, embeddings, item_text, tag_group_members, jobs, "
+                "lane_controls, events, items, folders, tags, tag_aliases, "
+                "tag_groups, models RESTART IDENTITY CASCADE"
             )
         )
 
@@ -140,6 +142,43 @@ def deleted_at_of(engine: Engine, item_id: str) -> datetime | None:
         return conn.execute(
             select(items.c.deleted_at).where(items.c.id == item_id)
         ).scalar_one_or_none()
+
+
+def test_purge_scrubs_board_spots_in_registry_and_projection(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """Purge drops the Item's Spot from registry (real shape) and DB (#26)."""
+    e = migrated_engine
+    item_id = seeded["item_ids"][0]
+    board_id, spot_id = new_ulid(), new_ulid()
+    with e.begin() as conn:
+        conn.execute(insert(boards).values(id=board_id, name="Mood"))
+        conn.execute(
+            insert(spots).values(
+                id=spot_id,
+                board_id=board_id,
+                item_id=item_id,
+                type="image",
+                x=0.1,
+                y=0.2,
+                w=0.3,
+                h=0.4,
+            )
+        )
+    # Regenerate library.json through the serializer path (real board shape).
+    (library_path / "library.json").unlink()
+    verify_library(library_path, engine=e, repair=True)
+    registry = json.loads((library_path / "library.json").read_text())
+    assert registry["boards"][0]["spots"][0]["item_id"] == item_id
+
+    trash.trash_item(library_path, e, item_id)
+    trash.purge_item(library_path, e, item_id)
+
+    registry = json.loads((library_path / "library.json").read_text())
+    assert registry["boards"][0]["spots"] == []
+    with e.connect() as conn:
+        assert conn.execute(select(spots.c.id)).scalars().all() == []
+        assert str(conn.execute(select(boards.c.id)).scalar_one()) == board_id
 
 
 # --- soft-delete / restore (service) ------------------------------------------

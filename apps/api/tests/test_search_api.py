@@ -217,6 +217,99 @@ def test_smart_folder_http_crud_run_and_csrf(
     assert client.post(f"/smart-folders/{record['id']}/run", json={}).status_code == 404
 
 
+def test_smart_folder_refresh_scopes_csrf_stale_and_pure_run(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    seeded_item: str,
+    migrated_engine: Engine,
+) -> None:
+    """#26: refresh is write+CSRF; stale computed on read; run never writes."""
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    headers = {"X-CSRF-Token": csrf}
+    created = client.post(
+        "/smart-folders",
+        json={"name": "Cabins", "query": query_ast("tags", ["cabin"])},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    record = created.json()
+    assert record["cached_count"] == 1 and record["live_count"] == 1
+    assert record["count_stale"] is False and record["count_refreshed_at"] is not None
+    sid = record["id"]
+
+    # 403 matrix: unauthenticated 401; read token 403; session without CSRF 403.
+    assert make_client().post(f"/smart-folders/{sid}/refresh").status_code == 401
+    read_raw = make_token(client, "read")["token"]
+    assert (
+        client.post(
+            f"/smart-folders/{sid}/refresh", headers={"Authorization": f"Bearer {read_raw}"}
+        ).status_code
+        == 403
+    )
+    assert client.post(f"/smart-folders/{sid}/refresh").status_code == 403
+
+    # Write token (Bearer, CSRF-exempt) refreshes fine.
+    write_raw = make_token(client, "write")["token"]
+    refreshed = client.post(
+        f"/smart-folders/{sid}/refresh", headers={"Authorization": f"Bearer {write_raw}"}
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["cached_count"] == 1 and refreshed.json()["count_stale"] is False
+
+    # Underlying change: stale flips on read; run stays pure (cached untouched).
+    now = datetime.now(UTC)
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            insert(items).values(
+                id=new_ulid(),
+                sha256="cd" * 32,
+                ext="jpg",
+                mime="image/jpeg",
+                size_bytes=5,
+                title="Second Cabin",
+                submitted_filename="cabin2.jpg",
+                filename_mismatch=False,
+                provenance=[],
+                media={},
+                folder_ids=[],
+                created_at=now,
+                imported_at=now,
+            )
+        )
+        conn.execute(
+            insert(item_tags).values(
+                item_id=conn.execute(
+                    text("SELECT id FROM items WHERE sha256 = :s"), {"s": "cd" * 32}
+                ).scalar_one(),
+                tag_id=conn.execute(text("SELECT id FROM tags WHERE name = 'cabin'")).scalar_one(),
+                source="user",
+                term_at_write="cabin",
+            )
+        )
+    fetched = client.get(f"/smart-folders/{sid}").json()
+    assert fetched["live_count"] == 2 and fetched["cached_count"] == 1
+    assert fetched["count_stale"] is True
+    assert client.get("/smart-folders").json()[0]["count_stale"] is True
+
+    run = client.post(f"/smart-folders/{sid}/run", json={})
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["total"] == 2 and body["live_count"] == 2
+    assert body["smart_folder"]["cached_count"] == 1  # run did not refresh
+    assert body["smart_folder"]["count_stale"] is True
+
+    # Session + CSRF refresh persists; unknown id 404s.
+    done = client.post(f"/smart-folders/{sid}/refresh", headers=headers)
+    assert done.status_code == 200, done.text
+    assert done.json()["cached_count"] == 2 and done.json()["count_stale"] is False
+    assert done.json()["count_refreshed_at"] is not None
+    assert client.post(f"/smart-folders/{new_ulid()}/refresh", headers=headers).status_code == 404
+
+
 def test_search_http_errors(
     make_client: Callable[..., TestClient],
     clean_auth_db: sessionmaker[Session],
