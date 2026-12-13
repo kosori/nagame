@@ -67,7 +67,7 @@ export type BulkItemsRequest = {
 /**
  * BulkItemsResponse
  *
- * POST /items/bulk result: the Items the ops were applied to.
+ * POST /items/bulk result: Items affected + the ONE batch event id (P11).
  */
 export type BulkItemsResponse = {
     /**
@@ -82,6 +82,10 @@ export type BulkItemsResponse = {
      * Favorite
      */
     favorite?: boolean | null;
+    /**
+     * Batch Id
+     */
+    batch_id: string;
 };
 
 /**
@@ -204,6 +208,40 @@ export type FacetsResponse = {
      * Source Domains
      */
     source_domains: Array<FacetEntry>;
+};
+
+/**
+ * FolderCreateRequest
+ *
+ * POST /folders body: Folder name + optional parent (None = root).
+ */
+export type FolderCreateRequest = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Parent Id
+     */
+    parent_id?: string | null;
+};
+
+/**
+ * FolderPatchRequest
+ *
+ * PATCH /folders/{id} body: rename (`name`) and/or move (`parent_id`).
+ *
+ * `parent_id` present-but-null moves to root; absent leaves parent alone.
+ */
+export type FolderPatchRequest = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Parent Id
+     */
+    parent_id?: string | null;
 };
 
 /**
@@ -1466,6 +1504,91 @@ export type ListFoldersEndpointFoldersGetResponses = {
 };
 
 export type ListFoldersEndpointFoldersGetResponse = ListFoldersEndpointFoldersGetResponses[keyof ListFoldersEndpointFoldersGetResponses];
+
+export type CreateFolderEndpointFoldersPostData = {
+    body: FolderCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/folders';
+};
+
+export type CreateFolderEndpointFoldersPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateFolderEndpointFoldersPostError = CreateFolderEndpointFoldersPostErrors[keyof CreateFolderEndpointFoldersPostErrors];
+
+export type CreateFolderEndpointFoldersPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: FolderResponse;
+};
+
+export type CreateFolderEndpointFoldersPostResponse = CreateFolderEndpointFoldersPostResponses[keyof CreateFolderEndpointFoldersPostResponses];
+
+export type DeleteFolderEndpointFoldersFolderIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Folder Id
+         */
+        folder_id: string;
+    };
+    query?: never;
+    url: '/folders/{folder_id}';
+};
+
+export type DeleteFolderEndpointFoldersFolderIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteFolderEndpointFoldersFolderIdDeleteError = DeleteFolderEndpointFoldersFolderIdDeleteErrors[keyof DeleteFolderEndpointFoldersFolderIdDeleteErrors];
+
+export type DeleteFolderEndpointFoldersFolderIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteFolderEndpointFoldersFolderIdDeleteResponse = DeleteFolderEndpointFoldersFolderIdDeleteResponses[keyof DeleteFolderEndpointFoldersFolderIdDeleteResponses];
+
+export type PatchFolderEndpointFoldersFolderIdPatchData = {
+    body: FolderPatchRequest;
+    path: {
+        /**
+         * Folder Id
+         */
+        folder_id: string;
+    };
+    query?: never;
+    url: '/folders/{folder_id}';
+};
+
+export type PatchFolderEndpointFoldersFolderIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PatchFolderEndpointFoldersFolderIdPatchError = PatchFolderEndpointFoldersFolderIdPatchErrors[keyof PatchFolderEndpointFoldersFolderIdPatchErrors];
+
+export type PatchFolderEndpointFoldersFolderIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: FolderResponse;
+};
+
+export type PatchFolderEndpointFoldersFolderIdPatchResponse = PatchFolderEndpointFoldersFolderIdPatchResponses[keyof PatchFolderEndpointFoldersFolderIdPatchResponses];
 
 export type ListSmartFoldersEndpointSmartFoldersGetData = {
     body?: never;

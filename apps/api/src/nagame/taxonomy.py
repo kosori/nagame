@@ -559,7 +559,7 @@ def delete_folder(library: Path, engine: Engine, folder_id: str) -> None:
 
 
 def add_item_to_folder(
-    library: Path, engine: Engine, item_id: str, folder_id: str
+    library: Path, engine: Engine, item_id: str, folder_id: str, *, batch_id: str | None = None
 ) -> list[FolderRecord]:
     """Add one M2M membership (idempotent); returns the Item's Folders."""
     with engine.connect() as conn:
@@ -573,13 +573,19 @@ def add_item_to_folder(
             item_id,
             folder_ids=[*current, folder_id],
             action="item.folder_added",
+            batch_id=batch_id,
             payload={"folder_id": folder_id},
         )
     return list_item_folders(engine, item_id)
 
 
 def remove_item_from_folder(
-    library: Path, engine: Engine, item_id: str, folder_id: str
+    library: Path,
+    engine: Engine,
+    item_id: str,
+    folder_id: str,
+    *,
+    batch_id: str | None = None,
 ) -> list[FolderRecord]:
     """Remove one M2M membership (idempotent); returns the Item's Folders."""
     with engine.connect() as conn:
@@ -592,13 +598,19 @@ def remove_item_from_folder(
             item_id,
             folder_ids=[f for f in current if f != folder_id],
             action="item.folder_removed",
+            batch_id=batch_id,
             payload={"folder_id": folder_id},
         )
     return list_item_folders(engine, item_id)
 
 
 def set_item_folders(
-    library: Path, engine: Engine, item_id: str, folder_ids: Iterable[str]
+    library: Path,
+    engine: Engine,
+    item_id: str,
+    folder_ids: Iterable[str],
+    *,
+    batch_id: str | None = None,
 ) -> list[FolderRecord]:
     """Replace an Item's Folder memberships (leaf Folders only, deduped)."""
     wanted: list[str] = []
@@ -608,7 +620,9 @@ def set_item_folders(
             _fetch_folder(conn, str(fid))
             if str(fid) not in wanted:
                 wanted.append(str(fid))
-    _apply_item_state(library, engine, item_id, folder_ids=wanted, action="item.folders_set")
+    _apply_item_state(
+        library, engine, item_id, folder_ids=wanted, action="item.folders_set", batch_id=batch_id
+    )
     return list_item_folders(engine, item_id)
 
 
@@ -1078,6 +1092,7 @@ def set_item_tags(
     *,
     source: str = "user",
     actor: str | None = None,
+    batch_id: str | None = None,
 ) -> list[str]:
     """Replace an Item's tags; aliases rewrite to canonical on write."""
     entries = resolve_or_create_tag_entries(library, engine, terms, source=source, actor=actor)
@@ -1088,6 +1103,7 @@ def set_item_tags(
         tag_entries=entries,
         action="item.tags_set",
         actor=actor,
+        batch_id=batch_id,
         payload={"tags": [e["name"] for e in entries]},
     )
     return list_item_tags(engine, item_id)
@@ -1101,6 +1117,7 @@ def add_item_tags(
     *,
     source: str = "user",
     actor: str | None = None,
+    batch_id: str | None = None,
 ) -> list[str]:
     """Union tags onto an Item (aliases rewrite to canonical on write)."""
     additions = resolve_or_create_tag_entries(library, engine, terms, source=source, actor=actor)
@@ -1116,6 +1133,7 @@ def add_item_tags(
         tag_entries=merged,
         action="item.tags_added",
         actor=actor,
+        batch_id=batch_id,
         payload={"added": [e["name"] for e in additions if e["tag_id"] not in have]},
     )
     return list_item_tags(engine, item_id)
@@ -1128,6 +1146,7 @@ def remove_item_tags(
     terms: Iterable[str],
     *,
     actor: str | None = None,
+    batch_id: str | None = None,
 ) -> list[str]:
     """Remove tags from an Item; alias terms remove their canonical tag."""
     with engine.connect() as conn:
@@ -1147,6 +1166,7 @@ def remove_item_tags(
             tag_entries=kept,
             action="item.tags_removed",
             actor=actor,
+            batch_id=batch_id,
         )
     return list_item_tags(engine, item_id)
 
@@ -1456,10 +1476,18 @@ def set_source_url(
 
 
 def set_favorite(
-    library: Path, engine: Engine, item_id: str, favorite: bool, *, actor: str | None = None
+    library: Path,
+    engine: Engine,
+    item_id: str,
+    favorite: bool,
+    *,
+    actor: str | None = None,
+    batch_id: str | None = None,
 ) -> dict:
     """Set the binary Favorite flag."""
-    return update_item_metadata(library, engine, item_id, {"favorite": favorite}, actor=actor)
+    return update_item_metadata(
+        library, engine, item_id, {"favorite": favorite}, actor=actor, batch_id=batch_id
+    )
 
 
 def toggle_favorite(
@@ -1469,6 +1497,34 @@ def toggle_favorite(
     with engine.connect() as conn:
         current = bool(_fetch_item(conn, item_id)["favorite"])
     return set_favorite(library, engine, item_id, not current, actor=actor)
+
+
+def record_bulk_batch(
+    engine: Engine,
+    batch_id: str,
+    *,
+    actor: str | None,
+    items: Sequence[Mapping[str, Any]],
+    ops: Mapping[str, Any],
+) -> None:
+    """Record ONE batch event for a bulk op (P11): before/after per Item.
+
+    The payload carries each Item's before/after {favorite, tags,
+    folder_ids} plus the applied ops — sufficient for v1.5
+    conflict-aware undo (execution itself is v1.5, not built here).
+    Per-op events written by the taxonomy ops share the same batch_id.
+    """
+    with engine.begin() as conn:
+        conn.execute(
+            insert(events).values(
+                id=new_ulid(),
+                actor=actor,
+                action="items.bulk_updated",
+                item_id=None,
+                batch_id=batch_id,
+                payload={"items": [dict(i) for i in items], "ops": dict(ops)},
+            )
+        )
 
 
 # --- Duplicate merge ------------------------------------------------------------

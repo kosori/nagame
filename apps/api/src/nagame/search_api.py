@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from nagame import search as search_service
+from nagame import taxonomy as taxonomy_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
 from nagame.deps import EngineDep
 from nagame.search import (
@@ -31,6 +32,7 @@ from nagame.tables import folders as folders_table
 from nagame.tables import item_tags as item_tags_table
 from nagame.tables import items as items_table
 from nagame.tables import tags as tags_table
+from nagame.taxonomy import TaxonomyError, TaxonomyNotFoundError
 
 SortName = Literal["created_desc", "created_asc", "title_desc", "title_asc"]
 
@@ -172,6 +174,27 @@ class FolderResponse(BaseModel):
     id: str
     name: str
     path: str
+    parent_id: str | None = None
+
+
+class FolderCreateRequest(BaseModel):
+    """POST /folders body: Folder name + optional parent (None = root)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=512)
+    parent_id: str | None = None
+
+
+class FolderPatchRequest(BaseModel):
+    """PATCH /folders/{id} body: rename (`name`) and/or move (`parent_id`).
+
+    `parent_id` present-but-null moves to root; absent leaves parent alone.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=512)
     parent_id: str | None = None
 
 
@@ -368,6 +391,85 @@ def list_folders_endpoint(
             )
             for row in rows
         ]
+
+
+def _folder_http_error(exc: Exception) -> HTTPException:
+    """Map taxonomy Folder errors: not-found 404, validation 422."""
+    if isinstance(exc, TaxonomyNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": str(exc)},
+        )
+    if isinstance(exc, TaxonomyError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "validation_error", "message": str(exc)},
+        )
+    raise exc
+
+
+def _folder_response(record: taxonomy_service.FolderRecord) -> FolderResponse:
+    """taxonomy FolderRecord -> response model."""
+    return FolderResponse(
+        id=record.id, name=record.name, path=record.path, parent_id=record.parent_id
+    )
+
+
+@router.post("/folders", response_model=FolderResponse, status_code=status.HTTP_201_CREATED)
+def create_folder_endpoint(
+    body: FolderCreateRequest,
+    request: Request,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> FolderResponse:
+    """Create a Folder (write scope; session callers need CSRF) (P7)."""
+    try:
+        record = taxonomy_service.create_folder(
+            _library_path(request), engine, body.name, body.parent_id
+        )
+    except TaxonomyError as exc:  # noqa: B904 - mapped below
+        raise _folder_http_error(exc) from exc
+    return _folder_response(record)
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderResponse)
+def patch_folder_endpoint(
+    folder_id: str,
+    body: FolderPatchRequest,
+    request: Request,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> FolderResponse:
+    """Rename and/or move a Folder; subtree paths follow (P7)."""
+    library = _library_path(request)
+    record: taxonomy_service.FolderRecord | None = None
+    try:
+        if "name" in body.model_fields_set and body.name is not None:
+            record = taxonomy_service.rename_folder(library, engine, folder_id, body.name)
+        if "parent_id" in body.model_fields_set:
+            record = taxonomy_service.move_folder(library, engine, folder_id, body.parent_id)
+        if record is None:
+            record = taxonomy_service.get_folder(engine, folder_id)
+    except TaxonomyError as exc:  # noqa: B904 - mapped below
+        raise _folder_http_error(exc) from exc
+    return _folder_response(record)
+
+
+@router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_folder_endpoint(
+    folder_id: str,
+    request: Request,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("write"))],
+    _csrf: Annotated[Principal, Depends(require_csrf_token)],
+) -> None:
+    """Delete an empty leaf Folder (write scope; session callers need CSRF) (P7)."""
+    try:
+        taxonomy_service.delete_folder(_library_path(request), engine, folder_id)
+    except TaxonomyError as exc:  # noqa: B904 - mapped below
+        raise _folder_http_error(exc) from exc
 
 
 @router.post(

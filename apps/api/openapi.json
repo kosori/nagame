@@ -681,6 +681,133 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Create Folder Endpoint",
+        "description": "Create a Folder (write scope; session callers need CSRF) (P7).",
+        "operationId": "create_folder_endpoint_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/folders/{folder_id}": {
+      "patch": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Patch Folder Endpoint",
+        "description": "Rename and/or move a Folder; subtree paths follow (P7).",
+        "operationId": "patch_folder_endpoint_folders__folder_id__patch",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Delete Folder Endpoint",
+        "description": "Delete an empty leaf Folder (write scope; session callers need CSRF) (P7).",
+        "operationId": "delete_folder_endpoint_folders__folder_id__delete",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/smart-folders": {
@@ -885,7 +1012,7 @@
           "items"
         ],
         "summary": "Bulk Items Endpoint",
-        "description": "Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).",
+        "description": "Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).\n\nRecords ONE batch event (P11) carrying per-Item before/after state\nfor v1.5 undo; the response returns its `batch_id`. Undo execution\nitself is v1.5 \u2014 not built here.",
         "operationId": "bulk_items_endpoint_items_bulk_post",
         "requestBody": {
           "content": {
@@ -1434,16 +1561,21 @@
               }
             ],
             "title": "Favorite"
+          },
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "item_ids",
-          "count"
+          "count",
+          "batch_id"
         ],
         "title": "BulkItemsResponse",
-        "description": "POST /items/bulk result: the Items the ops were applied to."
+        "description": "POST /items/bulk result: Items affected + the ONE batch event id (P11)."
       },
       "BulkTrashRequest": {
         "properties": {
@@ -1623,6 +1755,66 @@
         ],
         "title": "FacetsResponse",
         "description": "Facet counts over the exact filtered set (zero counts pruned)."
+      },
+      "FolderCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "FolderCreateRequest",
+        "description": "POST /folders body: Folder name + optional parent (None = root)."
+      },
+      "FolderPatchRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FolderPatchRequest",
+        "description": "PATCH /folders/{id} body: rename (`name`) and/or move (`parent_id`).\n\n`parent_id` present-but-null moves to root; absent leaves parent alone."
       },
       "FolderResponse": {
         "properties": {

@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchItemEndpointItemsItemIdPatch, restoreItemEndpointItemsItemIdRestorePost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, setupStatusAuthSetupStatusGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
-import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, SetupStatusAuthSetupStatusGetData, SetupStatusAuthSetupStatusGetResponse, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
+import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, createFolderEndpointFoldersPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteFolderEndpointFoldersFolderIdDelete, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchFolderEndpointFoldersFolderIdPatch, patchItemEndpointItemsItemIdPatch, restoreItemEndpointItemsItemIdRestorePost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, setupStatusAuthSetupStatusGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, CreateFolderEndpointFoldersPostData, CreateFolderEndpointFoldersPostError, CreateFolderEndpointFoldersPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteFolderEndpointFoldersFolderIdDeleteData, DeleteFolderEndpointFoldersFolderIdDeleteError, DeleteFolderEndpointFoldersFolderIdDeleteResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchFolderEndpointFoldersFolderIdPatchData, PatchFolderEndpointFoldersFolderIdPatchError, PatchFolderEndpointFoldersFolderIdPatchResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, SetupStatusAuthSetupStatusGetData, SetupStatusAuthSetupStatusGetResponse, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -414,6 +414,63 @@ export const listFoldersEndpointFoldersGetOptions = (options?: Options<ListFolde
     queryKey: listFoldersEndpointFoldersGetQueryKey(options)
 });
 
+/**
+ * Create Folder Endpoint
+ *
+ * Create a Folder (write scope; session callers need CSRF) (P7).
+ */
+export const createFolderEndpointFoldersPostMutation = (options?: Partial<Options<CreateFolderEndpointFoldersPostData>>): UseMutationOptions<CreateFolderEndpointFoldersPostResponse, CreateFolderEndpointFoldersPostError, Options<CreateFolderEndpointFoldersPostData>> => {
+    const mutationOptions: UseMutationOptions<CreateFolderEndpointFoldersPostResponse, CreateFolderEndpointFoldersPostError, Options<CreateFolderEndpointFoldersPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createFolderEndpointFoldersPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete Folder Endpoint
+ *
+ * Delete an empty leaf Folder (write scope; session callers need CSRF) (P7).
+ */
+export const deleteFolderEndpointFoldersFolderIdDeleteMutation = (options?: Partial<Options<DeleteFolderEndpointFoldersFolderIdDeleteData>>): UseMutationOptions<DeleteFolderEndpointFoldersFolderIdDeleteResponse, DeleteFolderEndpointFoldersFolderIdDeleteError, Options<DeleteFolderEndpointFoldersFolderIdDeleteData>> => {
+    const mutationOptions: UseMutationOptions<DeleteFolderEndpointFoldersFolderIdDeleteResponse, DeleteFolderEndpointFoldersFolderIdDeleteError, Options<DeleteFolderEndpointFoldersFolderIdDeleteData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteFolderEndpointFoldersFolderIdDelete({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Patch Folder Endpoint
+ *
+ * Rename and/or move a Folder; subtree paths follow (P7).
+ */
+export const patchFolderEndpointFoldersFolderIdPatchMutation = (options?: Partial<Options<PatchFolderEndpointFoldersFolderIdPatchData>>): UseMutationOptions<PatchFolderEndpointFoldersFolderIdPatchResponse, PatchFolderEndpointFoldersFolderIdPatchError, Options<PatchFolderEndpointFoldersFolderIdPatchData>> => {
+    const mutationOptions: UseMutationOptions<PatchFolderEndpointFoldersFolderIdPatchResponse, PatchFolderEndpointFoldersFolderIdPatchError, Options<PatchFolderEndpointFoldersFolderIdPatchData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await patchFolderEndpointFoldersFolderIdPatch({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const listSmartFoldersEndpointSmartFoldersGetQueryKey = (options?: Options<ListSmartFoldersEndpointSmartFoldersGetData>) => createQueryKey('listSmartFoldersEndpointSmartFoldersGet', options);
 
 /**
@@ -515,6 +572,10 @@ export const runSmartFolderEndpointSmartFoldersSmartFolderIdRunPostMutation = (o
  * Bulk Items Endpoint
  *
  * Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).
+ *
+ * Records ONE batch event (P11) carrying per-Item before/after state
+ * for v1.5 undo; the response returns its `batch_id`. Undo execution
+ * itself is v1.5 — not built here.
  */
 export const bulkItemsEndpointItemsBulkPostMutation = (options?: Partial<Options<BulkItemsEndpointItemsBulkPostData>>): UseMutationOptions<BulkItemsEndpointItemsBulkPostResponse, BulkItemsEndpointItemsBulkPostError, Options<BulkItemsEndpointItemsBulkPostData>> => {
     const mutationOptions: UseMutationOptions<BulkItemsEndpointItemsBulkPostResponse, BulkItemsEndpointItemsBulkPostError, Options<BulkItemsEndpointItemsBulkPostData>> = {

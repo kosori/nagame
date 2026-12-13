@@ -247,7 +247,11 @@ def test_bulk_favorite_tags_folders_and_missing_item(
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    assert response.json() == {"item_ids": ids, "count": 2, "favorite": True}
+    bulk_body = response.json()
+    assert (
+        bulk_body["item_ids"] == ids and bulk_body["count"] == 2 and bulk_body["favorite"] is True
+    )
+    assert bulk_body["batch_id"]  # P11: one batch event id
     for item_id in ids:
         body = client.get(f"/items/{item_id}").json()
         assert body["favorite"] is True
@@ -339,3 +343,46 @@ def test_metadata_writes_refuse_at_critical_disk(
     assert bulk.status_code == 507, bulk.text
     # Nothing was written.
     assert client.get(f"/items/{item_id}").json()["title"] != "X"
+
+
+def test_bulk_records_one_batch_event_with_before_after(
+    make_client: Callable[..., TestClient],
+    seeded: dict[str, Any],
+    migrated_engine: Engine,
+) -> None:
+    """P11: POST /items/bulk returns batch_id; ONE items.bulk_updated event."""
+    from sqlalchemy import select as _select
+
+    from nagame.tables import events
+
+    client = make_client()
+    headers = login(client)
+    item_ids = seeded["item_ids"]
+    response = client.post(
+        "/items/bulk",
+        json={"item_ids": item_ids, "favorite": True, "add_tags": ["wallpapers"]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["batch_id"]
+    with migrated_engine.connect() as conn:
+        batch_events = (
+            conn.execute(
+                _select(events).where(
+                    events.c.action == "items.bulk_updated", events.c.batch_id == body["batch_id"]
+                )
+            )
+            .mappings()
+            .all()
+        )
+    assert len(batch_events) == 1
+    payload = batch_events[0]["payload"]
+    assert payload["ops"]["favorite"] is True
+    assert payload["ops"]["add_tags"] == ["wallpapers"]
+    assert {entry["item_id"] for entry in payload["items"]} == set(item_ids)
+    for entry in payload["items"]:
+        assert entry["before"]["favorite"] is False
+        assert entry["after"]["favorite"] is True
+        assert "wallpaper" in entry["after"]["tags"]
+        assert "wallpaper" not in entry["before"]["tags"]
