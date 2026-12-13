@@ -65,12 +65,13 @@
 	}
 
 	# Web shell API prefixes (#11): same-origin cookie-authenticated calls
-	# from the SPA (auth/search/facets/folders/media). `/items/{id}` JSON
+	# from the SPA (auth/search/facets/folders/media). `/items/{id}` data
 	# fetches proxy to the API while document navigations to the SPA item
-	# page fall through (distinguished by Accept: application/json).
+	# page fall through (distinguished by not-a-document-navigation:
+	# fetch Accept headers vary, navigations always carry text/html).
 	@apiJson {
 		path_regexp ^/items/[^/]+$
-		header Accept application/json
+		not header_regexp Accept (?i)text/html
 	}
 	handle @apiJson {
 		reverse_proxy api:8000 {
@@ -132,7 +133,7 @@
 	# JSON fetches proxy to the API, document navigations fall through.
 	@trashApi {
 		path /trash*
-		header Accept application/json
+		not header_regexp Accept (?i)text/html
 	}
 	handle @trashApi {
 		reverse_proxy api:8000 {
