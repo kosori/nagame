@@ -18,6 +18,7 @@ import {
 	thumbTierForHeight,
 } from '@/lib/api';
 import { en } from '@/lib/en';
+import { spriteCellForFraction } from '@/lib/inspector';
 import type { FocusKey, PackedRow } from '@/lib/justified';
 import {
 	anchorAt,
@@ -435,6 +436,21 @@ function JustifiedGallery({
 	);
 }
 
+/**
+ * Hover-scrub gate (#39): fine pointer with hover, and motion allowed.
+ * Evaluated on hover (JS-side; globals.css only kills CSS transitions).
+ * Missing matchMedia (jsdom/SSR) reads as disabled.
+ */
+function hoverScrubEnabled(): boolean {
+	if (typeof window.matchMedia !== 'function') {
+		return false;
+	}
+	return (
+		window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+		!window.matchMedia('(prefers-reduced-motion: reduce)').matches
+	);
+}
+
 type TileProps = {
 	item: ItemResponse;
 	index: number;
@@ -510,8 +526,100 @@ function GalleryTile({
 		[item, onToggleSelect]
 	);
 
+	// Hover video scrub (#39): sprite layer replaces the poster thumb
+	// while hovering a video tile. Decorative (aria-hidden, no tab stop);
+	// the keyboard equivalent is the detail slider. The sprite URL is
+	// only rendered — and thus fetched — on the first enabled hover of
+	// this tile instance; later hovers hit the HTTP cache.
+	// Non-16:9 tiles stretch sprite cells to the tile box: accepted for
+	// this preview-only context (mirrors the detail scrub strip math).
+	const [scrubFraction, setScrubFraction] = useState<number | null>(null);
+	const scrubFrameRef = useRef<number | null>(null);
+	const scrubPendingRef = useRef<number | null>(null);
+
+	/** Cancel any pending scrub frame (leave / recycle / unmount). */
+	const cancelScrubFrame = useCallback(() => {
+		if (scrubFrameRef.current !== null) {
+			cancelAnimationFrame(scrubFrameRef.current);
+			scrubFrameRef.current = null;
+		}
+		scrubPendingRef.current = null;
+	}, []);
+
+	// Virtualizer recycle: a tile instance receiving a new Item id resets
+	// to the poster; unmount cancels pending frames so no setState lands
+	// on a dead tile.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: item.id is a reset trigger, not a read
+	useEffect(() => {
+		cancelScrubFrame();
+		setScrubFraction(null);
+	}, [cancelScrubFrame, item.id]);
+	useEffect(() => cancelScrubFrame, [cancelScrubFrame]);
+
+	/** Scrub fraction (0–1) for a pointer position over the tile box. */
+	const scrubFractionFor = useCallback(
+		(event: React.MouseEvent<HTMLDivElement>) => {
+			const rect = event.currentTarget.getBoundingClientRect();
+			if (rect.width <= 0) {
+				return 0;
+			}
+			return (event.clientX - rect.left) / rect.width;
+		},
+		[]
+	);
+
+	/** Start hover scrub on a video tile (gated; first hover fetches sprite). */
+	const onScrubEnter = useCallback(
+		(event: React.MouseEvent<HTMLDivElement>) => {
+			if (!(video && hoverScrubEnabled())) {
+				return;
+			}
+			cancelScrubFrame();
+			setScrubFraction(scrubFractionFor(event));
+		},
+		[cancelScrubFrame, scrubFractionFor, video]
+	);
+
+	/** rAF-throttled scrub move: at most one setState per frame. */
+	const onScrubMove = useCallback(
+		(event: React.MouseEvent<HTMLDivElement>) => {
+			if (!video || scrubFraction === null) {
+				return;
+			}
+			scrubPendingRef.current = scrubFractionFor(event);
+			if (scrubFrameRef.current === null) {
+				scrubFrameRef.current = requestAnimationFrame(() => {
+					scrubFrameRef.current = null;
+					const pending = scrubPendingRef.current;
+					scrubPendingRef.current = null;
+					if (pending !== null) {
+						setScrubFraction(pending);
+					}
+				});
+			}
+		},
+		[scrubFraction, scrubFractionFor, video]
+	);
+
+	/** End hover scrub: back to the poster thumb. */
+	const onScrubLeave = useCallback(() => {
+		cancelScrubFrame();
+		setScrubFraction(null);
+	}, [cancelScrubFrame]);
+
+	const scrubCell =
+		scrubFraction === null ? null : spriteCellForFraction(scrubFraction);
+
 	return (
-		<div className='relative shrink-0' style={{ width, height }}>
+		// biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative hover scrub tracking only, no interaction semantics
+		// biome-ignore lint/a11y/noStaticElementInteractions: decorative hover scrub tracking only, no interaction semantics
+		<div
+			className='relative shrink-0'
+			onMouseEnter={onScrubEnter}
+			onMouseLeave={onScrubLeave}
+			onMouseMove={onScrubMove}
+			style={{ width, height }}
+		>
 			<Link
 				aria-label={item.title || en.gallery.itemTitleFallback}
 				className='rounded-tile block'
@@ -565,6 +673,18 @@ function GalleryTile({
 							/>
 						</>
 					)}
+					{scrubCell ? (
+						<span
+							aria-hidden='true'
+							className='absolute inset-0 h-full w-full'
+							data-video-scrub=''
+							style={{
+								backgroundImage: `url(${mediaUrl(item.id, 'sprite')})`,
+								backgroundPosition: `${scrubCell.xPercent}% ${scrubCell.yPercent}%`,
+								backgroundSize: '500% 200%',
+							}}
+						/>
+					) : null}
 					{video ? (
 						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
 							<IconPlayerPlay aria-hidden='true' className='size-3' />
