@@ -141,7 +141,7 @@ def patch_item_endpoint(
             engine,
             item_id,
             fields,
-            actor=str(principal.user.id),
+            actor=str(principal.owner.id),
         )
     except TaxonomyError as exc:  # noqa: B904 - mapped below
         raise _taxonomy_http_error(exc) from exc
@@ -158,7 +158,7 @@ def bulk_items_endpoint(
 ) -> BulkItemsResponse:
     """Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids)."""
     library = _library_path(request)
-    actor = str(principal.user.id)
+    actor = str(principal.owner.id)
     item_ids = list(dict.fromkeys(body.item_ids))
     for item_id in item_ids:
         _require_live_item(engine, item_id)

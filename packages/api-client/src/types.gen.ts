@@ -530,10 +530,6 @@ export type MeResponse = {
      */
     username: string;
     /**
-     * Role
-     */
-    role: string;
-    /**
      * Auth Kind
      */
     auth_kind: string;

@@ -164,7 +164,7 @@ def trash_item_endpoint(
     """Soft-delete one Item (write scope). Already trashed: 200 no-op."""
     try:
         updated = trash_service.trash_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
@@ -182,7 +182,7 @@ def restore_item_endpoint(
     """Restore one trashed Item as-was (write scope). Live Item: 200 no-op."""
     try:
         updated = trash_service.restore_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
@@ -201,7 +201,7 @@ def bulk_trash_endpoint(
     item_ids = list(dict.fromkeys(body.item_ids))
     _require_existing(engine, item_ids)
     library = _library_path(request)
-    actor = str(principal.user.id)
+    actor = str(principal.owner.id)
     try:
         for item_id in item_ids:
             trash_service.trash_item(library, engine, item_id, actor=actor)
@@ -259,7 +259,7 @@ def empty_trash_endpoint(
             },
         )
     purged = trash_service.purge_all_trashed(
-        _library_path(request), engine, actor=str(principal.user.id)
+        _library_path(request), engine, actor=str(principal.owner.id)
     )
     return EmptyTrashResponse(purged_count=len(purged), purged_item_ids=purged)
 
@@ -279,7 +279,7 @@ def hard_delete_item_endpoint(
     """
     try:
         trash_service.purge_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
