@@ -6,10 +6,12 @@ import {
 	createRoute,
 	createRouter,
 	RouterProvider,
+	useLocation,
 } from '@tanstack/react-router';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RawLibrarySearch } from '@/lib/search-params';
 import { JustifiedGallery } from './justified-gallery';
 
 (
@@ -144,6 +146,7 @@ let harness: Harness | null = null;
 
 /** Mount JustifiedGallery on a minimal real router (index + item routes). */
 async function mountGallery(options: {
+	gallerySearch?: RawLibrarySearch;
 	onToggleSelect?: (item: ItemResponse) => void;
 	selectedIds?: ReadonlySet<string>;
 }): Promise<Harness> {
@@ -154,6 +157,7 @@ async function mountGallery(options: {
 		path: '/',
 		component: () => (
 			<JustifiedGallery
+				gallerySearch={options.gallerySearch}
 				items={ITEMS}
 				onToggleSelect={options.onToggleSelect}
 				selectedIds={options.selectedIds}
@@ -164,6 +168,10 @@ async function mountGallery(options: {
 	const itemRoute = createRoute({
 		getParentRoute: () => rootRoute,
 		path: '/items/$itemId',
+		component: () => {
+			const location = useLocation();
+			return <p>{JSON.stringify(location.state)}</p>;
+		},
 	});
 	const router = createRouter({
 		routeTree: rootRoute.addChildren([indexRoute, itemRoute]),
@@ -281,6 +289,24 @@ describe('JustifiedGallery tile tab-stops (#35)', () => {
 		await flushFrames();
 		// Row 1 holds only f (index 5); column clamps to the shorter row.
 		expect(mounted.activeIndex()).toBe(5);
+	});
+
+	it('tile click carries the raw gallery search in router state (#37)', async () => {
+		const gallerySearch: RawLibrarySearch = {
+			q: 'lake',
+			tags: 'cabin',
+			smartFolder: 'sf-1',
+		};
+		const mounted = await mountGallery({ gallerySearch });
+		const linkA = mounted.tileLinks()[0] as HTMLElement;
+		act(() => {
+			linkA.click();
+		});
+		await flushFrames();
+		const state = JSON.parse(mounted.container.textContent ?? '{}') as {
+			gallerySearch?: RawLibrarySearch;
+		};
+		expect(state.gallerySearch).toEqual(gallerySearch);
 	});
 
 	it('Space still opens QuickLook for the focused tile', async () => {

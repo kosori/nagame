@@ -1,20 +1,38 @@
 import { IconArrowLeft, IconDownload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useCallback, useEffect, useState } from 'react';
+import {
+	createFileRoute,
+	Link,
+	useLocation,
+	useNavigate,
+} from '@tanstack/react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FacetChips } from '@/components/gallery/facet-chips';
 import {
 	InspectorHost,
 	InspectorPanel,
+	InspectorTabs,
 	useInspectorMode,
 } from '@/components/item/inspector';
 import { ItemPreview } from '@/components/item/item-preview';
 import { QuickLookOverlay } from '@/components/item/quicklook';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { downloadUrl, itemQueryOptions } from '@/lib/api';
+import {
+	downloadUrl,
+	facetsQueryOptions,
+	foldersQueryOptions,
+	itemQueryOptions,
+} from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 import { formatBytes } from '@/lib/inspector';
+import type { LibraryInspectorTab, LibrarySearch } from '@/lib/search-params';
+import {
+	gallerySearchFromState,
+	patchedGallerySearchParams,
+	toggleTag,
+} from '@/lib/search-params';
 
 /** Item detail route: full preview stage + editable inspector (#12). */
 export const Route = createFileRoute('/items/$itemId')({
@@ -45,11 +63,25 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 function ItemPage() {
 	const { itemId } = Route.useParams();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const queryClient = useQueryClient();
 	const item = useQuery(itemQueryOptions(itemId));
 	const mode = useInspectorMode();
 	const [sheetOpen, setSheetOpen] = useState(false);
 	const [quickLookOpen, setQuickLookOpen] = useState(false);
+	// Detail tab is local controlled state (#37): this route has no search
+	// schema, so unlike the gallery's URL `inspectorTab`, it never enters
+	// the URL (reload returns to Properties).
+	const [detailTab, setDetailTab] = useState<LibraryInspectorTab>('properties');
+	// Carried gallery search from the tile click (#37). Reload/deep-link
+	// without router state -> defaults: facet counts then reflect the
+	// unfiltered library. See gallerySearchFromState.
+	const { search: gallerySearch, smartFolder: carriedSmartFolder } = useMemo(
+		() => gallerySearchFromState(location.state),
+		[location.state]
+	);
+	const facets = useQuery(facetsQueryOptions(gallerySearch));
+	const folders = useQuery(foldersQueryOptions());
 	const isLoading: boolean = item.isPending;
 
 	const openQuickLook = useCallback(() => {
@@ -76,6 +108,62 @@ function ItemPage() {
 		void queryClient.invalidateQueries({ queryKey: ['items.detail', itemId] });
 		backToLibrary();
 	}, [backToLibrary, itemId, queryClient]);
+
+	/**
+	 * Touching a facet on detail leaves to the filtered gallery (#37):
+	 * push `/` with the carried gallery search patched (same
+	 * `toSearchParams` shape the gallery applies), so browser Back from
+	 * that gallery returns to this detail Item.
+	 */
+	const applyFacetPatch = useCallback(
+		(patch: Partial<LibrarySearch>) => {
+			void navigate({
+				to: '/',
+				search: patchedGallerySearchParams(
+					gallerySearch,
+					patch,
+					carriedSmartFolder
+				),
+			});
+		},
+		[carriedSmartFolder, gallerySearch, navigate]
+	);
+	const onToggleTag = useCallback(
+		(tag: string) => {
+			applyFacetPatch({ tags: toggleTag(gallerySearch.tags, tag) });
+		},
+		[applyFacetPatch, gallerySearch.tags]
+	);
+	const onSelectType = useCallback(
+		(type: LibrarySearch['type']) => {
+			applyFacetPatch({ type });
+		},
+		[applyFacetPatch]
+	);
+	const onSelectFolder = useCallback(
+		(folder: string | undefined) => {
+			applyFacetPatch({ folder });
+		},
+		[applyFacetPatch]
+	);
+	const onSelectShape = useCallback(
+		(shape: LibrarySearch['shape']) => {
+			applyFacetPatch({ shape });
+		},
+		[applyFacetPatch]
+	);
+	const onSelectFavorite = useCallback(
+		(favorite: boolean | undefined) => {
+			applyFacetPatch({ favorite });
+		},
+		[applyFacetPatch]
+	);
+	const onSelectExt = useCallback(
+		(ext: string | undefined) => {
+			applyFacetPatch({ ext });
+		},
+		[applyFacetPatch]
+	);
 
 	// Space = QuickLook from detail, unless focus is in a form/control.
 	// Esc = back to library (same as the Back link), unless a layer
@@ -110,7 +198,30 @@ function ItemPage() {
 
 	const { data } = item;
 	const inspector = data ? (
-		<InspectorPanel items={[data]} onItemTrashed={onItemTrashed} />
+		<InspectorTabs
+			filter={
+				facets.data ? (
+					<FacetChips
+						facets={facets.data}
+						folders={folders.data ?? []}
+						onSelectExt={onSelectExt}
+						onSelectFavorite={onSelectFavorite}
+						onSelectFolder={onSelectFolder}
+						onSelectShape={onSelectShape}
+						onSelectType={onSelectType}
+						onToggleTag={onToggleTag}
+						search={gallerySearch}
+					/>
+				) : (
+					<Skeleton className='rounded-tile h-24' />
+				)
+			}
+			onTabChange={setDetailTab}
+			properties={
+				<InspectorPanel items={[data]} onItemTrashed={onItemTrashed} />
+			}
+			tab={detailTab}
+		/>
 	) : null;
 
 	return (
