@@ -1,4 +1,7 @@
-"""Settings: env-driven with dev defaults so no-DB export never needs secrets."""
+"""Settings: env-driven with dev defaults so no-DB export/tests never need
+secrets. Compose (infra/compose.yaml) is the guarded boundary: it refuses
+to interpolate POSTGRES_PASSWORD absent/empty, so the default below is
+never a production credential path."""
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
