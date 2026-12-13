@@ -154,18 +154,61 @@ def test_api_token_revoke_rejects_afterwards(factory: sessionmaker[Session]) -> 
         assert auth_service.revoke_api_token(db, token.id) is True  # idempotent
 
 
-def test_scope_hierarchy_read_add_write() -> None:
-    assert auth_service.scope_satisfies("read", "read")
-    assert not auth_service.scope_satisfies("read", "add")
-    assert not auth_service.scope_satisfies("read", "write")
-    assert auth_service.scope_satisfies("add", "read")
-    assert auth_service.scope_satisfies("add", "add")
-    assert not auth_service.scope_satisfies("add", "write")
-    assert auth_service.scope_satisfies("write", "write")
+CAPABILITY_TABLE = {
+    "read": {"read"},
+    "add": {"add"},
+    "write": {"read", "add", "write"},
+}
+
+
+@pytest.mark.parametrize(
+    ("granted", "required"),
+    [(g, r) for g in CAPABILITY_TABLE for r in CAPABILITY_TABLE],
+)
+def test_scope_capability_table(granted: str, required: str) -> None:
+    """#23: scope_satisfies is capability set inclusion (no cumulative ladder)."""
+    assert auth_service.CAPABILITIES["read"] == frozenset({"read"})
+    assert auth_service.CAPABILITIES["add"] == frozenset({"add"})
+    assert auth_service.CAPABILITIES["write"] == frozenset({"read", "add", "write"})
+    assert auth_service.TOKEN_SCOPES == ("read", "add", "write")  # agent deferred to v2
+    assert auth_service.scope_satisfies(granted, required) is (
+        required in CAPABILITY_TABLE[granted]
+    )
+
+
+def test_scope_unknown_and_require_scope() -> None:
+    assert not auth_service.scope_satisfies("agent", "read")
+    assert not auth_service.scope_satisfies("read", "agent")
+    assert not auth_service.scope_satisfies("bogus", "bogus")
+    # Owner session (scope None) satisfies every capability.
+    for required in ("read", "add", "write"):
+        auth_service.require_scope(None, required)
+    auth_service.require_scope("write", "read")
+    auth_service.require_scope("add", "add")
+    with pytest.raises(PermissionError):
+        auth_service.require_scope("add", "read")  # add tokens lose read (#23 breaking)
     with pytest.raises(PermissionError):
         auth_service.require_scope("read", "add")
-    # Owner session (scope None) satisfies everything.
-    auth_service.require_scope(None, "write")
+
+
+def test_legacy_stored_token_labels_resolve_to_capabilities(
+    factory: sessionmaker[Session],
+) -> None:
+    """Pre-#23 stored labels map through CAPABILITIES: write keeps all, add loses read."""
+    user = make_owner(factory)
+    with factory() as db:
+        _, add_raw = auth_service.create_api_token(db, user, "legacy-add", "add")
+        _, write_raw = auth_service.create_api_token(db, user, "legacy-write", "write")
+    with factory() as db:
+        _owner, add_token = auth_service.resolve_api_token(db, add_raw)  # type: ignore[misc]
+        _owner, write_token = auth_service.resolve_api_token(db, write_raw)  # type: ignore[misc]
+    assert add_token.scope == "add"
+    assert write_token.scope == "write"
+    with pytest.raises(PermissionError):
+        auth_service.require_scope(add_token.scope, "read")
+    auth_service.require_scope(add_token.scope, "add")
+    auth_service.require_scope(write_token.scope, "read")
+    auth_service.require_scope(write_token.scope, "add")
 
 
 def test_create_token_rejects_bad_scope(factory: sessionmaker[Session]) -> None:

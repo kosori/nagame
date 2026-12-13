@@ -1,5 +1,6 @@
+import type { LaneStatusResponse } from '@nagame/api-client';
 import { describe, expect, it } from 'vitest';
-import { aiStateLabel, jobStateChips, laneSummary } from './jobs';
+import { aiStateLabel, jobStateChips, laneSummary, liveSummary } from './jobs';
 
 describe('jobStateChips', () => {
 	it('shows queued/running/failed/done counts from the lane API', () => {
@@ -61,6 +62,29 @@ describe('laneSummary', () => {
 		});
 		expect(s).toContain('light');
 		expect(s).toContain('2 queued');
+	});
+});
+
+describe('liveSummary', () => {
+	const lanes: LaneStatusResponse[] = [
+		{
+			lane: 'light',
+			paused: false,
+			counts: { queued: 2, running: 0, done: 1, failed: 0, cancelled: 0 },
+		},
+		{ lane: 'ai', paused: true, counts: { queued: 1 } },
+	];
+
+	it('joins lane summaries into one page-level sentence', () => {
+		expect(liveSummary(lanes)).toBe(
+			'light: 2 queued, 0 running, 0 failed, 1 done, 0 cancelled. ' +
+				'ai: 1 queued, 0 running, 0 failed, 0 done, 0 cancelled, paused'
+		);
+	});
+
+	it('is empty for no lanes and stable across stagnant polls', () => {
+		expect(liveSummary([])).toBe('');
+		expect(liveSummary(lanes)).toBe(liveSummary(lanes));
 	});
 });
 

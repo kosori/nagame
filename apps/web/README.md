@@ -29,14 +29,15 @@ copied. The vendored shadcn/ui `base-nova` theme is the base; every
 divergence is deliberate (also documented in `src/styles/tokens.css`,
 guarded by `src/styles/tokens.test.ts`):
 
-| Token                  | Upstream base-nova      | Here                           | Why                                                                                                                    |
-| ---------------------- | ----------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `--radius`             | `0.625rem` (10px)       | `5px` (`--radius-control`)     | Frame control radius                                                                                                   |
-| `--radius-sm/md/lg/xl` | derived from `--radius` | tile/inner/control/panel scale | Frame radius scale as theme tokens (`rounded-tile` … `rounded-chip`); upstream `rounded-lg/xl` land on controls/panels |
-| `--primary`, `--ring`  | upstream blue / neutral | `oklch(0.574 0.202 262)`       | Frame `#2f6fed` converted to oklch                                                                                     |
-| `--muted-foreground`   | `oklch(0.556 0 0)`      | `oklch(0.44 0 0)`              | Frame greys (~3.2–3.5:1) fail WCAG AA; this passes at small sizes                                                      |
-| `--stage`              | —                       | `oklch(0.965 0.005 262)`       | Detail-view backdrop token (spec)                                                                                      |
-| `--text-meta`          | —                       | `11px`                         | Minimum text size gate (no text below 11px)                                                                            |
+| Token                   | Upstream base-nova                                     | Here                                          | Why                                                                                                                    |
+| ----------------------- | ------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `--radius`              | `0.625rem` (10px)                                      | `5px` (`--radius-control`)                    | Frame control radius                                                                                                   |
+| `--radius-sm/md/lg/xl`  | derived from `--radius`                                | tile/inner/control/panel scale                | Frame radius scale as theme tokens (`rounded-tile` … `rounded-chip`); upstream `rounded-lg/xl` land on controls/panels |
+| `--primary`, `--ring`   | upstream blue / neutral                                | `oklch(0.574 0.202 262)`                      | Frame `#2f6fed` converted to oklch                                                                                     |
+| `--muted-foreground`    | `oklch(0.556 0 0)`                                     | `oklch(0.44 0 0)`                             | Frame greys (~3.2–3.5:1) fail WCAG AA; this passes at small sizes                                                      |
+| `--stage`               | —                                                      | `oklch(0.965 0.005 262)`                      | Detail-view backdrop token (spec)                                                                                      |
+| `--text-meta`           | —                                                      | `11px`                                        | Minimum text size gate (no text below 11px)                                                                            |
+| button/input focus ring | upstream `focus-visible:ring-3`, `aria-invalid:ring-3` | `focus-visible:ring-2`, `aria-invalid:ring-2` | Frame 2px focus rings (also tabled in `tokens.css`; guarded by `tokens.test.ts`)                                       |
 
 Unchanged from upstream: all neutral surfaces/foregrounds/borders.
 Light theme only in v1 (`.dark` token values remain dark-ready but the

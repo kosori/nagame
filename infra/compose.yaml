@@ -12,7 +12,9 @@ services:
   db:
     image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     restart: unless-stopped
-    shm_size: "512mb"
+    # 1gb ceiling (not a reservation): 512MB maintenance_work_mem index
+    # builds exceed the 64MB Docker default / smaller limits (#18).
+    shm_size: "1gb"
     env_file: [ "../.env" ]
     command:
       - "-c"
@@ -61,7 +63,9 @@ services:
     restart: unless-stopped
     env_file: [ "../.env" ]
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-nagame}"
+      # :? fails fast (absent OR empty) — compose is the guarded boundary;
+      # app/alembic defaults exist only for no-DB export/tests.
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
       LIBRARY_PATH: "/var/lib/nagame/library"
     volumes:
       - "library:/var/lib/nagame/library"
@@ -105,6 +109,7 @@ services:
     # P1: inbox drain loop (env-gated). Volumes repeat api's (YAML merge
     # would replace, not extend) plus the inbox volume.
     environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
       INBOX_WATCH: "${INBOX_WATCH:-false}"
       INBOX_PATH: "/var/lib/nagame/inbox"
     volumes:

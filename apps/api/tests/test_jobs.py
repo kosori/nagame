@@ -389,22 +389,22 @@ def test_status_api_requires_auth_and_reports_counts(
     assert lanes["ai"]["counts"]["queued"] == 1
 
 
-def test_status_and_ai_state_require_read_scope(
+def test_status_and_ai_state_require_read_capability(
     migrated_engine: Engine,
     clean_auth_db: sessionmaker[Session],
     database_url: str,
     tmp_path: Path,
 ) -> None:
-    """Add/write tokens get 403 on both jobs reads (S7 scope gate)."""
-    for scope in ("add", "write"):
+    """#23 re-decision: jobs reads need read CAPABILITY — add-only 403, write passes."""
+    for scope, expected in (("add", 403), ("write", 200)):
         # Fresh auth DB per scope: make_read_client provisions the Owner.
         with clean_auth_db() as db:
             db.execute(text("TRUNCATE users, sessions, api_tokens CASCADE"))
             db.commit()
         client, raw = make_read_client(clean_auth_db, database_url, tmp_path, scope=scope)
         headers = {"Authorization": f"Bearer {raw}"}
-        assert client.get("/jobs/status", headers=headers).status_code == 403
-        assert client.get("/jobs/items/x/ai-state", headers=headers).status_code == 403
+        assert client.get("/jobs/status", headers=headers).status_code == expected
+        assert client.get("/jobs/items/x/ai-state", headers=headers).status_code == expected
 
 
 def test_item_ai_state_api(

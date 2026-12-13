@@ -14,7 +14,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Environment wins so tests can point Alembic at a scratch DB.
+# Environment wins so tests can point Alembic at a scratch DB. The fallback
+# URL mirrors config.py's no-DB default; Compose is the guarded boundary.
 settings = Settings(
     database_url=os.environ.get(
         "DATABASE_URL", "postgresql+psycopg://nagame:change-me@db:5432/nagame"
