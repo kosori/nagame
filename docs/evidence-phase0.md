@@ -214,6 +214,13 @@ service sets no `shm_size` (Docker default 64 MB) and would hit
 "could not resize shared memory" on index builds. **Flagged for the
 compose hardening ticket; not changed here (out of scope).**
 
+> Footnote (2026-12-13, #18): resolved — `infra/compose.yaml` `db` now
+> sets `shm_size: "1gb"` (a ceiling, not a reservation; the 512 MB
+> `maintenance_work_mem` index builds above are why), and
+> `scripts/restore-drill.sh`'s scratch Postgres gained
+> `--shm-size=1gb` parity. The harness already used `--shm-size=1gb`.
+> Historical text above is unchanged.
+
 ## 6. Adversarial preview containment
 
 Harness (`preview_containment.py`): child process-group with
