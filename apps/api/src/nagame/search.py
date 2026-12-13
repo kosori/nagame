@@ -19,6 +19,15 @@ Folder subtree (`{"kind": "subtree", "folder_id": ...}`). Trashed Items
 (`deleted_at` set) never match. See `_validate_semantics` for the v1
 field/op table.
 
+Relative dates (#30): date fields also accept op `last` with value exactly
+`{"amount": int>0, "unit": "day"|"week"|"month"|"year"}`, meaning
+`column >= now-amount*unit AND column <= now` evaluated at execution (the
+injectable `now` threaded through the compile/search entry points, default
+real UTC now; `normalize_query` never freezes it, so persisted SmartFolder
+ASTs with `last` evaluate their window per run). This is additive within
+schema_version 1: a previous binary rejects the unknown `last` op loudly
+(SearchValidationError) — accepted downgrade caveat, no migration.
+
 Reserved fields (`color`, `semantic`, `similar[:<id>]`, `ocr_text`,
 `has_text`, `phash`) parse-validate (they are part of the v1 AST shape)
 but execution raises `UnsupportedFieldError` until the v1.5 AI tickets
@@ -39,6 +48,7 @@ Density/view never enter the AST (query-key contract).
 """
 
 import base64
+import calendar
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -86,7 +96,8 @@ SORTS = ("created_desc", "created_asc", "title_desc", "title_asc")
 
 RESERVED_FIELDS = frozenset({"color", "semantic", "ocr_text", "has_text", "phash", "similar"})
 NUMERIC_OPS = frozenset({"eq", "gte", "lte", "gt", "lt", "between"})
-DATE_OPS = frozenset({"eq", "gte", "lte", "gt", "lt", "between"})
+DATE_OPS = frozenset({"eq", "gte", "lte", "gt", "lt", "between", "last"})
+LAST_UNITS = frozenset({"day", "week", "month", "year"})
 
 TYPE_GROUPS: dict[str, frozenset[str]] = {
     "image": frozenset(
@@ -305,8 +316,59 @@ def _parse_date_value(value: Any, field: str) -> tuple[datetime, bool]:
     return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)), False
 
 
+def _resolve_now(now: datetime | None) -> datetime:
+    """Injected execution instant normalized to UTC, or real UTC now."""
+    if now is None:
+        return datetime.now(UTC)
+    if not isinstance(now, datetime):
+        raise SearchValidationError("now must be a datetime")
+    if now.tzinfo is None:
+        return now.replace(tzinfo=UTC)
+    return now.astimezone(UTC)
+
+
+def _check_last_value(value: Any, field: str) -> tuple[int, str]:
+    """`last` value is exactly {amount: int>0, unit: day|week|month|year}."""
+    if not isinstance(value, Mapping) or set(value.keys()) != {"amount", "unit"}:
+        raise SearchValidationError(f"{field} last requires exactly {{amount, unit}}")
+    amount = value["amount"]
+    if type(amount) is not int or amount <= 0:
+        raise SearchValidationError(f"{field} last amount must be a positive integer")
+    unit = value["unit"]
+    if not isinstance(unit, str) or unit not in LAST_UNITS:
+        raise SearchValidationError(f"{field} last unit must be day|week|month|year")
+    return amount, unit
+
+
+def _subtract_months(moment: datetime, months: int) -> datetime:
+    """Calendar month subtraction in UTC with day-clamping (Jan31-1mo, Feb29-1y)."""
+    total_months = moment.year * 12 + (moment.month - 1) - months
+    if total_months < 12:
+        return datetime.min.replace(tzinfo=UTC)
+    year, month_index = divmod(total_months, 12)
+    day = min(moment.day, calendar.monthrange(year, month_index + 1)[1])
+    return moment.replace(year=year, month=month_index + 1, day=day)
+
+
+def _last_cutoff(value: Any, field: str, now: datetime) -> datetime:
+    """Start of the `last` window: now minus amount*unit (calendar months/years)."""
+    amount, unit = _check_last_value(value, field)
+    if unit == "month":
+        return _subtract_months(now, amount)
+    if unit == "year":
+        return _subtract_months(now, amount * 12)
+    try:
+        delta = timedelta(days=amount) if unit == "day" else timedelta(weeks=amount)
+        return now - delta
+    except OverflowError:
+        return datetime.min.replace(tzinfo=UTC)
+
+
 def _check_date_value(value: Any, field: str, op: str) -> None:
-    """Date ops take one moment, or [lo, hi] for between."""
+    """Date ops take one moment, [lo, hi] for between, or a window for last."""
+    if op == "last":
+        _check_last_value(value, field)
+        return
     if op == "between":
         if not isinstance(value, (list, tuple)) or len(value) != 2:
             raise SearchValidationError(f"{field} between requires [from, to]")
@@ -464,6 +526,12 @@ def _normalize_node(node: Node) -> Any:
             value = value.strip().lower()
         elif node.field in {"keyword", "title", "name"} and isinstance(value, str):
             value = " ".join(value.split())
+        elif (
+            node.op == "last"
+            and node.field in {"date_added", "date_taken"}
+            and isinstance(value, Mapping)
+        ):
+            value = {"amount": value.get("amount"), "unit": value.get("unit")}
         return {"field": node.field, "op": node.op, "value": value}
     for key, children in (("all", node.all_), ("any", node.any_), ("none", node.none_)):
         if children is not None:
@@ -564,9 +632,10 @@ def _host_expr_sql(value_sql: str) -> str:
 class _Compiler:
     """AST -> SQLAlchemy clause list. One instance per query (param counter)."""
 
-    def __init__(self, conn: Connection) -> None:
+    def __init__(self, conn: Connection, *, now: datetime | None = None) -> None:
         """Bind the compiler to a connection for alias/subtree resolution."""
         self._conn = conn
+        self._now = _resolve_now(now)
         self._n = 0
 
     def _param(self, value: Any) -> tuple[str, Any]:
@@ -819,6 +888,9 @@ class _Compiler:
 
     def _date_clause(self, column: Any, op: str, value: Any) -> Any:
         """Date comparisons; date-only bounds cover the whole day (documented)."""
+        if op == "last":
+            cutoff = _last_cutoff(value, "date", self._now)
+            return and_(column >= cutoff, column <= self._now)
         if op == "between":
             lo, _ = _parse_date_value(value[0], "date")
             hi, hi_date_only = _parse_date_value(value[1], "date")
@@ -877,10 +949,10 @@ class _Compiler:
         return clause.bindparams(BindParameter(kname, kval), BindParameter(vname, vval))
 
 
-def _compile(conn: Connection, ast: QueryAST) -> Any:
+def _compile(conn: Connection, ast: QueryAST, *, now: datetime | None = None) -> Any:
     """Compile a validated AST to one WHERE clause (the single search path)."""
     _assert_supported(ast)
-    return _Compiler(conn).compile(ast)
+    return _Compiler(conn, now=now).compile(ast)
 
 
 # --- Search execution + keyset pagination ---------------------------------------
@@ -964,15 +1036,20 @@ def search_items(
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
     sort: str = "created_desc",
+    now: datetime | None = None,
 ) -> SearchPage:
-    """Execute a Query AST: cursor page (keyset) + total of the filtered set."""
+    """Execute a Query AST: cursor page (keyset) + total of the filtered set.
+
+    `now` is the execution instant for relative-date (`last`) windows;
+    None means real UTC now.
+    """
     if sort not in SORTS:
         raise SearchValidationError(f"sort must be one of {SORTS}")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > MAX_LIMIT:
         raise SearchValidationError(f"limit must be an integer in 1..{MAX_LIMIT}")
     ast = parse_query(query)
     with engine.connect() as conn:
-        clause = _compile(conn, ast)
+        clause = _compile(conn, ast, now=now)
         total = int(
             conn.execute(select(func.count()).select_from(items).where(clause)).scalar_one()
         )
@@ -1005,7 +1082,9 @@ def _facet_rows(conn: Connection, sql: str, ids: list[str]) -> list[dict[str, An
     return [dict(r) for r in conn.execute(stmt).mappings()]
 
 
-def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[str, Any]:
+def facet_counts(
+    engine: Engine, query: Mapping[str, Any] | QueryAST, *, now: datetime | None = None
+) -> dict[str, Any]:
     """Live facet counts over the exact filtered set of `query` (zero counts pruned).
 
     Dimensions: total, tags (canonical names), types (ext-groups), extensions,
@@ -1015,7 +1094,7 @@ def facet_counts(engine: Engine, query: Mapping[str, Any] | QueryAST) -> dict[st
     """
     ast = parse_query(query)
     with engine.connect() as conn:
-        clause = _compile(conn, ast)
+        clause = _compile(conn, ast, now=now)
         ids = [str(v) for v in conn.execute(select(items.c.id).where(clause)).scalars()]
         total = len(ids)
 
@@ -1137,17 +1216,21 @@ def _is_count_stale(
     )
 
 
-def _live_count(engine: Engine, query: Mapping[str, Any] | QueryAST) -> int | None:
+def _live_count(
+    engine: Engine, query: Mapping[str, Any] | QueryAST, *, now: datetime | None = None
+) -> int | None:
     """Live total for a persisted AST (one count query), or None if unexecutable."""
     try:
-        return search_items(engine, query, limit=1).total
+        return search_items(engine, query, limit=1, now=now).total
     except SearchError:
         return None
 
 
-def _with_live_count(engine: Engine, record: SmartFolderRecord) -> SmartFolderRecord:
+def _with_live_count(
+    engine: Engine, record: SmartFolderRecord, *, now: datetime | None = None
+) -> SmartFolderRecord:
     """Attach the computed live count + derived staleness to a record (read-only)."""
-    live = _live_count(engine, record.query)
+    live = _live_count(engine, record.query, now=now)
     return replace(
         record,
         live_count=live,
@@ -1168,7 +1251,12 @@ def _fetch_smart_folder(conn: Connection, folder_id: str) -> dict:
 
 
 def create_smart_folder(
-    library: Path, engine: Engine, name: str, query: Mapping[str, Any] | QueryAST
+    library: Path,
+    engine: Engine,
+    name: str,
+    query: Mapping[str, Any] | QueryAST,
+    *,
+    now: datetime | None = None,
 ) -> SmartFolderRecord:
     """Persist a SmartFolder: library.json first (truth), DB projection second.
 
@@ -1180,9 +1268,10 @@ def create_smart_folder(
     ast = parse_query(query)
     _assert_supported(ast)
     normalized = normalize_query(ast)
-    page = search_items(engine, ast, limit=1)
+    moment = _resolve_now(now)
+    page = search_items(engine, ast, limit=1, now=moment)
     record_id = new_ulid()
-    now = datetime.now(UTC)
+    now = moment
 
     def _create(registry: dict) -> None:
         """Append the SmartFolder entry to the registry (in-lock)."""
@@ -1216,21 +1305,23 @@ def create_smart_folder(
     return replace(_smart_record(row), live_count=page.total, count_stale=False)
 
 
-def get_smart_folder(engine: Engine, folder_id: str) -> SmartFolderRecord:
+def get_smart_folder(
+    engine: Engine, folder_id: str, *, now: datetime | None = None
+) -> SmartFolderRecord:
     """SmartFolder by id (DB projection read; live/stale computed on read)."""
     with engine.connect() as conn:
         record = _smart_record(_fetch_smart_folder(conn, folder_id))
-    return _with_live_count(engine, record)
+    return _with_live_count(engine, record, now=now)
 
 
-def list_smart_folders(engine: Engine) -> list[SmartFolderRecord]:
+def list_smart_folders(engine: Engine, *, now: datetime | None = None) -> list[SmartFolderRecord]:
     """All SmartFolders in creation order (DB projection reads, live counts on read)."""
     with engine.connect() as conn:
         rows = conn.execute(
             select(smart_folders).order_by(smart_folders.c.created_at, smart_folders.c.id)
         ).mappings()
         records = [_smart_record(dict(r)) for r in rows]
-    return [_with_live_count(engine, r) for r in records]
+    return [_with_live_count(engine, r, now=now) for r in records]
 
 
 def delete_smart_folder(library: Path, engine: Engine, folder_id: str) -> None:
@@ -1256,6 +1347,7 @@ def run_smart_folder(
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
     sort: str = "created_desc",
+    now: datetime | None = None,
 ) -> SearchPage:
     """Run a SmartFolder's persisted AST live. Pure read: writes nothing.
 
@@ -1264,7 +1356,7 @@ def run_smart_folder(
     """
     with engine.connect() as conn:
         row = _fetch_smart_folder(conn, folder_id)
-    return search_items(engine, row["query"], limit=limit, cursor=cursor, sort=sort)
+    return search_items(engine, row["query"], limit=limit, cursor=cursor, sort=sort, now=now)
 
 
 def _persist_refreshed_count(
@@ -1279,7 +1371,9 @@ def _persist_refreshed_count(
         )
 
 
-def refresh_smart_folder(library: Path, engine: Engine, folder_id: str) -> SmartFolderRecord:
+def refresh_smart_folder(
+    library: Path, engine: Engine, folder_id: str, *, now: datetime | None = None
+) -> SmartFolderRecord:
     """Explicitly refresh the cached count: registry first, DB projection second.
 
     The live total is computed BEFORE the registry lock is taken (the lock
@@ -1289,8 +1383,8 @@ def refresh_smart_folder(library: Path, engine: Engine, folder_id: str) -> Smart
     """
     with engine.connect() as conn:
         row = _fetch_smart_folder(conn, folder_id)
-    live = search_items(engine, row["query"], limit=1).total
-    refreshed_at = datetime.now(UTC)
+    refreshed_at = _resolve_now(now)
+    live = search_items(engine, row["query"], limit=1, now=refreshed_at).total
 
     def _iso(value: object) -> object:
         """ISO-8601 for datetimes, passthrough otherwise."""
