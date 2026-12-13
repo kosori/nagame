@@ -5,10 +5,13 @@ behind `app.state.session_factory`); service layers take Engines, so every
 router depends on this single `get_engine` instead of re-deriving a bind.
 """
 
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.engine import Engine
+
+from nagame.imports import DiskCriticalError, ensure_disk_capacity
 
 
 def get_engine(request: Request) -> Engine:
@@ -18,3 +21,19 @@ def get_engine(request: Request) -> Engine:
 
 
 EngineDep = Annotated[Engine, Depends(get_engine)]
+
+
+def ensure_disk_not_critical(library: Path) -> None:
+    """Refuse a metadata write at critical disk usage with 507 (P5).
+
+    Reads are unaffected; only write endpoints call this. Uses the #10
+    guardrail (`ensure_disk_capacity` at >=85%): a metadata write must
+    never land silently on a critical disk.
+    """
+    try:
+        ensure_disk_capacity(Path(library))
+    except DiskCriticalError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail={"code": "disk_critical", "message": str(exc)},
+        ) from exc

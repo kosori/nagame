@@ -18,7 +18,7 @@ from sqlalchemy import Engine, select
 
 from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.deps import EngineDep
+from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
 from nagame.tables import folders as folders_table
 from nagame.tables import items as items_table
@@ -130,6 +130,7 @@ def patch_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Apply an editable-set metadata patch; immutable fields reject whole."""
+    ensure_disk_not_critical(_library_path(request))
     _require_live_item(engine, item_id)
     fields: dict[str, Any] = dict(body.model_dump(exclude_unset=True))
     fields.update(body.model_extra or {})
@@ -156,6 +157,7 @@ def bulk_items_endpoint(
 ) -> BulkItemsResponse:
     """Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids)."""
     library = _library_path(request)
+    ensure_disk_not_critical(library)
     actor = str(principal.owner.id)
     item_ids = list(dict.fromkeys(body.item_ids))
     for item_id in item_ids:

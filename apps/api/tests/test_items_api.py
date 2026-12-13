@@ -311,3 +311,31 @@ def test_original_serves_bytes_range_and_download(
     disposition = download.headers["content-disposition"]
     assert disposition.startswith("attachment;")
     assert "one.png" in disposition
+
+
+def test_metadata_writes_refuse_at_critical_disk(
+    make_client: Callable[..., TestClient],
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P5: PATCH + bulk refuse 507 at critical disk; reads unaffected."""
+    import nagame.deps as deps_module
+    from nagame.imports import DiskCriticalError
+
+    def _critical(_path: Any) -> None:
+        raise DiskCriticalError("library disk is critical; import refused")
+
+    monkeypatch.setattr(deps_module, "ensure_disk_capacity", _critical)
+    client = make_client()
+    headers = login(client)
+    item_id = seeded["item_ids"][0]
+    assert client.get(f"/items/{item_id}").status_code == 200  # read unaffected
+    response = client.patch(f"/items/{item_id}", json={"title": "X"}, headers=headers)
+    assert response.status_code == 507, response.text
+    assert response.json()["detail"]["code"] == "disk_critical"
+    bulk = client.post(
+        "/items/bulk", json={"item_ids": [item_id], "favorite": True}, headers=headers
+    )
+    assert bulk.status_code == 507, bulk.text
+    # Nothing was written.
+    assert client.get(f"/items/{item_id}").json()["title"] != "X"

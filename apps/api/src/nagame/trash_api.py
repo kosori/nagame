@@ -25,7 +25,7 @@ from nagame.auth_api import (
     require_owner_session,
     require_token_scope,
 )
-from nagame.deps import EngineDep
+from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
 from nagame.tables import items as items_table
 from nagame.trash import TrashError, TrashNotFoundError
@@ -160,6 +160,7 @@ def trash_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Soft-delete one Item (write scope). Already trashed: 200 no-op."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         updated = trash_service.trash_item(
             _library_path(request), engine, item_id, actor=str(principal.owner.id)
@@ -178,6 +179,7 @@ def restore_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Restore one trashed Item as-was (write scope). Live Item: 200 no-op."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         updated = trash_service.restore_item(
             _library_path(request), engine, item_id, actor=str(principal.owner.id)
@@ -199,6 +201,7 @@ def bulk_trash_endpoint(
     item_ids = list(dict.fromkeys(body.item_ids))
     _require_existing(engine, item_ids)
     library = _library_path(request)
+    ensure_disk_not_critical(library)
     actor = str(principal.owner.id)
     try:
         for item_id in item_ids:
