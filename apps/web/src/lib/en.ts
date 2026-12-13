@@ -68,6 +68,11 @@ export const en = {
 	facets: {
 		tags: 'Tags',
 		types: 'Type',
+		extensions: 'Extension',
+		shapes: 'Shape',
+		favorite: 'Favorite',
+		favoriteYes: 'Yes',
+		favoriteNo: 'No',
 		folders: 'Folders',
 		typeNames: {
 			image: 'Images',
@@ -75,6 +80,11 @@ export const en = {
 			audio: 'Audio',
 			pdf: 'PDFs',
 			other: 'Other',
+		} as Record<string, string>,
+		shapeNames: {
+			landscape: 'Landscape',
+			portrait: 'Portrait',
+			square: 'Square',
 		} as Record<string, string>,
 	},
 	gallery: {
@@ -191,6 +201,8 @@ export const en = {
 		done: 'Done',
 		failed: 'Failed',
 		empty: 'No files chosen yet.',
+		chosen: 'Chosen files',
+		removeFile: (name: string) => `Remove ${name}`,
 		failuresTitle: 'Per-file failures',
 		oneNewItem: '1 new item',
 		newItems: (count: number) => `${count} new items`,
@@ -203,8 +215,10 @@ export const en = {
 		title: 'Jobs',
 		back: 'Back to library',
 		body: 'Live lane counts from the jobs API. The AI lane (embeddings/OCR) lands in v1.5 — until then its rows stays honest: queued work, counts, and per-Item AI state as they exist.',
+		loading: 'Loading jobs…',
 		loadError: 'Could not load jobs. Check the connection and retry.',
 		retry: 'Retry',
+		noLanes: 'No job lanes reported.',
 		paused: 'Paused',
 		partial: 'Partial',
 		noAiState: 'No AI state rows for this item yet.',

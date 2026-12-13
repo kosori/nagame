@@ -160,6 +160,7 @@ class FacetsResponse(BaseModel):
     total: int
     tags: list[FacetEntry]
     types: list[FacetEntry]
+    extensions: list[FacetEntry]
     shapes: list[FacetEntry]
     favorite: list[FacetEntry]
     folders: list[FacetEntry]
@@ -276,6 +277,7 @@ def _facets_response(facets: dict[str, Any]) -> FacetsResponse:
         total=int(facets["total"]),
         tags=[FacetEntry(**e) for e in facets["tags"]],
         types=[FacetEntry(**e) for e in facets["types"]],
+        extensions=[FacetEntry(**e) for e in facets["extensions"]],
         shapes=[FacetEntry(**e) for e in facets["shapes"]],
         favorite=[FacetEntry(**e) for e in facets["favorite"]],
         folders=[FacetEntry(**e) for e in facets["folders"]],

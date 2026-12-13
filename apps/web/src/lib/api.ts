@@ -373,14 +373,16 @@ export async function emptyTrash(confirm: string): Promise<EmptyTrashResponse> {
 
 /** True for sanitized-SVG Items (served as `svg`, loaded via <img> only). */
 export function isSvgItem(item: Pick<ItemResponse, 'ext' | 'mime'>): boolean {
-	return item.ext.toLowerCase() === 'svg' || item.mime === 'image/svg+xml';
+	return (
+		(item.ext ?? '').toLowerCase() === 'svg' || item.mime === 'image/svg+xml'
+	);
 }
 
 /** True for video Items (poster/sprite derivatives, play-original is #12). */
 export function isVideoItem(
 	item: Pick<ItemResponse, 'mime' | 'duration_ms'>
 ): boolean {
-	return item.mime.startsWith('video/') || item.duration_ms !== null;
+	return (item.mime ?? '').startsWith('video/') || item.duration_ms !== null;
 }
 
 /** Gallery thumb tier for a target row height (device-ish pixel budget ~2x). */

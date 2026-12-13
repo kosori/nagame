@@ -24,12 +24,17 @@ export function inspectorModeForWidth(width: number): InspectorMode {
 /** Display form of a previewable Item kind for detail/QuickLook rendering. */
 export type PreviewKind = 'svg' | 'gif' | 'video' | 'pdf' | 'image' | 'other';
 
+/** Lowercased string, or '' for a malformed (non-string) API field. */
+function asLowerString(value: unknown): string {
+	return typeof value === 'string' ? value.toLowerCase() : '';
+}
+
 /** Classify an Item by its sniffed mime/ext for preview rendering (#12). */
 export function previewKindFor(
 	item: Pick<ItemResponse, 'ext' | 'mime' | 'duration_ms'>
 ): PreviewKind {
-	const mime = item.mime.toLowerCase();
-	const ext = item.ext.toLowerCase();
+	const mime = asLowerString(item.mime);
+	const ext = asLowerString(item.ext);
 	if (ext === 'svg' || mime === 'image/svg+xml') {
 		return 'svg';
 	}
@@ -175,8 +180,8 @@ export function canonicalForTerm(
 	}
 	for (const tag of tags) {
 		if (
-			tag.name.toLowerCase() === needle ||
-			tag.aliases.some((alias) => alias.toLowerCase() === needle)
+			asLowerString(tag.name) === needle ||
+			(tag.aliases ?? []).some((alias) => asLowerString(alias) === needle)
 		) {
 			return tag.name;
 		}
@@ -196,8 +201,12 @@ export function tagSuggestions(
 	}
 	const suggestions: { canonical: string; matchedAlias?: string }[] = [];
 	for (const tag of tags) {
-		const alias = tag.aliases.find((value) =>
-			value.toLowerCase().includes(needle)
+		if (!tag.name) {
+			continue;
+		}
+		const alias = (tag.aliases ?? []).find(
+			(value) =>
+				typeof value === 'string' && value.toLowerCase().includes(needle)
 		);
 		if (tag.name.toLowerCase().includes(needle)) {
 			suggestions.push(

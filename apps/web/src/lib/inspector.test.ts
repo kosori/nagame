@@ -77,6 +77,25 @@ describe('previewKindFor', () => {
 	});
 });
 
+describe('malformed API fields (QA toLowerCase crash)', () => {
+	it('previewKindFor tolerates undefined mime/ext instead of throwing', () => {
+		const malformed = item({
+			ext: undefined as unknown as string,
+			mime: undefined as unknown as string,
+		});
+		expect(previewKindFor(malformed)).toBe('other');
+	});
+
+	it('tag lookups tolerate undefined tag name/aliases', () => {
+		const malformed = [
+			{ id: 'x', name: undefined, aliases: undefined },
+			{ id: 'y', name: 'photo', aliases: [undefined] },
+		] as unknown as Parameters<typeof canonicalForTerm>[0];
+		expect(canonicalForTerm(malformed, 'brand')).toBe('brand');
+		expect(tagSuggestions(malformed, 'pho')).toEqual([{ canonical: 'photo' }]);
+	});
+});
+
 describe('aggregateSelection', () => {
 	it('aggregates count, favorite state, combined tags and folders', () => {
 		const aggregate = aggregateSelection([

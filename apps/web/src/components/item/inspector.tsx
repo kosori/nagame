@@ -2,7 +2,7 @@ import type { ItemResponse } from '@nagame/api-client';
 import { IconStar, IconStarFilled, IconX } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
 	bulkTrashItems,
@@ -96,6 +96,7 @@ function ItemInspector({ item }: ItemInspectorProps) {
 	const tagOptionsQuery = useQuery(tagsQueryOptions());
 	const tagOptions: TagOption[] = tagOptionsQuery.data ?? [];
 	const [draft, setDraft] = useState<ItemDraft>(() => draftFrom(item));
+	const tagListId = useId().replace(/:/gu, '');
 	const [tagInput, setTagInput] = useState('');
 	const [saveError, setSaveError] = useState(false);
 	const detailKey = ['items.detail', item.id] as const;
@@ -321,13 +322,13 @@ function ItemInspector({ item }: ItemInspectorProps) {
 					<input
 						aria-label={en.inspector.tags}
 						className={inputClass}
-						list='inspector-tag-suggestions'
+						list={tagListId}
 						onChange={onTagInputChange}
 						onKeyDown={onTagInputKeyDown}
 						placeholder={en.inspector.tagsPlaceholder}
 						value={tagInput}
 					/>
-					<TagDatalist tagOptions={tagOptions} />
+					<TagDatalist id={tagListId} tagOptions={tagOptions} />
 					{suggestions.length > 0 ? (
 						<div className='flex flex-wrap gap-1'>
 							{suggestions.map((suggestion) => (
@@ -461,10 +462,19 @@ function ItemInspector({ item }: ItemInspectorProps) {
 }
 
 /** Hidden datalist of canonical tags + aliases for native input suggestions. */
-function TagDatalist({ tagOptions }: { tagOptions: TagOption[] }) {
-	const values = tagOptions.flatMap((tag) => [tag.name, ...tag.aliases]);
+function TagDatalist({
+	id,
+	tagOptions,
+}: {
+	id: string;
+	tagOptions: TagOption[];
+}) {
+	const values = tagOptions.flatMap((tag) => [
+		tag.name,
+		...(tag.aliases ?? []),
+	]);
 	return (
-		<datalist id='inspector-tag-suggestions'>
+		<datalist id={id}>
 			{values.map((value) => (
 				<option key={value} value={value} />
 			))}

@@ -90,6 +90,38 @@ describe('buildQueryAST', () => {
 		});
 	});
 
+	it('parses shape/favorite/ext facet params (ext normalized)', () => {
+		const search = parseLibrarySearch({
+			shape: 'landscape',
+			favorite: 'yes',
+			ext: '.JPG',
+		});
+		expect(search.shape).toBe('landscape');
+		expect(search.favorite).toBe(true);
+		expect(search.ext).toBe('jpg');
+		expect(parseLibrarySearch({ favorite: 'no' }).favorite).toBe(false);
+		expect(hasActiveFilters(search)).toBe(true);
+		expect(hasActiveFilters(parseLibrarySearch({ favorite: 'no' }))).toBe(true);
+	});
+
+	it('builds shape/favorite/ext conds wired to the #9 AST fields', () => {
+		const search = parseLibrarySearch({
+			shape: 'portrait',
+			favorite: 'no',
+			ext: 'webp',
+		});
+		expect(buildQueryAST(search).all).toEqual([
+			{ field: 'shape', op: 'is', value: 'portrait' },
+			{ field: 'favorite', op: 'is', value: false },
+			{ field: 'ext', op: 'is', value: 'webp' },
+		]);
+		expect(toSearchParams(search)).toMatchObject({
+			shape: 'portrait',
+			favorite: 'no',
+			ext: 'webp',
+		});
+	});
+
 	it('uses folder in-cond for direct-only scope (P4)', () => {
 		const search = parseLibrarySearch({
 			folder: '01J00000000000000000000000',

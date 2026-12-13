@@ -1713,6 +1713,13 @@
             "type": "array",
             "title": "Types"
           },
+          "extensions": {
+            "items": {
+              "$ref": "#/components/schemas/FacetEntry"
+            },
+            "type": "array",
+            "title": "Extensions"
+          },
           "shapes": {
             "items": {
               "$ref": "#/components/schemas/FacetEntry"
@@ -1748,6 +1755,7 @@
           "total",
           "tags",
           "types",
+          "extensions",
           "shapes",
           "favorite",
           "folders",

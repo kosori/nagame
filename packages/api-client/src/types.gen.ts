@@ -193,6 +193,10 @@ export type FacetsResponse = {
      */
     types: Array<FacetEntry>;
     /**
+     * Extensions
+     */
+    extensions: Array<FacetEntry>;
+    /**
      * Shapes
      */
     shapes: Array<FacetEntry>;
