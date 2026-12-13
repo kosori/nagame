@@ -5,9 +5,13 @@ import type {
 	EmptyTrashResponse,
 	FacetsResponse,
 	FolderResponse,
+	ImportResponse,
+	ItemAiStateResponse,
 	ItemResponse,
+	JobsStatusResponse,
 	MeResponse,
 	SearchResponse,
+	SetupStatusResponse,
 	TagResponse,
 	TrashListResponse,
 	TrashPreviewResponse,
@@ -18,6 +22,8 @@ import {
 	emptyTrashEndpointTrashEmptyPost,
 	facetCountsEndpointSearchFacetsPost,
 	getItemEndpointItemsItemIdGet,
+	itemAiStateJobsItemsItemIdAiStateGet,
+	jobsStatusJobsStatusGet,
 	listFoldersEndpointFoldersGet,
 	listTagsEndpointTagsGet,
 	listTrashEndpointTrashGet,
@@ -27,6 +33,7 @@ import {
 	patchItemEndpointItemsItemIdPatch,
 	restoreItemEndpointItemsItemIdRestorePost,
 	searchItemsEndpointSearchPost,
+	setupStatusAuthSetupStatusGet,
 	trashItemEndpointItemsItemIdTrashPost,
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
@@ -365,6 +372,105 @@ export function thumbTierForHeight(targetRowHeight: number): DerivativeName {
 		return 'thumb512';
 	}
 	return 'thumb1024';
+}
+
+/** First-run probe (#15): whether the single Owner exists (GET only). */
+export function setupStatusQueryOptions() {
+	return queryOptions({
+		queryKey: ['auth.setupStatus'] as const,
+		queryFn: async (): Promise<SetupStatusResponse> => {
+			const { data } = await setupStatusAuthSetupStatusGet({
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('setup status failed');
+			}
+			return data;
+		},
+	});
+}
+
+/**
+ * Jobs status (#15): polls every 2s only while a lane has queued or
+ * running work, otherwise rests (no busy polling when idle/hidden —
+ * TanStack also pauses refetch on hidden tabs by default).
+ */
+export function jobsStatusQueryOptions() {
+	return queryOptions({
+		queryKey: ['jobs.status'] as const,
+		queryFn: async (): Promise<JobsStatusResponse> => {
+			const { data } = await jobsStatusJobsStatusGet({ throwOnError: true });
+			if (!data) {
+				throw new Error('jobs status failed');
+			}
+			return data;
+		},
+		refetchInterval: (query) => {
+			const lanes = query.state.data?.lanes ?? [];
+			const active = lanes.some(
+				(lane) => (lane.counts.queued ?? 0) + (lane.counts.running ?? 0) > 0
+			);
+			return active ? 2000 : false;
+		},
+	});
+}
+
+/** Per-Item AI state rows for the Jobs view deep link (#15). */
+export function itemAiStateQueryOptions(itemId: string) {
+	return queryOptions({
+		queryKey: ['jobs.itemAiState', itemId] as const,
+		queryFn: async (): Promise<ItemAiStateResponse[]> => {
+			const { data } = await itemAiStateJobsItemsItemIdAiStateGet({
+				path: { item_id: itemId },
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('item ai state failed');
+			}
+			return data;
+		},
+		enabled: itemId.length > 0,
+	});
+}
+
+/**
+ * Upload one file with XHR progress (#15 import page): POSTs multipart
+ * to /imports/upload (or /imports/zip for archives) with the CSRF
+ * double-submit header; progress is upload-byte progress (the API is
+ * single-request per file, so server-side progress does not exist).
+ */
+export function uploadFileWithProgress(
+	file: File,
+	endpoint: '/imports/upload' | '/imports/zip',
+	onProgress: (fraction: number) => void
+): Promise<ImportResponse> {
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		const form = new FormData();
+		form.append('file', file);
+		xhr.open('POST', endpoint);
+		xhr.setRequestHeader('X-CSRF-Token', csrfTokenFromCookie());
+		xhr.upload.onprogress = (event) => {
+			if (event.lengthComputable && event.total > 0) {
+				onProgress(event.loaded / event.total);
+			}
+		};
+		xhr.onload = () => {
+			if (xhr.status >= 200 && xhr.status < 300) {
+				try {
+					resolve(JSON.parse(xhr.responseText) as ImportResponse);
+				} catch {
+					reject(new Error('import failed'));
+				}
+			} else {
+				reject(new Error(`import failed (${xhr.status})`));
+			}
+		};
+		xhr.onerror = () => {
+			reject(new Error('import failed'));
+		};
+		xhr.send(form);
+	});
 }
 
 /** Large display derivative for the detail view (not the original: #12). */

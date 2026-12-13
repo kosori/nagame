@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
 import { useCallback, useState } from 'react';
@@ -11,7 +11,7 @@ import {
 	CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { login, meQueryOptions } from '@/lib/api';
+import { login, meQueryOptions, setupStatusQueryOptions } from '@/lib/api';
 import { safeRedirectTarget, tryMe } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 
@@ -31,8 +31,30 @@ export const Route = createFileRoute('/login')({
 	component: LoginPage,
 });
 
+/**
+ * First-run state (#15): no Owner exists yet — CLI guidance only,
+ * never a web setup form. Probe is read-only (`GET /auth/setup-status`).
+ */
+function FirstRunCard() {
+	return (
+		<Card className='rounded-panel w-full'>
+			<CardHeader>
+				<CardTitle>{en.firstRun.title}</CardTitle>
+				<CardDescription>{en.firstRun.body}</CardDescription>
+			</CardHeader>
+			<CardContent className='flex flex-col gap-2 text-sm'>
+				<code className='rounded-control bg-muted px-2 py-1 font-mono'>
+					{en.firstRun.command}
+				</code>
+				<p className='text-muted-foreground'>{en.firstRun.after}</p>
+			</CardContent>
+		</Card>
+	);
+}
+
 /** Owner login form: POST /auth/login, then continue to the redirect target. */
 function LoginPage() {
+	const setupStatus = useQuery(setupStatusQueryOptions());
 	const search = Route.useSearch();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -72,6 +94,14 @@ function LoginPage() {
 		},
 		[]
 	);
+
+	if (setupStatus.data && !setupStatus.data.owner_exists) {
+		return (
+			<main className='mx-auto flex min-h-dvh w-full max-w-sm items-center p-6'>
+				<FirstRunCard />
+			</main>
+		);
+	}
 
 	return (
 		<main className='mx-auto flex min-h-dvh w-full max-w-sm items-center p-6'>

@@ -63,6 +63,38 @@ jobs:
       - run: bun run test
       - run: cd apps/api && uv run pytest -q
 
+  smoke:
+    name: Playwright smoke
+    needs: test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_USER: nagame
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: nagame_e2e
+        ports: [ 5432:5432 ]
+        options: >-
+          --health-cmd "pg_isready -U nagame -d nagame_e2e"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_e2e
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - run: bun install --frozen-lockfile
+      - run: cd apps/api && uv sync --frozen
+      - run: cd apps/web && bunx playwright install --with-deps chromium
+      - run: bash scripts/e2e-smoke.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: apps/web/test-results
+          retention-days: 7
+
   images-arm64:
     name: Native arm64 images
     needs: test

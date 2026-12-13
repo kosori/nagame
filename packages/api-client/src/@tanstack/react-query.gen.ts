@@ -3,8 +3,64 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchItemEndpointItemsItemIdPatch, restoreItemEndpointItemsItemIdRestorePost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
-import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
+import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchItemEndpointItemsItemIdPatch, restoreItemEndpointItemsItemIdRestorePost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, setupStatusAuthSetupStatusGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, SetupStatusAuthSetupStatusGetData, SetupStatusAuthSetupStatusGetResponse, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
+
+export type QueryKey<TOptions extends Options> = [
+    Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
+        _id: string;
+        _infinite?: boolean;
+        tags?: ReadonlyArray<string>;
+    }
+];
+
+const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions, infinite?: boolean, tags?: ReadonlyArray<string>): [
+    QueryKey<TOptions>[0]
+] => {
+    const params: QueryKey<TOptions>[0] = { _id: id, baseUrl: options?.baseUrl || (options?.client ?? client).getConfig().baseUrl } as QueryKey<TOptions>[0];
+    if (infinite) {
+        params._infinite = infinite;
+    }
+    if (tags) {
+        params.tags = tags;
+    }
+    if (options?.body) {
+        params.body = options.body;
+    }
+    if (options?.headers) {
+        params.headers = options.headers;
+    }
+    if (options?.path) {
+        params.path = options.path;
+    }
+    if (options?.query) {
+        params.query = options.query;
+    }
+    return [params];
+};
+
+export const setupStatusAuthSetupStatusGetQueryKey = (options?: Options<SetupStatusAuthSetupStatusGetData>) => createQueryKey('setupStatusAuthSetupStatusGet', options);
+
+/**
+ * Setup Status
+ *
+ * Read-only first-run probe: the web shell shows CLI guidance when false.
+ *
+ * Never a setup route: it creates nothing and accepts no credentials;
+ * Owner creation stays CLI-only (`nagame create-owner`) in every state.
+ */
+export const setupStatusAuthSetupStatusGetOptions = (options?: Options<SetupStatusAuthSetupStatusGetData>) => queryOptions<SetupStatusAuthSetupStatusGetResponse, DefaultError, SetupStatusAuthSetupStatusGetResponse, ReturnType<typeof setupStatusAuthSetupStatusGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await setupStatusAuthSetupStatusGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: setupStatusAuthSetupStatusGetQueryKey(options)
+});
 
 /**
  * Login
@@ -42,39 +98,6 @@ export const logoutAuthLogoutPostMutation = (options?: Partial<Options<LogoutAut
         }
     };
     return mutationOptions;
-};
-
-export type QueryKey<TOptions extends Options> = [
-    Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
-        _id: string;
-        _infinite?: boolean;
-        tags?: ReadonlyArray<string>;
-    }
-];
-
-const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions, infinite?: boolean, tags?: ReadonlyArray<string>): [
-    QueryKey<TOptions>[0]
-] => {
-    const params: QueryKey<TOptions>[0] = { _id: id, baseUrl: options?.baseUrl || (options?.client ?? client).getConfig().baseUrl } as QueryKey<TOptions>[0];
-    if (infinite) {
-        params._infinite = infinite;
-    }
-    if (tags) {
-        params.tags = tags;
-    }
-    if (options?.body) {
-        params.body = options.body;
-    }
-    if (options?.headers) {
-        params.headers = options.headers;
-    }
-    if (options?.path) {
-        params.path = options.path;
-    }
-    if (options?.query) {
-        params.query = options.query;
-    }
-    return [params];
 };
 
 export const meAuthMeGetQueryKey = (options?: Options<MeAuthMeGetData>) => createQueryKey('meAuthMeGet', options);

@@ -79,6 +79,22 @@ def test_no_setup_or_registration_route_in_any_state(
         assert client.post(path, json={"username": "a", "password": PASSWORD}).status_code == 404
 
 
+def test_setup_status_is_read_only_owner_probe(
+    make_client: Callable[..., TestClient], factory: sessionmaker[Session]
+) -> None:
+    """First-run probe (#15): boolean only, no credentials, no creation path."""
+    client = make_client()
+    response = client.get("/auth/setup-status")
+    assert response.status_code == 200
+    assert response.json() == {"owner_exists": False}
+    # No setup/creation verb exists on the probe either.
+    assert client.post("/auth/setup-status", json={"owner_exists": True}).status_code == 405
+    make_owner(factory)
+    assert client.get("/auth/setup-status").json() == {"owner_exists": True}
+    assert login(client).status_code == 200
+    assert client.get("/auth/setup-status").json() == {"owner_exists": True}
+
+
 def test_login_me_happy_path(
     make_client: Callable[..., TestClient], factory: sessionmaker[Session]
 ) -> None:

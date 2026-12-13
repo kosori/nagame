@@ -590,6 +590,18 @@ export type SearchResponse = {
 };
 
 /**
+ * SetupStatusResponse
+ *
+ * First-run probe (#15): whether the single Owner exists yet (boolean only).
+ */
+export type SetupStatusResponse = {
+    /**
+     * Owner Exists
+     */
+    owner_exists: boolean;
+};
+
+/**
  * SmartFolderCreateRequest
  *
  * POST /smart-folders body.
@@ -1001,6 +1013,22 @@ export type ValidationError = {
         [key: string]: unknown;
     };
 };
+
+export type SetupStatusAuthSetupStatusGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/setup-status';
+};
+
+export type SetupStatusAuthSetupStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: SetupStatusResponse;
+};
+
+export type SetupStatusAuthSetupStatusGetResponse = SetupStatusAuthSetupStatusGetResponses[keyof SetupStatusAuthSetupStatusGetResponses];
 
 export type LoginAuthLoginPostData = {
     body: LoginRequest;

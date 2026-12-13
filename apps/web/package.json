@@ -7,6 +7,7 @@
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "dev": "vite",
+    "e2e": "playwright test",
     "test": "vitest run"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@nagame/typescript": "workspace:*",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-plugin": "1.170.1",
     "@types/node": "26.6.12",

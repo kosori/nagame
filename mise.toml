@@ -60,3 +60,7 @@ run = "bash scripts/check-disk.sh"
 [tasks.compose-down]
 description = "Tear down Compose stack (named volumes survive; -v deletes them)"
 run = "docker compose --env-file .env -f infra/compose.yaml down"
+
+[tasks.e2e]
+description = "Playwright smoke: 3 golden paths vs real API+DB (needs disposable DATABASE_URL; chromium via playwright install)"
+run = "bash scripts/e2e-smoke.sh"
