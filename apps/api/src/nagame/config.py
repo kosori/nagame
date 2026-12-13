@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://nagame:change-me@db:5432/nagame"
     library_path: str = "/var/lib/nagame/library"
     inbox_path: str = "/var/lib/nagame/inbox"
+    # P1: worker-service inbox drain (env INBOX_WATCH=true enables the loop).
+    inbox_watch: bool = False
+    inbox_poll_seconds: float = 5.0
     # True only behind a host-locked origin: session cookie gets the __Host- prefix.
     cookie_host_locked: bool = False
     job_poll_seconds: float = 1.0

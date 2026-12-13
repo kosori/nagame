@@ -22,7 +22,6 @@ from sqlalchemy.exc import IntegrityError
 
 from nagame.store import (
     META_VERSION,
-    atomic_write_json,
     empty_registry,
     hash_file,
     item_dir_for,
@@ -31,14 +30,17 @@ from nagame.store import (
     new_ulid,
     read_header,
     save_registry,
+    serialize_registry,
     sniff,
     stream_copy_hash,
+    write_item_meta_first,
 )
 from nagame.tables import (
     embeddings,
     events,
     folders,
     item_ai_state,
+    item_color_histograms,
     item_folders,
     item_tags,
     item_text,
@@ -104,7 +106,7 @@ class ImportPlan:
 
     source: str
     ingest: list[PlanEntry] = field(default_factory=list)
-    aliases: list[dict] = field(default_factory=list)
+    duplicates: list[dict] = field(default_factory=list)
     unsupported: list[dict] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
@@ -119,7 +121,7 @@ class ImportPlan:
         return {
             "source": self.source,
             "ingest": [e.to_dict() for e in self.ingest],
-            "aliases": self.aliases,
+            "duplicates": self.duplicates,
             "unsupported": self.unsupported,
             "skipped": self.skipped,
             "errors": self.errors,
@@ -290,7 +292,7 @@ def build_plan(source: Path, engine: Engine | None = None, hash_files: bool = Fa
                 continue
             entry.sha256 = sha
             if sha in existing or sha in seen:
-                plan.aliases.append(
+                plan.duplicates.append(
                     {
                         "path": entry.path,
                         "sha256": sha,
@@ -484,10 +486,10 @@ def execute_import(
 
     plan = build_plan(Path(source), engine=engine, hash_files=True)
     result.errors.extend(plan.errors)
-    # Unsupported files are still ingested (download-only); aliases append provenance.
+    # Unsupported files are still ingested (download-only); duplicates append provenance.
     submissions = [
         PlanEntry(a["path"], _source_of(plan, a["path"]), _folder_of(plan, a), 0)
-        for a in plan.aliases
+        for a in plan.duplicates
     ]
     ordered = [*plan.ingest, *submissions]
     for entry in ordered:
@@ -539,18 +541,18 @@ def execute_import(
 
 
 def _source_of(plan: ImportPlan, rel_path: str) -> str:
-    """Absolute source path for a plan alias relpath."""
+    """Absolute source path for a plan duplicate relpath."""
     for entry in [*plan.ingest]:
         if entry.path == rel_path:
             return entry.source_path
     if Path(plan.source).is_file():
-        return plan.source  # single-file source: alias relpath is its basename
+        return plan.source  # single-file source: duplicate relpath is its basename
     return str(Path(plan.source) / rel_path)
 
 
-def _folder_of(plan: ImportPlan, alias: dict) -> str | None:
-    """Leaf folder for an alias relpath."""
-    parent = Path(alias["path"]).parent
+def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
+    """Leaf folder for a duplicate relpath."""
+    parent = Path(duplicate["path"]).parent
     return None if str(parent) == "." else parent.as_posix()
 
 
@@ -635,8 +637,8 @@ def _submit_one(
             "deleted_at": None,
             "stack_id": None,
         }
-        # meta.json first (inside staging), then atomic publish into the shard.
-        atomic_write_json(work / "meta.json", meta)
+        # meta.json first (inside staging), then atomic publish into the shard (S5).
+        write_item_meta_first(work, meta, lambda: None)
         shard = library / "items" / sha[:2]
         shard.mkdir(parents=True, exist_ok=True)
         target = shard / ulid
@@ -834,9 +836,11 @@ def rewrite_meta(library: Path, engine: Engine) -> list[str]:
             continue
         item_dir = item_dir_for(library, str(row["sha256"]), ulid)
         if item_dir.is_dir():
-            atomic_write_json(
-                item_dir / "meta.json",
+            # Meta repair from the projection: truth write only, no projection (S5).
+            write_item_meta_first(
+                item_dir,
                 _meta_from_row(dict(row), _tag_entries_for_item(engine, ulid)),
+                lambda: None,
             )
             fixed.append(ulid)
     return fixed
@@ -932,10 +936,13 @@ def verify_library(
 
 
 def _registry_from_db(engine: Engine) -> dict:
-    """Regenerate library.json from DB taxonomy (registry-loss repair)."""
-    registry = empty_registry()
+    """Regenerate library.json from DB taxonomy (registry-loss repair).
+
+    Row fetching lives here; serialization is the canonical
+    `store.serialize_registry` (S4).
+    """
     with engine.connect() as conn:
-        registry["folders"] = [
+        folder_rows = [
             dict(r)
             for r in conn.execute(
                 select(folders.c.id, folders.c.parent_id, folders.c.name, folders.c.path).order_by(
@@ -943,19 +950,14 @@ def _registry_from_db(engine: Engine) -> dict:
                 )
             ).mappings()
         ]
-        tag_rows = list(
-            conn.execute(select(tags.c.id, tags.c.name).order_by(tags.c.name)).mappings()
-        )
-        aliases: dict[str, list[str]] = {}
+        tag_rows = [dict(r) for r in conn.execute(select(tags).order_by(tags.c.name)).mappings()]
+        tag_aliases_by_id: dict[str, list[str]] = {}
         for r in conn.execute(select(tag_aliases.c.alias, tag_aliases.c.canonical_tag_id)):
-            aliases.setdefault(str(r.canonical_tag_id), []).append(r.alias)
-        registry["tags"] = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "aliases": sorted(aliases.get(str(r["id"]), [])),
-            }
-            for r in tag_rows
+            tag_aliases_by_id.setdefault(str(r.canonical_tag_id), []).append(str(r.alias))
+        for tag in tag_rows:
+            tag["aliases"] = tag_aliases_by_id.get(str(tag["id"]), [])
+        group_rows = [
+            dict(r) for r in conn.execute(select(tag_groups).order_by(tag_groups.c.name)).mappings()
         ]
         group_members: dict[str, list[str]] = {}
         for r in conn.execute(
@@ -964,32 +966,17 @@ def _registry_from_db(engine: Engine) -> dict:
             .order_by(tags.c.name)
         ).mappings():
             group_members.setdefault(str(r["group_id"]), []).append(str(r["name"]))
-        registry["tag_groups"] = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "tags": group_members.get(str(r["id"]), []),
-            }
-            for r in conn.execute(select(tag_groups).order_by(tag_groups.c.name)).mappings()
-        ]
-        registry["smart_folders"] = [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "query": r["query"],
-                "cached_count": r["cached_count"],
-                "created_at": r["created_at"].isoformat()
-                if hasattr(r["created_at"], "isoformat")
-                else r["created_at"],
-                "updated_at": r["updated_at"].isoformat()
-                if hasattr(r["updated_at"], "isoformat")
-                else r["updated_at"],
-            }
+        for group in group_rows:
+            group["tags"] = group_members.get(str(group["id"]), [])
+        smart_rows = [
+            dict(r)
             for r in conn.execute(
                 select(smart_folders).order_by(smart_folders.c.created_at, smart_folders.c.id)
             ).mappings()
         ]
-    return registry
+    return serialize_registry(
+        folders=folder_rows, tags=tag_rows, tag_groups=group_rows, smart_folders=smart_rows
+    )
 
 
 def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
@@ -1022,6 +1009,7 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
             item_ai_state,
             embeddings,
             item_text,
+            item_color_histograms,
         ):
             conn.execute(delete(table))
         conn.execute(delete(jobs).where(jobs.c.kind == "preview"))
@@ -1136,6 +1124,34 @@ def rebuild_index(library: Path, engine: Engine) -> RebuildResult:
                         )
                         .on_conflict_do_nothing()
                     )
+            # Repopulate AI-sidecar projections (P2/P10): histogram + PDF text.
+            ai_dir = item_dir_for(library, str(meta["sha256"]), str(meta["id"])) / "ai"
+            histogram_path = ai_dir / "color_histogram.json"
+            if histogram_path.is_file():
+                try:
+                    histogram_data = json.loads(histogram_path.read_text(encoding="utf-8"))
+                    conn.execute(
+                        insert(item_color_histograms).values(
+                            item_id=meta["id"],
+                            bins=histogram_data.get("bins", []),
+                            palette=histogram_data.get("palette", []),
+                        )
+                    )
+                except (OSError, ValueError):
+                    result.errors.append(f"{meta['id']}: unreadable color histogram sidecar")
+            pdf_text_path = ai_dir / "pdf_text.txt"
+            if pdf_text_path.is_file():
+                try:
+                    conn.execute(
+                        insert(item_text).values(
+                            id=new_ulid(),
+                            item_id=meta["id"],
+                            kind="pdf",
+                            body=pdf_text_path.read_text(encoding="utf-8"),
+                        )
+                    )
+                except OSError:
+                    result.errors.append(f"{meta['id']}: unreadable pdf text sidecar")
             if meta.get("preview_status") == "pending":
                 conn.execute(
                     insert(jobs).values(

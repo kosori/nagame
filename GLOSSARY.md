@@ -20,6 +20,10 @@ _Avoid_: folder
 An alternate name that resolves to exactly one canonical tag, rewritten on write so **Items** only ever carry the canonical tag.
 _Avoid_: alias (unqualified)
 
+**TagGroup**:
+A named set of canonical tags (a spec'd registry grouping, `tag_groups`): membership follows TagAliases and renames transparently, so a **TagGroup** always lists canonical tags only. Groups organize the tag vocabulary; they assert nothing about any single **Item** until tags are applied.
+_Avoid_: tag set, category (unqualified — say **TagGroup** or Folder)
+
 **SourceProvenance**:
 One record of where an **Item** was obtained each time its bytes were submitted — origin path or URL, author/site when known, and when. Multiple identical submissions accumulate multiple **SourceProvenance** entries on the one **Item**.
 _Avoid_: alias, source (use **SourceProvenance** for the record; "source" alone only inside a **SourceProvenance** entry's fields)

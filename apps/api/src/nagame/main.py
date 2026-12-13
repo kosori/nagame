@@ -4,12 +4,15 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
+from nagame import auth_service
+from nagame.auth_api import Principal, get_current_principal
 from nagame.auth_api import router as auth_router
 from nagame.config import Settings
 from nagame.imports import disk_status
@@ -74,16 +77,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail={"status": "not_ready"}) from exc
         return {"status": "ready", "db": "ok", "library": "ok"}
 
+    def _optional_read_principal(request: Request) -> Principal | None:
+        """Read-scoped principal when credentials resolve, else None (P6).
+
+        Unauthenticated/unknown credentials degrade to the coarse
+        `{level}`-only diskz body instead of 401: alerting pollers keep
+        working without leaking byte detail. Any DB failure also degrades
+        to coarse (diskz must answer when everything else is down).
+        """
+        try:
+            with resolved_session_factory()() as db:
+                principal = get_current_principal(request, db)
+        except Exception:  # noqa: BLE001 - coarse fallback is the contract
+            return None
+        if principal.scope is not None and not auth_service.scope_satisfies(
+            principal.scope, "read"
+        ):
+            return None
+        return principal
+
+    def resolved_session_factory() -> sessionmaker[Session]:
+        """App-bound sessionmaker (same factory auth routes use)."""
+        return app.state.session_factory
+
     @app.get("/diskz", include_in_schema=False)
-    def diskz() -> dict[str, object]:
-        """Disk guardrail snapshot for alerting (75% warn / 85% critical, per #10)."""
+    def diskz(
+        principal: Annotated[Principal | None, Depends(_optional_read_principal)],
+    ) -> dict[str, object]:
+        """Disk guardrail snapshot for alerting (75% warn / 85% critical, per #10).
+
+        Full byte detail requires read scope (Owner session or a token
+        covering read); unauthenticated callers get only `{level}` (P6).
+        `critical` answers 503 either way so a plain poller alerts.
+        """
         status = disk_status(Path(resolved.library_path))
-        body: dict[str, object] = {
-            "level": status.level,
-            "used_percent": status.used_percent,
-            "free_bytes": status.free_bytes,
-            "total_bytes": status.total_bytes,
-        }
+        if principal is None:
+            body: dict[str, object] = {"level": status.level}
+        else:
+            body = {
+                "level": status.level,
+                "used_percent": status.used_percent,
+                "free_bytes": status.free_bytes,
+                "total_bytes": status.total_bytes,
+            }
         if status.level == "critical":
             raise HTTPException(status_code=503, detail=body)
         return body

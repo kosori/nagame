@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildQueryAST,
+	firstItemAtOrAfter,
 	hasActiveFilters,
 	itemsQueryKey,
 	parseLibrarySearch,
 	rawLibrarySearch,
 	toggleTag,
+	toSearchParams,
 } from './search-params';
 
 describe('parseLibrarySearch', () => {
@@ -13,6 +15,7 @@ describe('parseLibrarySearch', () => {
 		expect(parseLibrarySearch({})).toEqual({
 			q: '',
 			tags: [],
+			folderScope: 'subtree',
 			sort: 'created_desc',
 			view: 'gallery',
 		});
@@ -37,6 +40,7 @@ describe('parseLibrarySearch', () => {
 			sort: 'title_asc',
 			view: 'gallery',
 			folder: '01J00000000000000000000000',
+			folderScope: 'subtree',
 			after: '2026-01-31',
 		});
 	});
@@ -54,6 +58,7 @@ describe('parseLibrarySearch', () => {
 			{
 				q: '',
 				tags: [],
+				folderScope: 'subtree',
 				sort: 'created_desc',
 				view: 'gallery',
 			}
@@ -83,6 +88,27 @@ describe('buildQueryAST', () => {
 			any: [],
 			none: [],
 		});
+	});
+
+	it('uses folder in-cond for direct-only scope (P4)', () => {
+		const search = parseLibrarySearch({
+			folder: '01J00000000000000000000000',
+			folderScope: 'direct',
+		});
+		expect(buildQueryAST(search)).toEqual({
+			schema_version: 1,
+			scope: { kind: 'library' },
+			all: [
+				{
+					field: 'folder',
+					op: 'in',
+					value: ['01J00000000000000000000000'],
+				},
+			],
+			any: [],
+			none: [],
+		});
+		expect(toSearchParams(search).folderScope).toBe('direct');
 	});
 
 	it('uses subtree scope for a folder search with no other conds', () => {
@@ -119,5 +145,19 @@ describe('query keys and filters', () => {
 		expect(toggleTag(base, 'b')).toEqual(['a', 'b']);
 		expect(toggleTag(base, 'a')).toEqual([]);
 		expect(base).toEqual(['a']);
+	});
+});
+
+describe('firstItemAtOrAfter (jump-to-date, P4)', () => {
+	it('returns the chronologically first loaded item at/after the date', () => {
+		const items = [
+			{ id: 'newest', created_at: '2026-03-01T00:00:00Z' },
+			{ id: 'before', created_at: '2026-01-15T00:00:00Z' },
+			{ id: 'first-after', created_at: '2026-02-01T09:00:00Z' },
+			{ id: 'later-after', created_at: '2026-02-20T00:00:00Z' },
+		];
+		expect(firstItemAtOrAfter(items, '2026-02-01')?.id).toBe('first-after');
+		expect(firstItemAtOrAfter(items, '2027-01-01')).toBeNull();
+		expect(firstItemAtOrAfter([], '2026-02-01')).toBeNull();
 	});
 });

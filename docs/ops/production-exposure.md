@@ -75,10 +75,15 @@ until it has been executed.
 The thresholds live in one place (`disk_status` in the app, ticket #10:
 75% warn reported, ≥85% refuses writes). Ops surfaces:
 
-- `GET /diskz` — `{level, used_percent, free_bytes, total_bytes}`; 503 at
-  critical so plain pollers alarm, 200 with `level:"warn"` at warn.
-  Caddy passes `/diskz` through to the API.
-- `scripts/check-disk.sh` — exit 0 ok / 1 warn / 2 critical. Wire a timer:
+- `GET /diskz` — full `{level, used_percent, free_bytes, total_bytes}` for
+  read-scoped callers (Owner session or a token covering `read`); coarse
+  `{level}`-only for unauthenticated callers (P6 — no byte detail leaks,
+  alerting still works). 503 at critical either way so plain pollers
+  alarm, 200 with `level:"warn"` at warn. Caddy passes `/diskz` through.
+- `scripts/check-disk.sh` — exit 0 ok / 1 warn / 2 critical. Set
+  `NAGAME_DISKZ_TOKEN` to a read-scoped token for the full body; unset
+  gets coarse `{level}` (enough for the exit-code alert); localhost
+  internal probes may instead present an Owner session cookie. Wire a timer:
 
 ```ini
 # /etc/systemd/system/nagame-disk.service

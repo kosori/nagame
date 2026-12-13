@@ -238,3 +238,60 @@ def test_search_http_errors(
 
     bad_cursor = client.post("/search", json={"query": query_ast(), "cursor": "bogus"})
     assert bad_cursor.status_code == 422
+
+
+def test_folder_crud_endpoints(
+    make_client: Callable[..., TestClient], clean_auth_db: sessionmaker[Session]
+) -> None:
+    """P7: create/rename/move/delete Folders over the API (write+CSRF)."""
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    headers = {"X-CSRF-Token": csrf}
+
+    # Read token cannot create; session without CSRF cannot create.
+    read_raw = make_token(client, "read")["token"]
+    assert (
+        client.post(
+            "/folders", json={"name": "Nope"}, headers={"Authorization": f"Bearer {read_raw}"}
+        ).status_code
+        == 403
+    )
+    assert client.post("/folders", json={"name": "Nope"}).status_code == 403
+
+    created = client.post("/folders", json={"name": "Trips"}, headers=headers)
+    assert created.status_code == 201, created.text
+    trips = created.json()
+    assert trips["path"] == "Trips" and trips["parent_id"] is None
+
+    child = client.post(
+        "/folders", json={"name": "Japan", "parent_id": trips["id"]}, headers=headers
+    )
+    assert child.status_code == 201, child.text
+    japan = child.json()
+    assert japan["path"] == "Trips/Japan"
+
+    renamed = client.patch(f"/folders/{japan['id']}", json={"name": "Kyoto"}, headers=headers)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["path"] == "Trips/Kyoto"
+
+    moved = client.patch(f"/folders/{japan['id']}", json={"parent_id": None}, headers=headers)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["path"] == "Kyoto" and moved.json()["parent_id"] is None
+
+    # Non-empty parent cannot be deleted (422); leaf delete is 204, then 404.
+    assert (
+        client.post(
+            "/folders", json={"name": "Sub", "parent_id": trips["id"]}, headers=headers
+        ).status_code
+        == 201
+    )
+    blocked = client.delete(f"/folders/{trips['id']}", headers=headers)
+    assert blocked.status_code == 422, blocked.text
+    gone = client.delete(f"/folders/{japan['id']}", headers=headers)
+    assert gone.status_code == 204, gone.text
+    assert client.delete(f"/folders/{japan['id']}", headers=headers).status_code == 404
+    paths = [folder["path"] for folder in client.get("/folders").json()]
+    assert "Kyoto" not in paths and "Trips" in paths

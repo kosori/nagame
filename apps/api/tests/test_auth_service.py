@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from nagame import auth_service
-from nagame.models import ApiToken, User
+from nagame.models import ApiToken, Owner
 
 OWNER_PASSWORD = "correct horse battery staple"
 NEW_PASSWORD = "new password for reset-flow"
@@ -18,7 +18,7 @@ def factory(clean_auth_db: sessionmaker[Session]) -> sessionmaker[Session]:
     return clean_auth_db
 
 
-def make_owner(factory: sessionmaker[Session], username: str = "alice") -> User:
+def make_owner(factory: sessionmaker[Session], username: str = "alice") -> Owner:
     """Create the Owner through the service seam."""
     with factory() as db:
         return auth_service.create_owner(db, username, OWNER_PASSWORD)

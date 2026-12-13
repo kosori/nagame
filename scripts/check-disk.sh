@@ -6,7 +6,15 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8080}"
-response="$(curl -s -w '\n%{http_code}' "${BASE_URL}/diskz")"
+# P6: /diskz full byte detail needs read scope. Set NAGAME_DISKZ_TOKEN to a
+# read-scoped API token for the full body; unset, the probe gets coarse
+# {level} only (still enough for the exit-code alert). Localhost-internal
+# use may also rely on an Owner session cookie via --cookie if preferred.
+curl_auth=()
+if [ -n "${NAGAME_DISKZ_TOKEN:-}" ]; then
+  curl_auth=(-H "Authorization: Bearer ${NAGAME_DISKZ_TOKEN}")
+fi
+response="$(curl -s -w '\n%{http_code}' "${curl_auth[@]}" "${BASE_URL}/diskz")"
 code="$(tail -n1 <<<"$response")"
 body="$(sed '$d' <<<"$response")"
 echo "[check-disk] GET ${BASE_URL}/diskz -> HTTP $code $body"

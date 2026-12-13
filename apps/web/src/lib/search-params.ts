@@ -6,12 +6,16 @@ import { z } from 'zod';
  * Density and scroll offset are deliberately NOT here — they are local
  * view state and must never enter a query key (spec Frontend/UX).
  *
- * Params: q (keyword), tags (comma-separated), type, folder (Folder id,
- * subtree scope), after (ISO date, jump-to-date), sort, view.
+ * Params: q (keyword), tags (comma-separated), type, folder (Folder id;
+ * scope mode `folderScope` direct|subtree, default subtree), after (ISO
+ * date, jump-to-date filter), sort, view.
  */
 
 export const LIBRARY_TYPES = ['image', 'video', 'audio', 'pdf'] as const;
 export type LibraryType = (typeof LIBRARY_TYPES)[number];
+
+export const LIBRARY_FOLDER_SCOPES = ['subtree', 'direct'] as const;
+export type LibraryFolderScope = (typeof LIBRARY_FOLDER_SCOPES)[number];
 
 export const LIBRARY_SORTS = [
 	'created_desc',
@@ -26,6 +30,7 @@ const rawSearchSchema = z.object({
 	tags: z.string().trim().max(1024).optional(),
 	type: z.enum(LIBRARY_TYPES).optional(),
 	folder: z.string().trim().min(1).max(64).optional(),
+	folderScope: z.enum(LIBRARY_FOLDER_SCOPES).optional(),
 	after: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/u)
@@ -40,6 +45,7 @@ export type RawLibrarySearch = {
 	tags?: string;
 	type?: LibraryType;
 	folder?: string;
+	folderScope?: LibraryFolderScope;
 	after?: string;
 	sort?: LibrarySort;
 	view?: 'gallery';
@@ -50,6 +56,7 @@ export type LibrarySearch = {
 	tags: string[];
 	type?: LibraryType;
 	folder?: string;
+	folderScope: LibraryFolderScope;
 	after?: string;
 	sort: LibrarySort;
 	view: 'gallery';
@@ -58,6 +65,7 @@ export type LibrarySearch = {
 export const DEFAULT_LIBRARY_SEARCH: LibrarySearch = {
 	q: '',
 	tags: [],
+	folderScope: 'subtree',
 	sort: 'created_desc',
 	view: 'gallery',
 };
@@ -95,6 +103,7 @@ export function parseLibrarySearch(
 		tags: splitTags(value.tags),
 		type: value.type,
 		folder: value.folder,
+		folderScope: value.folderScope ?? 'subtree',
 		after: value.after,
 		sort: value.sort ?? 'created_desc',
 		view: 'gallery',
@@ -139,11 +148,18 @@ export function buildQueryAST(search: LibrarySearch): QueryAST {
 	if (search.after) {
 		all.push({ field: 'date_added', op: 'gte', value: search.after });
 	}
+	// Folder scoping (P4): subtree = scope subtree (membership anywhere in
+	// the tree); direct = library scope + folder `in` cond (direct members
+	// only). The AST also supports `in_subtree` as a cond equivalent.
+	if (search.folder && search.folderScope === 'direct') {
+		all.push({ field: 'folder', op: 'in', value: [search.folder] });
+	}
 	return {
 		schema_version: 1,
-		scope: search.folder
-			? { kind: 'subtree', folder_id: search.folder }
-			: { kind: 'library' },
+		scope:
+			search.folder && search.folderScope !== 'direct'
+				? { kind: 'subtree', folder_id: search.folder }
+				: { kind: 'library' },
 		all,
 		any: [],
 		none: [],
@@ -186,8 +202,31 @@ export function toSearchParams(search: LibrarySearch): RawLibrarySearch {
 		tags: search.tags.length > 0 ? search.tags.join(',') : undefined,
 		type: search.type,
 		folder: search.folder,
+		folderScope: search.folderScope === 'direct' ? 'direct' : undefined,
 		after: search.after,
 		sort: search.sort === 'created_desc' ? undefined : search.sort,
 		view: undefined,
 	};
+}
+
+/**
+ * Jump-to-date target (P4): the chronologically first Item at/after the
+ * date within the LOADED items (smallest `created_at` whose UTC date is
+ * >= `after`). Best-effort limitation: items beyond the loaded pages are
+ * not fetched for the jump — the gallery scrolls to this target only
+ * when it is already loaded; otherwise there is no scroll.
+ */
+export function firstItemAtOrAfter<
+	T extends { id: string; created_at: string },
+>(items: readonly T[], after: string): T | null {
+	let best: T | null = null;
+	for (const item of items) {
+		if (item.created_at.slice(0, 10) < after) {
+			continue;
+		}
+		if (best === null || item.created_at < best.created_at) {
+			best = item;
+		}
+	}
+	return best;
 }

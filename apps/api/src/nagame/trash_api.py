@@ -25,12 +25,10 @@ from nagame.auth_api import (
     require_owner_session,
     require_token_scope,
 )
-from nagame.media_api import get_engine
+from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
 from nagame.tables import items as items_table
 from nagame.trash import TrashError, TrashNotFoundError
-
-EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 def _library_path(request: Request) -> Path:
@@ -162,9 +160,10 @@ def trash_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Soft-delete one Item (write scope). Already trashed: 200 no-op."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         updated = trash_service.trash_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
@@ -180,9 +179,10 @@ def restore_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Restore one trashed Item as-was (write scope). Live Item: 200 no-op."""
+    ensure_disk_not_critical(_library_path(request))
     try:
         updated = trash_service.restore_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
@@ -201,7 +201,8 @@ def bulk_trash_endpoint(
     item_ids = list(dict.fromkeys(body.item_ids))
     _require_existing(engine, item_ids)
     library = _library_path(request)
-    actor = str(principal.user.id)
+    ensure_disk_not_critical(library)
+    actor = str(principal.owner.id)
     try:
         for item_id in item_ids:
             trash_service.trash_item(library, engine, item_id, actor=actor)
@@ -259,7 +260,7 @@ def empty_trash_endpoint(
             },
         )
     purged = trash_service.purge_all_trashed(
-        _library_path(request), engine, actor=str(principal.user.id)
+        _library_path(request), engine, actor=str(principal.owner.id)
     )
     return EmptyTrashResponse(purged_count=len(purged), purged_item_ids=purged)
 
@@ -279,7 +280,7 @@ def hard_delete_item_endpoint(
     """
     try:
         trash_service.purge_item(
-            _library_path(request), engine, item_id, actor=str(principal.user.id)
+            _library_path(request), engine, item_id, actor=str(principal.owner.id)
         )
     except TrashError as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc

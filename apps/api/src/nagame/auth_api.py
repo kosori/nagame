@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from nagame import auth_service
 from nagame.auth_service import TOKEN_SCOPES
 from nagame.config import Settings
-from nagame.models import ApiToken, AuthSession, User
+from nagame.models import ApiToken, AuthSession, Owner
 
 CSRF_COOKIE_NAME = "nagame_csrf"
 CSRF_HEADER = "x-csrf-token"
@@ -32,7 +32,7 @@ TokenScope = Literal["read", "add", "write"]
 class Principal:
     """The authenticated caller: Owner session or scoped API token."""
 
-    user: User
+    owner: Owner
     kind: Literal["session", "token"]
     scope: str | None
     auth_session: AuthSession | None = None
@@ -67,15 +67,15 @@ def get_current_principal(request: Request, db: Annotated[Session, Depends(get_d
         resolved = auth_service.resolve_api_token(db, raw_token)
         if resolved is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthenticated")
-        user, token = resolved
-        return Principal(user=user, kind="token", scope=token.scope, api_token=token)
+        owner, token = resolved
+        return Principal(owner=owner, kind="token", scope=token.scope, api_token=token)
     settings: Settings = request.app.state.settings
     raw_session = request.cookies.get(session_cookie_name(settings))
     if raw_session:
         resolved_session = auth_service.resolve_session(db, raw_session)
         if resolved_session is not None:
-            user, row = resolved_session
-            return Principal(user=user, kind="session", scope=None, auth_session=row)
+            owner, row = resolved_session
+            return Principal(owner=owner, kind="session", scope=None, auth_session=row)
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthenticated")
 
 
@@ -106,7 +106,7 @@ def require_csrf_token(
 def require_owner_session(
     principal: Annotated[Principal, Depends(get_current_principal)],
 ) -> Principal:
-    """Owner-session-only gate (token/user management, hard delete): Bearer never passes."""
+    """Owner-session-only gate (token management, hard delete): Bearer never passes."""
     if principal.kind != "session":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="owner_session_required")
     return principal
@@ -147,7 +147,6 @@ class MeResponse(BaseModel):
 
     id: uuid.UUID
     username: str
-    role: str
     auth_kind: str
     scope: str | None = None
 
@@ -247,13 +246,13 @@ def login(
     presented = request.cookies.get(session_cookie_name(settings))
     if presented:
         auth_service.destroy_session_by_raw(db, presented)
-    user = auth_service.authenticate(db, body.username, body.password)
-    if user is None:
+    owner = auth_service.authenticate(db, body.username, body.password)
+    if owner is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
-    tokens = auth_service.create_session(db, user)
+    tokens = auth_service.create_session(db, owner)
     response = Response(
         content=MeResponse(
-            id=user.id, username=user.username, role=user.role, auth_kind="session"
+            id=owner.id, username=owner.username, auth_kind="session"
         ).model_dump_json(),
         media_type="application/json",
     )
@@ -283,9 +282,8 @@ def me(
 ) -> MeResponse:
     """Current principal: session cookie (GET ok) or Bearer token of any scope."""
     return MeResponse(
-        id=principal.user.id,
-        username=principal.user.username,
-        role=principal.user.role,
+        id=principal.owner.id,
+        username=principal.owner.username,
         auth_kind=principal.kind,
         scope=principal.scope,
     )
@@ -300,7 +298,7 @@ def create_token(
 ) -> TokenCreateResponse:
     """Create a scoped token. Owner session + CSRF only; raw value shown once."""
     assert body.scope in TOKEN_SCOPES
-    token, raw = auth_service.create_api_token(db, principal.user, body.name, body.scope)
+    token, raw = auth_service.create_api_token(db, principal.owner, body.name, body.scope)
     base = _token_response(token)
     return TokenCreateResponse(**base.model_dump(), token=raw)
 
@@ -311,7 +309,7 @@ def list_tokens(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[TokenResponse]:
     """List the Owner's tokens (metadata only). Owner session only."""
-    return [_token_response(t) for t in auth_service.list_api_tokens(db, principal.user.id)]
+    return [_token_response(t) for t in auth_service.list_api_tokens(db, principal.owner.id)]
 
 
 @router.delete("/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)

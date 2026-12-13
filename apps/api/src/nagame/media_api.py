@@ -21,9 +21,10 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 
 from nagame.auth_api import Principal, require_token_scope
+from nagame.deps import EngineDep
 from nagame.preview import svg_serve_headers
 from nagame.store import item_dir_for, read_header, sniff
 from nagame.tables import items
@@ -71,18 +72,6 @@ def media_headers(sha256: str, derivative: str) -> dict[str, str]:
     if content_type == "image/svg+xml":
         headers.update(svg_serve_headers())
     return headers
-
-
-def get_engine(request: Request) -> Engine:
-    """Engine bound to the app sessionmaker (service layer takes Engines)."""
-    factory = request.app.state.session_factory
-    with factory() as session:
-        bind = session.get_bind()
-    assert isinstance(bind, Engine)
-    return bind
-
-
-EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 class RangeNotSatisfiable(ValueError):

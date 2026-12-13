@@ -16,7 +16,9 @@ import secrets
 import struct
 import tempfile
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 REGISTRY_VERSION = 1
@@ -193,12 +195,88 @@ def empty_registry() -> dict:
 
 
 def load_registry(library: Path) -> dict:
-    """Load library.json, or a fresh empty registry when absent."""
+    """Load library.json (sections filled), or a fresh empty registry when absent."""
     path = library / "library.json"
     if not path.is_file():
         return empty_registry()
     data: dict = json.loads(path.read_text(encoding="utf-8"))
+    data.setdefault("schema_version", REGISTRY_VERSION)
+    for key in ("folders", "tags", "tag_groups", "smart_folders", "boards"):
+        data.setdefault(key, [])
     return data
+
+
+def serialize_registry(
+    *,
+    folders: Sequence[Mapping] = (),
+    tags: Sequence[Mapping] = (),
+    tag_groups: Sequence[Mapping] = (),
+    smart_folders: Sequence[Mapping] = (),
+) -> dict:
+    """Canonical registry dict from row mappings (the one registry serializer).
+
+    Used by rebuild/repair paths that regenerate `library.json` from the
+    projection; live writers mutate a loaded registry entry-by-entry and
+    persist via `save_registry`. TagAliases are always sorted; datetimes
+    become ISO strings.
+    """
+
+    def _iso(value: object) -> object:
+        """ISO-8601 for datetimes, passthrough otherwise."""
+        return value.isoformat() if isinstance(value, datetime) else value
+
+    return {
+        "schema_version": REGISTRY_VERSION,
+        "folders": [
+            {
+                "id": str(f["id"]),
+                "parent_id": str(f["parent_id"]) if f.get("parent_id") else None,
+                "name": str(f["name"]),
+                "path": str(f["path"]),
+            }
+            for f in folders
+        ],
+        "tags": [
+            {
+                "id": str(t["id"]),
+                "name": str(t["name"]),
+                "aliases": sorted(str(a) for a in t.get("aliases", [])),
+            }
+            for t in tags
+        ],
+        "tag_groups": [
+            {
+                "id": str(g["id"]),
+                "name": str(g["name"]),
+                "tags": sorted(str(n) for n in g.get("tags", [])),
+            }
+            for g in tag_groups
+        ],
+        "smart_folders": [
+            {
+                "id": str(s["id"]),
+                "name": str(s["name"]),
+                "query": s["query"],
+                "cached_count": s.get("cached_count"),
+                "created_at": _iso(s.get("created_at")),
+                "updated_at": _iso(s.get("updated_at")),
+            }
+            for s in smart_folders
+        ],
+        "boards": [],
+    }
+
+
+def write_item_meta_first(item_dir: Path, meta: dict, project_fn: Callable[[], None]) -> None:
+    """Meta-first write protocol: `meta.json` (truth) lands, then project.
+
+    `project_fn` runs only after the atomic meta write succeeds, so a
+    crash leaves truth ahead of the projection (repairable by
+    verify/rebuild), never the reverse. The projection is caller code
+    (DB transaction, sidecars) — this helper owns only the ordering.
+    """
+    atomic_write_json(Path(item_dir) / "meta.json", meta)
+    project_fn()
 
 
 def save_registry(library: Path, registry: dict) -> None:

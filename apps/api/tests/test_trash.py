@@ -451,3 +451,26 @@ def test_hard_delete_owner_session_only_never_tokens(
         assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
     # Second hard delete: 404.
     assert client.request("DELETE", f"/items/{item_id}", headers=headers).status_code == 404
+
+
+def test_trash_and_restore_refuse_at_critical_disk(
+    make_client: Callable[..., TestClient],
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P5: trash/restore/bulk-trash refuse 507 at critical disk; reads pass."""
+    import nagame.deps as deps_module
+    from nagame.imports import DiskCriticalError
+
+    def _critical(_path: object) -> None:
+        raise DiskCriticalError("library disk is critical; import refused")
+
+    monkeypatch.setattr(deps_module, "ensure_disk_capacity", _critical)
+    client = make_client()
+    headers = login(client)
+    item_id = seeded["item_ids"][0]
+    assert client.get("/trash").status_code == 200  # read unaffected
+    assert client.post(f"/items/{item_id}/trash", headers=headers).status_code == 507
+    assert client.post(f"/items/{item_id}/restore", headers=headers).status_code == 507
+    bulk = client.post("/items/bulk-trash", json={"item_ids": [item_id]}, headers=headers)
+    assert bulk.status_code == 507, bulk.text

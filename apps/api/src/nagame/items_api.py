@@ -18,8 +18,9 @@ from sqlalchemy import Engine, select
 
 from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.media_api import get_engine
+from nagame.deps import EngineDep, ensure_disk_not_critical
 from nagame.search_api import ItemResponse, _item_response
+from nagame.store import new_ulid
 from nagame.tables import folders as folders_table
 from nagame.tables import items as items_table
 from nagame.taxonomy import (
@@ -27,8 +28,6 @@ from nagame.taxonomy import (
     TaxonomyError,
     TaxonomyNotFoundError,
 )
-
-EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
 def _library_path(request: Request) -> Path:
@@ -100,13 +99,14 @@ class BulkItemsRequest(BaseModel):
 
 
 class BulkItemsResponse(BaseModel):
-    """POST /items/bulk result: the Items the ops were applied to."""
+    """POST /items/bulk result: Items affected + the ONE batch event id (P11)."""
 
     model_config = ConfigDict(extra="forbid")
 
     item_ids: list[str]
     count: int
     favorite: bool | None = None
+    batch_id: str
 
 
 class TagResponse(BaseModel):
@@ -132,6 +132,7 @@ def patch_item_endpoint(
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> ItemResponse:
     """Apply an editable-set metadata patch; immutable fields reject whole."""
+    ensure_disk_not_critical(_library_path(request))
     _require_live_item(engine, item_id)
     fields: dict[str, Any] = dict(body.model_dump(exclude_unset=True))
     fields.update(body.model_extra or {})
@@ -141,7 +142,7 @@ def patch_item_endpoint(
             engine,
             item_id,
             fields,
-            actor=str(principal.user.id),
+            actor=str(principal.owner.id),
         )
     except TaxonomyError as exc:  # noqa: B904 - mapped below
         raise _taxonomy_http_error(exc) from exc
@@ -156,9 +157,15 @@ def bulk_items_endpoint(
     principal: Annotated[Principal, Depends(require_token_scope("write"))],
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
 ) -> BulkItemsResponse:
-    """Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids)."""
+    """Apply Favorite/tag/Folder ops to every Item (all-or-404 on unknown ids).
+
+    Records ONE batch event (P11) carrying per-Item before/after state
+    for v1.5 undo; the response returns its `batch_id`. Undo execution
+    itself is v1.5 — not built here.
+    """
     library = _library_path(request)
-    actor = str(principal.user.id)
+    ensure_disk_not_critical(library)
+    actor = str(principal.owner.id)
     item_ids = list(dict.fromkeys(body.item_ids))
     for item_id in item_ids:
         _require_live_item(engine, item_id)
@@ -176,21 +183,63 @@ def bulk_items_endpoint(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={"code": "not_found", "message": f"folder not found: {missing[0]}"},
             )
+
+    def _snapshot() -> dict[str, dict[str, Any]]:
+        """Per-Item {favorite, tags, folder_ids} for the batch payload."""
+        snapped: dict[str, dict[str, Any]] = {}
+        for snap_id in item_ids:
+            row = taxonomy.get_item(engine, snap_id)
+            snapped[snap_id] = {
+                "favorite": bool(row["favorite"]),
+                "tags": list(row["tags"]),
+                "folder_ids": list(row["folder_ids"]),
+            }
+        return snapped
+
+    batch_id = new_ulid()
+    before = _snapshot()
     try:
         for item_id in item_ids:
             if body.favorite is not None:
-                taxonomy.set_favorite(library, engine, item_id, body.favorite, actor=actor)
+                taxonomy.set_favorite(
+                    library, engine, item_id, body.favorite, actor=actor, batch_id=batch_id
+                )
             if body.add_tags:
-                taxonomy.add_item_tags(library, engine, item_id, body.add_tags, actor=actor)
+                taxonomy.add_item_tags(
+                    library, engine, item_id, body.add_tags, actor=actor, batch_id=batch_id
+                )
             if body.remove_tags:
-                taxonomy.remove_item_tags(library, engine, item_id, body.remove_tags, actor=actor)
+                taxonomy.remove_item_tags(
+                    library, engine, item_id, body.remove_tags, actor=actor, batch_id=batch_id
+                )
             for folder_id in body.add_folder_ids:
-                taxonomy.add_item_to_folder(library, engine, item_id, folder_id)
+                taxonomy.add_item_to_folder(library, engine, item_id, folder_id, batch_id=batch_id)
             for folder_id in body.remove_folder_ids:
-                taxonomy.remove_item_from_folder(library, engine, item_id, folder_id)
+                taxonomy.remove_item_from_folder(
+                    library, engine, item_id, folder_id, batch_id=batch_id
+                )
     except TaxonomyError as exc:  # noqa: B904 - mapped below
         raise _taxonomy_http_error(exc) from exc
-    return BulkItemsResponse(item_ids=item_ids, count=len(item_ids), favorite=body.favorite)
+    after = _snapshot()
+    taxonomy.record_bulk_batch(
+        engine,
+        batch_id,
+        actor=actor,
+        items=[
+            {"item_id": item_id, "before": before[item_id], "after": after[item_id]}
+            for item_id in item_ids
+        ],
+        ops={
+            "favorite": body.favorite,
+            "add_tags": body.add_tags,
+            "remove_tags": body.remove_tags,
+            "add_folder_ids": body.add_folder_ids,
+            "remove_folder_ids": body.remove_folder_ids,
+        },
+    )
+    return BulkItemsResponse(
+        item_ids=item_ids, count=len(item_ids), favorite=body.favorite, batch_id=batch_id
+    )
 
 
 @router.get("/tags", response_model=list[TagResponse])

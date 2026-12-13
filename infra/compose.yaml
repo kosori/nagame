@@ -102,6 +102,15 @@ services:
     <<: *python-service
     healthcheck:
       disable: true
+    # P1: inbox drain loop (env-gated). Volumes repeat api's (YAML merge
+    # would replace, not extend) plus the inbox volume.
+    environment:
+      INBOX_WATCH: "${INBOX_WATCH:-false}"
+      INBOX_PATH: "/var/lib/nagame/inbox"
+    volumes:
+      - "library:/var/lib/nagame/library"
+      - "issues:/var/lib/nagame/issues"
+      - "inbox:/var/lib/nagame/inbox"
     command: [ "python", "-m", "nagame.worker" ]
     deploy:
       resources:
@@ -159,6 +168,7 @@ services:
 volumes:
   pgdata:
   library:
+  inbox:
   issues:
   webdist:
   caddy_data:

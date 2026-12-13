@@ -1,4 +1,4 @@
-"""DB-only expendable state: users, sessions, api_tokens (ticket #5 schema)."""
+"""DB-only expendable state: the Owner (`users` table), sessions, api_tokens."""
 
 import uuid
 from datetime import datetime
@@ -12,8 +12,13 @@ class Base(DeclarativeBase):
     """Declarative base for all nagame tables."""
 
 
-class User(Base):
-    """An account row. v1 has exactly one Owner (role='owner'); users arrive in v4."""
+class Owner(Base):
+    """The single account holder (table `users` per spec §7 schema).
+
+    There is exactly one Owner in v1; every other human is a Guest or (v4)
+    a Collection member, never a second row here. The former `role`
+    generality is gone: this table *is* the Owner.
+    """
 
     __tablename__ = "users"
 
@@ -22,7 +27,6 @@ class User(Base):
     )
     username: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
-    role: Mapped[str] = mapped_column(String(16), nullable=False, default="owner")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -84,4 +88,4 @@ class ApiToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-__all__ = ["ApiToken", "AuthSession", "Base", "User"]
+__all__ = ["ApiToken", "AuthSession", "Base", "Owner"]

@@ -17,7 +17,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nagame.models import ApiToken, AuthSession, User
+from nagame.models import ApiToken, AuthSession, Owner
 
 MIN_PASSWORD_LENGTH = 12
 SESSION_SLIDING_TTL = timedelta(days=30)
@@ -80,65 +80,65 @@ def _new_raw_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
-def get_owner(db: Session) -> User | None:
+def get_owner(db: Session) -> Owner | None:
     """Return the single Owner row, if provisioned."""
-    return db.scalar(select(User).where(User.role == "owner"))
+    return db.scalar(select(Owner))
 
 
-def get_user_by_username(db: Session, username: str) -> User | None:
-    """Return the user with this username, if any."""
-    return db.scalar(select(User).where(User.username == username))
+def get_owner_by_username(db: Session, username: str) -> Owner | None:
+    """Return the Owner with this username, if any."""
+    return db.scalar(select(Owner).where(Owner.username == username))
 
 
-def create_owner(db: Session, username: str, password: str) -> User:
+def create_owner(db: Session, username: str, password: str) -> Owner:
     """Provision the one Owner. Refuses when an Owner already exists."""
     if not username.strip():
         raise ValueError("username must not be empty")
     validate_password(password)
     if get_owner(db) is not None:
         raise OwnerExistsError("an Owner already exists; use reset-password instead")
-    user = User(username=username.strip(), password_hash=hash_password(password), role="owner")
-    db.add(user)
+    owner = Owner(username=username.strip(), password_hash=hash_password(password))
+    db.add(owner)
     db.commit()
-    db.refresh(user)
-    return user
+    db.refresh(owner)
+    return owner
 
 
-def reset_password(db: Session, username: str, new_password: str) -> User:
+def reset_password(db: Session, username: str, new_password: str) -> Owner:
     """Reset a password and invalidate every existing session for the user.
 
     API tokens are left intact: they are independent credentials, revocable
     individually by the Owner.
     """
     validate_password(new_password)
-    user = get_user_by_username(db, username)
-    if user is None:
-        raise LookupError(f"no such user: {username}")
-    user.password_hash = hash_password(new_password)
-    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    owner = get_owner_by_username(db, username)
+    if owner is None:
+        raise LookupError(f"no such Owner: {username}")
+    owner.password_hash = hash_password(new_password)
+    db.execute(delete(AuthSession).where(AuthSession.user_id == owner.id))
     db.commit()
-    db.refresh(user)
-    return user
+    db.refresh(owner)
+    return owner
 
 
-def authenticate(db: Session, username: str, password: str) -> User | None:
+def authenticate(db: Session, username: str, password: str) -> Owner | None:
     """Verify username+password; None on any failure (timing-equalized)."""
-    user = get_user_by_username(db, username)
-    if user is None:
+    owner = get_owner_by_username(db, username)
+    if owner is None:
         verify_password(_dummy_hash, password)
         return None
-    if not verify_password(user.password_hash, password):
+    if not verify_password(owner.password_hash, password):
         return None
-    return user
+    return owner
 
 
-def create_session(db: Session, user: User, now: datetime | None = None) -> SessionTokens:
+def create_session(db: Session, owner: Owner, now: datetime | None = None) -> SessionTokens:
     """Create a session: 30d sliding expiry under a 90d absolute cap."""
     moment = now or utcnow()
     raw_session = _new_raw_secret()
     raw_csrf = _new_raw_secret()
     row = AuthSession(
-        user_id=user.id,
+        user_id=owner.id,
         token_hash=hash_secret(raw_session),
         csrf_token_hash=hash_secret(raw_csrf),
         created_at=moment,
@@ -158,7 +158,7 @@ def get_session_row(db: Session, token_hash: str) -> AuthSession | None:
 
 def resolve_session(
     db: Session, raw_session: str, now: datetime | None = None
-) -> tuple[User, AuthSession] | None:
+) -> tuple[Owner, AuthSession] | None:
     """Resolve a raw session token, sliding its expiry; None when invalid/expired."""
     moment = now or utcnow()
     row = get_session_row(db, hash_secret(raw_session))
@@ -168,8 +168,8 @@ def resolve_session(
         db.delete(row)
         db.commit()
         return None
-    user = db.get(User, row.user_id)
-    if user is None:
+    owner = db.get(Owner, row.user_id)
+    if owner is None:
         db.delete(row)
         db.commit()
         return None
@@ -177,7 +177,7 @@ def resolve_session(
     row.expires_at = min(moment + SESSION_SLIDING_TTL, row.absolute_expires_at)
     db.commit()
     db.refresh(row)
-    return user, row
+    return owner, row
 
 
 def destroy_session(db: Session, row: AuthSession) -> None:
@@ -212,7 +212,7 @@ def require_scope(granted: str | None, required: str) -> None:
 
 
 def create_api_token(
-    db: Session, user: User, name: str, scope: str, now: datetime | None = None
+    db: Session, owner: Owner, name: str, scope: str, now: datetime | None = None
 ) -> tuple[ApiToken, str]:
     """Create a scoped token; the raw `naga_<scope>_` value is returned once."""
     if scope not in TOKEN_SCOPES:
@@ -221,7 +221,7 @@ def create_api_token(
         raise ValueError("token name must not be empty")
     raw = f"naga_{scope}_{_new_raw_secret()}"
     token = ApiToken(
-        user_id=user.id,
+        user_id=owner.id,
         name=name.strip(),
         scope=scope,
         token_hash=hash_secret(raw),
@@ -235,18 +235,18 @@ def create_api_token(
 
 def resolve_api_token(
     db: Session, raw_token: str, now: datetime | None = None
-) -> tuple[User, ApiToken] | None:
+) -> tuple[Owner, ApiToken] | None:
     """Resolve a raw API token; None when unknown or revoked. Touches last_used_at."""
     token = db.scalar(select(ApiToken).where(ApiToken.token_hash == hash_secret(raw_token)))
     if token is None or token.revoked_at is not None:
         return None
-    user = db.get(User, token.user_id)
-    if user is None:
+    owner = db.get(Owner, token.user_id)
+    if owner is None:
         return None
     token.last_used_at = now or utcnow()
     db.commit()
     db.refresh(token)
-    return user, token
+    return owner, token
 
 
 def get_api_token(db: Session, token_id: uuid.UUID) -> ApiToken | None:
@@ -254,11 +254,11 @@ def get_api_token(db: Session, token_id: uuid.UUID) -> ApiToken | None:
     return db.get(ApiToken, token_id)
 
 
-def list_api_tokens(db: Session, user_id: uuid.UUID) -> list[ApiToken]:
-    """List a user's API tokens (metadata only; hashes never leave the service)."""
+def list_api_tokens(db: Session, owner_id: uuid.UUID) -> list[ApiToken]:
+    """List the Owner's API tokens (metadata only; hashes never leave the service)."""
     return list(
         db.scalars(
-            select(ApiToken).where(ApiToken.user_id == user_id).order_by(ApiToken.created_at)
+            select(ApiToken).where(ApiToken.user_id == owner_id).order_by(ApiToken.created_at)
         )
     )
 
