@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, delete, insert, select, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from nagame._taxonomy_core import (
@@ -17,7 +18,6 @@ from nagame._taxonomy_core import (
     _fetch_folder,
     _fetch_item,
     _folder_record,
-    _read_meta,
     _registry,
     _save_registry,
     _validate_folder_name,
@@ -202,15 +202,14 @@ def delete_folder(library: Path, engine: Engine, folder_id: str) -> None:
     registry["folders"] = [f for f in registry["folders"] if str(f.get("id")) != folder_id]
     _save_registry(library, registry)
     for item_id in affected:
-        with engine.connect() as conn:
-            row = _fetch_item(conn, item_id)
-            current = _current_folder_ids(conn, item_id, _read_meta(library, row))
-        _apply_item_state(
-            library,
-            engine,
-            item_id,
-            folder_ids=[f for f in current if f != folder_id],
-        )
+
+        def _detach(meta: dict, conn: Connection, _fid: str = folder_id) -> dict:
+            """Drop the deleted Folder from the fresh memberships (in-lock)."""
+            current = _current_folder_ids(conn, meta["id"], meta)
+            meta["folder_ids"] = [f for f in current if f != _fid]
+            return {"_replace_folders": True}
+
+        _apply_item_state(library, engine, item_id, mutate=_detach)
     with engine.begin() as conn:
         conn.execute(delete(folders).where(folders.c.id == folder_id))
 
@@ -219,20 +218,25 @@ def add_item_to_folder(
     library: Path, engine: Engine, item_id: str, folder_id: str, *, batch_id: str | None = None
 ) -> list[FolderRecord]:
     """Add one M2M membership (idempotent); returns the Item's Folders."""
-    with engine.connect() as conn:
+
+    def _add(meta: dict, conn: Connection) -> dict | bool:
+        """Union the Folder onto fresh memberships; abort when already present."""
         _fetch_folder(conn, folder_id)
-        row = _fetch_item(conn, item_id)
-        current = _current_folder_ids(conn, item_id, _read_meta(library, row))
-    if folder_id not in current:
-        _apply_item_state(
-            library,
-            engine,
-            item_id,
-            folder_ids=[*current, folder_id],
-            action="item.folder_added",
-            batch_id=batch_id,
-            payload={"folder_id": folder_id},
-        )
+        current = _current_folder_ids(conn, meta["id"], meta)
+        if folder_id in current:
+            return False
+        meta["folder_ids"] = [*current, folder_id]
+        return {"_replace_folders": True}
+
+    _apply_item_state(
+        library,
+        engine,
+        item_id,
+        mutate=_add,
+        action="item.folder_added",
+        batch_id=batch_id,
+        payload={"folder_id": folder_id},
+    )
     return list_item_folders(engine, item_id)
 
 
@@ -245,19 +249,24 @@ def remove_item_from_folder(
     batch_id: str | None = None,
 ) -> list[FolderRecord]:
     """Remove one M2M membership (idempotent); returns the Item's Folders."""
-    with engine.connect() as conn:
-        row = _fetch_item(conn, item_id)
-        current = _current_folder_ids(conn, item_id, _read_meta(library, row))
-    if folder_id in current:
-        _apply_item_state(
-            library,
-            engine,
-            item_id,
-            folder_ids=[f for f in current if f != folder_id],
-            action="item.folder_removed",
-            batch_id=batch_id,
-            payload={"folder_id": folder_id},
-        )
+
+    def _remove(meta: dict, conn: Connection) -> dict | bool:
+        """Drop the Folder from fresh memberships; abort when not a member."""
+        current = _current_folder_ids(conn, meta["id"], meta)
+        if folder_id not in current:
+            return False
+        meta["folder_ids"] = [f for f in current if f != folder_id]
+        return {"_replace_folders": True}
+
+    _apply_item_state(
+        library,
+        engine,
+        item_id,
+        mutate=_remove,
+        action="item.folder_removed",
+        batch_id=batch_id,
+        payload={"folder_id": folder_id},
+    )
     return list_item_folders(engine, item_id)
 
 
