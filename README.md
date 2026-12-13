@@ -68,10 +68,16 @@ mise run compose-down
 ```
 
 Services publish no host ports except Caddy (`8080:80`). The edge Caddyfile
-is a placeholder: it proxies `/api/*`, `/healthz`, `/readyz` to the api and
-aborts everything else until web-dist wiring lands (`webdist` volume is
-declared). The standalone web image (`infra/Dockerfile.web`) serves the SPA
-by itself. Cloudflared runs only under `--profile tunnel` and needs
+is the entrypoint: per-prefix handles proxy to the api (`/healthz`,
+`/readyz`, `/diskz`, `/media/*`, `/auth/*`, `/search*`, `/smart-folders*`,
+`/folders*`, `/jobs/*`, `/imports*`, `/tags*`, `/s`, `/s/*`), while
+`@apiJson`/`@trashApi` proxy only non-document fetches (no `text/html`
+Accept) for the shared SPA/API paths `/items/{id}` and `/trash*`, and
+`@itemsAction` always proxies `/items/bulk` and
+`/items/{id}/(trash|restore|original)`. Everything else serves the SPA
+from the `webdist` volume with client-side-routing fallback. The
+standalone web image (`infra/Dockerfile.web`) serves the SPA by itself.
+Cloudflared runs only under `--profile tunnel` and needs
 `CLOUDFLARE_TUNNEL_TOKEN` in `.env`; tunnel ingress points at
 `http://caddy:80`.
 
