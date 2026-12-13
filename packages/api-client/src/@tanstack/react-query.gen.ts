@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, createFolderEndpointFoldersPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteFolderEndpointFoldersFolderIdDelete, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, duplicateCheckImportsDuplicateCheckPost, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchFolderEndpointFoldersFolderIdPatch, patchItemEndpointItemsItemIdPatch, refreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPost, restoreItemEndpointItemsItemIdRestorePost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, setupStatusAuthSetupStatusGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
-import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, CreateFolderEndpointFoldersPostData, CreateFolderEndpointFoldersPostError, CreateFolderEndpointFoldersPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteFolderEndpointFoldersFolderIdDeleteData, DeleteFolderEndpointFoldersFolderIdDeleteError, DeleteFolderEndpointFoldersFolderIdDeleteResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, DuplicateCheckImportsDuplicateCheckPostData, DuplicateCheckImportsDuplicateCheckPostError, DuplicateCheckImportsDuplicateCheckPostResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchFolderEndpointFoldersFolderIdPatchData, PatchFolderEndpointFoldersFolderIdPatchError, PatchFolderEndpointFoldersFolderIdPatchResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostData, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostError, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, SetupStatusAuthSetupStatusGetData, SetupStatusAuthSetupStatusGetResponse, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
+import { bulkItemsEndpointItemsBulkPost, bulkTrashEndpointItemsBulkTrashPost, clearJobEndpointJobsJobIdClearPost, createFolderEndpointFoldersPost, createSmartFolderEndpointSmartFoldersPost, createTokenAuthTokensPost, deleteFolderEndpointFoldersFolderIdDelete, deleteSmartFolderEndpointSmartFoldersSmartFolderIdDelete, duplicateCheckImportsDuplicateCheckPost, emptyTrashEndpointTrashEmptyPost, facetCountsEndpointSearchFacetsPost, facetCountsGetEndpointSearchFacetsGet, getItemEndpointItemsItemIdGet, getJobEndpointJobsJobIdGet, getSmartFolderEndpointSmartFoldersSmartFolderIdGet, hardDeleteItemEndpointItemsItemIdDelete, importUrlImportsUrlPost, itemAiStateJobsItemsItemIdAiStateGet, jobsStatusJobsStatusGet, listFoldersEndpointFoldersGet, listSmartFoldersEndpointSmartFoldersGet, listTagsEndpointTagsGet, listTokensAuthTokensGet, listTrashEndpointTrashGet, loginAuthLoginPost, logoutAuthLogoutPost, meAuthMeGet, type Options, patchFolderEndpointFoldersFolderIdPatch, patchItemEndpointItemsItemIdPatch, pauseLaneJobsLanesLanePausePost, refreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPost, restoreItemEndpointItemsItemIdRestorePost, resumeLaneJobsLanesLaneResumePost, retryItemPreviewEndpointItemsItemIdPreviewRetryPost, retryJobEndpointJobsJobIdRetryPost, revokeTokenAuthTokensTokenIdDelete, runSmartFolderEndpointSmartFoldersSmartFolderIdRunPost, searchItemsEndpointSearchPost, serveDerivativeMediaItemsItemIdDerivativeGet, serveOriginalMediaItemsItemIdOriginalGet, setupStatusAuthSetupStatusGet, trashItemEndpointItemsItemIdTrashPost, trashPreviewEndpointTrashPreviewGet, uploadFileImportsUploadPost, uploadZipImportsZipPost } from '../sdk.gen';
+import type { BulkItemsEndpointItemsBulkPostData, BulkItemsEndpointItemsBulkPostError, BulkItemsEndpointItemsBulkPostResponse, BulkTrashEndpointItemsBulkTrashPostData, BulkTrashEndpointItemsBulkTrashPostError, BulkTrashEndpointItemsBulkTrashPostResponse, ClearJobEndpointJobsJobIdClearPostData, ClearJobEndpointJobsJobIdClearPostError, ClearJobEndpointJobsJobIdClearPostResponse, CreateFolderEndpointFoldersPostData, CreateFolderEndpointFoldersPostError, CreateFolderEndpointFoldersPostResponse, CreateSmartFolderEndpointSmartFoldersPostData, CreateSmartFolderEndpointSmartFoldersPostError, CreateSmartFolderEndpointSmartFoldersPostResponse, CreateTokenAuthTokensPostData, CreateTokenAuthTokensPostError, CreateTokenAuthTokensPostResponse, DeleteFolderEndpointFoldersFolderIdDeleteData, DeleteFolderEndpointFoldersFolderIdDeleteError, DeleteFolderEndpointFoldersFolderIdDeleteResponse, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteData, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteError, DeleteSmartFolderEndpointSmartFoldersSmartFolderIdDeleteResponse, DuplicateCheckImportsDuplicateCheckPostData, DuplicateCheckImportsDuplicateCheckPostError, DuplicateCheckImportsDuplicateCheckPostResponse, EmptyTrashEndpointTrashEmptyPostData, EmptyTrashEndpointTrashEmptyPostError, EmptyTrashEndpointTrashEmptyPostResponse, FacetCountsEndpointSearchFacetsPostData, FacetCountsEndpointSearchFacetsPostError, FacetCountsEndpointSearchFacetsPostResponse, FacetCountsGetEndpointSearchFacetsGetData, FacetCountsGetEndpointSearchFacetsGetError, FacetCountsGetEndpointSearchFacetsGetResponse, GetItemEndpointItemsItemIdGetData, GetItemEndpointItemsItemIdGetError, GetItemEndpointItemsItemIdGetResponse, GetJobEndpointJobsJobIdGetData, GetJobEndpointJobsJobIdGetError, GetJobEndpointJobsJobIdGetResponse, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetData, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetError, GetSmartFolderEndpointSmartFoldersSmartFolderIdGetResponse, HardDeleteItemEndpointItemsItemIdDeleteData, HardDeleteItemEndpointItemsItemIdDeleteError, HardDeleteItemEndpointItemsItemIdDeleteResponse, ImportUrlImportsUrlPostData, ImportUrlImportsUrlPostError, ImportUrlImportsUrlPostResponse, ItemAiStateJobsItemsItemIdAiStateGetData, ItemAiStateJobsItemsItemIdAiStateGetError, ItemAiStateJobsItemsItemIdAiStateGetResponse, JobsStatusJobsStatusGetData, JobsStatusJobsStatusGetResponse, ListFoldersEndpointFoldersGetData, ListFoldersEndpointFoldersGetResponse, ListSmartFoldersEndpointSmartFoldersGetData, ListSmartFoldersEndpointSmartFoldersGetResponse, ListTagsEndpointTagsGetData, ListTagsEndpointTagsGetResponse, ListTokensAuthTokensGetData, ListTokensAuthTokensGetResponse, ListTrashEndpointTrashGetData, ListTrashEndpointTrashGetError, ListTrashEndpointTrashGetResponse, LoginAuthLoginPostData, LoginAuthLoginPostError, LogoutAuthLogoutPostData, LogoutAuthLogoutPostResponse, MeAuthMeGetData, MeAuthMeGetResponse, PatchFolderEndpointFoldersFolderIdPatchData, PatchFolderEndpointFoldersFolderIdPatchError, PatchFolderEndpointFoldersFolderIdPatchResponse, PatchItemEndpointItemsItemIdPatchData, PatchItemEndpointItemsItemIdPatchError, PatchItemEndpointItemsItemIdPatchResponse, PauseLaneJobsLanesLanePausePostData, PauseLaneJobsLanesLanePausePostError, PauseLaneJobsLanesLanePausePostResponse, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostData, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostError, RefreshSmartFolderEndpointSmartFoldersSmartFolderIdRefreshPostResponse, RestoreItemEndpointItemsItemIdRestorePostData, RestoreItemEndpointItemsItemIdRestorePostError, RestoreItemEndpointItemsItemIdRestorePostResponse, ResumeLaneJobsLanesLaneResumePostData, ResumeLaneJobsLanesLaneResumePostError, ResumeLaneJobsLanesLaneResumePostResponse, RetryItemPreviewEndpointItemsItemIdPreviewRetryPostData, RetryItemPreviewEndpointItemsItemIdPreviewRetryPostError, RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponse, RetryJobEndpointJobsJobIdRetryPostData, RetryJobEndpointJobsJobIdRetryPostError, RetryJobEndpointJobsJobIdRetryPostResponse, RevokeTokenAuthTokensTokenIdDeleteData, RevokeTokenAuthTokensTokenIdDeleteError, RevokeTokenAuthTokensTokenIdDeleteResponse, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostData, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostError, RunSmartFolderEndpointSmartFoldersSmartFolderIdRunPostResponse, SearchItemsEndpointSearchPostData, SearchItemsEndpointSearchPostError, SearchItemsEndpointSearchPostResponse, ServeDerivativeMediaItemsItemIdDerivativeGetData, ServeDerivativeMediaItemsItemIdDerivativeGetError, ServeOriginalMediaItemsItemIdOriginalGetData, ServeOriginalMediaItemsItemIdOriginalGetError, SetupStatusAuthSetupStatusGetData, SetupStatusAuthSetupStatusGetResponse, TrashItemEndpointItemsItemIdTrashPostData, TrashItemEndpointItemsItemIdTrashPostError, TrashItemEndpointItemsItemIdTrashPostResponse, TrashPreviewEndpointTrashPreviewGetData, TrashPreviewEndpointTrashPreviewGetResponse, UploadFileImportsUploadPostData, UploadFileImportsUploadPostError, UploadFileImportsUploadPostResponse, UploadZipImportsZipPostData, UploadZipImportsZipPostError, UploadZipImportsZipPostResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -217,6 +217,106 @@ export const itemAiStateJobsItemsItemIdAiStateGetOptions = (options: Options<Ite
     },
     queryKey: itemAiStateJobsItemsItemIdAiStateGetQueryKey(options)
 });
+
+/**
+ * Pause Lane
+ *
+ * Pause a lane so it claims no jobs. Owner session + CSRF only.
+ */
+export const pauseLaneJobsLanesLanePausePostMutation = (options?: Partial<Options<PauseLaneJobsLanesLanePausePostData>>): UseMutationOptions<PauseLaneJobsLanesLanePausePostResponse, PauseLaneJobsLanesLanePausePostError, Options<PauseLaneJobsLanesLanePausePostData>> => {
+    const mutationOptions: UseMutationOptions<PauseLaneJobsLanesLanePausePostResponse, PauseLaneJobsLanesLanePausePostError, Options<PauseLaneJobsLanesLanePausePostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await pauseLaneJobsLanesLanePausePost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Resume Lane
+ *
+ * Resume a paused lane. Owner session + CSRF only.
+ */
+export const resumeLaneJobsLanesLaneResumePostMutation = (options?: Partial<Options<ResumeLaneJobsLanesLaneResumePostData>>): UseMutationOptions<ResumeLaneJobsLanesLaneResumePostResponse, ResumeLaneJobsLanesLaneResumePostError, Options<ResumeLaneJobsLanesLaneResumePostData>> => {
+    const mutationOptions: UseMutationOptions<ResumeLaneJobsLanesLaneResumePostResponse, ResumeLaneJobsLanesLaneResumePostError, Options<ResumeLaneJobsLanesLaneResumePostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await resumeLaneJobsLanesLaneResumePost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getJobEndpointJobsJobIdGetQueryKey = (options: Options<GetJobEndpointJobsJobIdGetData>) => createQueryKey('getJobEndpointJobsJobIdGet', options);
+
+/**
+ * Get Job Endpoint
+ *
+ * One job by id (read capability); unknown id is 404.
+ */
+export const getJobEndpointJobsJobIdGetOptions = (options: Options<GetJobEndpointJobsJobIdGetData>) => queryOptions<GetJobEndpointJobsJobIdGetResponse, GetJobEndpointJobsJobIdGetError, GetJobEndpointJobsJobIdGetResponse, ReturnType<typeof getJobEndpointJobsJobIdGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getJobEndpointJobsJobIdGet({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getJobEndpointJobsJobIdGetQueryKey(options)
+});
+
+/**
+ * Retry Job Endpoint
+ *
+ * Retry a failed/cancelled job (write capability + session CSRF).
+ *
+ * Preview-kind jobs route through `retry_preview` (meta-first pending
+ * under the Item lock, fresh job enqueued) — never the raw row flip.
+ * Other kinds reset attempts on the same row via `retry_job`.
+ */
+export const retryJobEndpointJobsJobIdRetryPostMutation = (options?: Partial<Options<RetryJobEndpointJobsJobIdRetryPostData>>): UseMutationOptions<RetryJobEndpointJobsJobIdRetryPostResponse, RetryJobEndpointJobsJobIdRetryPostError, Options<RetryJobEndpointJobsJobIdRetryPostData>> => {
+    const mutationOptions: UseMutationOptions<RetryJobEndpointJobsJobIdRetryPostResponse, RetryJobEndpointJobsJobIdRetryPostError, Options<RetryJobEndpointJobsJobIdRetryPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await retryJobEndpointJobsJobIdRetryPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Clear Job Endpoint
+ *
+ * Clear a queued/failed job to cancelled (write capability + session CSRF).
+ */
+export const clearJobEndpointJobsJobIdClearPostMutation = (options?: Partial<Options<ClearJobEndpointJobsJobIdClearPostData>>): UseMutationOptions<ClearJobEndpointJobsJobIdClearPostResponse, ClearJobEndpointJobsJobIdClearPostError, Options<ClearJobEndpointJobsJobIdClearPostData>> => {
+    const mutationOptions: UseMutationOptions<ClearJobEndpointJobsJobIdClearPostResponse, ClearJobEndpointJobsJobIdClearPostError, Options<ClearJobEndpointJobsJobIdClearPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await clearJobEndpointJobsJobIdClearPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 /**
  * Duplicate Check
@@ -627,6 +727,29 @@ export const bulkItemsEndpointItemsBulkPostMutation = (options?: Partial<Options
     const mutationOptions: UseMutationOptions<BulkItemsEndpointItemsBulkPostResponse, BulkItemsEndpointItemsBulkPostError, Options<BulkItemsEndpointItemsBulkPostData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await bulkItemsEndpointItemsBulkPost({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Retry Item Preview Endpoint
+ *
+ * Re-queue a failed preview (write scope + session CSRF, disk-guarded).
+ *
+ * Returns the fresh preview job. Missing Item 404; a non-failed status
+ * (pending incl. already queued/running, done, skipped) or a trashed
+ * Item 409 — nothing is flipped or enqueued in those cases.
+ */
+export const retryItemPreviewEndpointItemsItemIdPreviewRetryPostMutation = (options?: Partial<Options<RetryItemPreviewEndpointItemsItemIdPreviewRetryPostData>>): UseMutationOptions<RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponse, RetryItemPreviewEndpointItemsItemIdPreviewRetryPostError, Options<RetryItemPreviewEndpointItemsItemIdPreviewRetryPostData>> => {
+    const mutationOptions: UseMutationOptions<RetryItemPreviewEndpointItemsItemIdPreviewRetryPostResponse, RetryItemPreviewEndpointItemsItemIdPreviewRetryPostError, Options<RetryItemPreviewEndpointItemsItemIdPreviewRetryPostData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await retryItemPreviewEndpointItemsItemIdPreviewRetryPost({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
