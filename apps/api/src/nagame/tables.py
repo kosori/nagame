@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     MetaData,
@@ -21,7 +22,17 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.types import UserDefinedType
+
+
+class HalfVec512(UserDefinedType):
+    """pgvector `halfvec(512)` (raw SQL type; no pgvector python dependency)."""
+
+    def get_col_spec(self, **kw: object) -> str:
+        """DDL column spec for the halfvec type."""
+        return "halfvec(512)"
+
 
 metadata = MetaData()
 
@@ -183,14 +194,94 @@ item_ai_state = Table(
     PrimaryKeyConstraint("item_id", "kind"),
 )
 
-# Schema stubs (tables now, no execution until AI tickets): raw SQL in the
-# migration defines `vector(512)`; item_text mirrors the future OCR/PDF lane.
+# Schema stubs (tables now, no execution until AI tickets): the migration
+# defines `halfvec(512)` (P8); item_text mirrors the future OCR/PDF lane.
 embeddings = Table(
     "embeddings",
     metadata,
     Column("item_id", String(26), ForeignKey("items.id", ondelete="CASCADE"), nullable=False),
     Column("model_id", String(26), ForeignKey("models.id", ondelete="CASCADE"), nullable=False),
+    Column("embedding", HalfVec512),
     PrimaryKeyConstraint("item_id", "model_id"),
+)
+
+# Board/Share schema stubs (P9: tables only, no execution/endpoints yet).
+boards = Table(
+    "boards",
+    metadata,
+    Column("id", String(26), primary_key=True),
+    Column("name", String(512), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+spots = Table(
+    "spots",
+    metadata,
+    Column("id", String(26), primary_key=True),  # spotId-keyed identity
+    Column("board_id", String(26), ForeignKey("boards.id", ondelete="CASCADE"), nullable=False),
+    Column("item_id", String(26), ForeignKey("items.id", ondelete="SET NULL")),
+    Column("type", String(16), nullable=False),  # image|note
+    Column("x", Float, nullable=False),
+    Column("y", Float, nullable=False),
+    Column("w", Float, nullable=False),
+    Column("h", Float, nullable=False),
+    Column("z", Integer, nullable=False, server_default="0"),
+    Column("crop_x", Float),
+    Column("crop_y", Float),
+    Column("crop_w", Float),
+    Column("crop_h", Float),
+    Column("text", Text),
+    Column("remembered", Boolean, nullable=False, server_default="false"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+user_board_state = Table(
+    "user_board_state",
+    metadata,
+    Column("board_id", String(26), ForeignKey("boards.id", ondelete="CASCADE"), nullable=False),
+    Column(
+        "user_id", UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("camera", JSONB, nullable=False, server_default="{}"),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("board_id", "user_id"),
+)
+
+shares = Table(
+    "shares",
+    metadata,
+    Column("id", String(26), primary_key=True),
+    Column("slug", String(128), nullable=False, unique=True),
+    Column("target_kind", String(16), nullable=False),  # item|folder|smart_folder|board
+    Column("item_ids", JSONB),  # frozen snapshot for item/folder/smart shares
+    Column("board_id", String(26), ForeignKey("boards.id", ondelete="SET NULL")),
+    Column("password_hash", Text),
+    Column("expires_at", DateTime(timezone=True)),
+    Column("allow_download", Boolean, nullable=False, server_default="false"),
+    Column("show_metadata", Boolean, nullable=False, server_default="true"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+share_guests = Table(
+    "share_guests",
+    metadata,
+    Column("id", String(26), primary_key=True),
+    Column("share_id", String(26), ForeignKey("shares.id", ondelete="CASCADE"), nullable=False),
+    Column("display_name", String(256), nullable=False),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+item_color_histograms = Table(
+    "item_color_histograms",
+    metadata,
+    Column("item_id", String(26), ForeignKey("items.id", ondelete="CASCADE"), nullable=False),
+    Column("bins", JSONB, nullable=False),
+    Column("palette", JSONB, nullable=False, server_default="[]"),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("item_id"),
 )
 
 smart_folders = Table(

@@ -13,12 +13,12 @@ Semantics (ticket #13 / spec #1):
   `embeddings`, `item_text` explicitly, the `items` row last; queued jobs
   for the Item are cancelled). Rows in the append-only `events` log are
   retained as history (their `item_id` is a plain, non-FK column).
-- Stack/link/Board refs: no `stacks`, `item_links`, `boards` or `spots`
-  tables exist yet (v2). The only stack ref in the schema is the opaque
-  `items.stack_id` column, cleared on any sibling pointing at the purged
-  Item. The registry `boards` list (empty stub today) is scrubbed of any
-  spot/item entry referencing the purged Item, closing the remembered-Spot
-  restore window at purge. Both hooks are no-ops until those features land.
+- Stack/Board refs: no `stacks`/`item_links` tables exist yet (v2). The
+  only stack ref is the opaque `items.stack_id` column, cleared on any
+  sibling pointing at the purged Item. Board/Spot refs use the real stub
+  schema (P9): purge deletes `spots` rows for the Item and scrubs registry
+  Board `spots` entries carrying its `item_id` — the remembered-Spot
+  restore window closes at purge.
 - Re-import while trashed: ingest finds the Item by SHA-256 regardless of
   `deleted_at`, appends SourceProvenance and unions drop-context
   memberships via the duplicate merge, but nothing clears `deleted_at` —
@@ -53,11 +53,13 @@ from nagame.tables import (
     embeddings,
     events,
     item_ai_state,
+    item_color_histograms,
     item_folders,
     item_tags,
     item_text,
     items,
     jobs,
+    spots,
 )
 from nagame.taxonomy import TaxonomyNotFoundError
 
@@ -234,13 +236,14 @@ def purge_preview(engine: Engine, *, now: datetime | None = None) -> dict:
 
 
 def _scrub_board_refs(library: Path, item_id: str) -> None:
-    """Drop registry Board spot/item entries referencing a purged Item.
+    """Drop registry Board Spot entries referencing a purged Item.
 
-    Boards are a v2 feature (the registry list is an empty stub today);
-    this is the purge cascade hook: the remembered-Spot restore window
-    closes here. Shapes handled: `spots`/`items` lists of dicts carrying
-    `item_id`/`itemId`/`item`, bare id lists (`item_ids`), and a board-level
-    `cover_item_id`. The registry is rewritten only when something changed.
+    Uses the real Spot shape (P9): a Board entry's `spots` list holds
+    Spot dicts keyed by spot id with an `item_id` column. Entries whose
+    `item_id` is the purged Item are dropped — the remembered-Spot
+    restore window closes here. DB `spots` rows are deleted in
+    `purge_item`'s transaction. The registry is rewritten only when
+    something changed.
     """
     registry = load_registry(Path(library))
     boards = registry.get("boards") or []
@@ -248,25 +251,16 @@ def _scrub_board_refs(library: Path, item_id: str) -> None:
     for board in boards:
         if not isinstance(board, dict):
             continue
-        for key in ("spots", "items", "item_ids"):
-            entries = board.get(key)
-            if not isinstance(entries, list):
-                continue
-            kept: list[Any] = []
-            for entry in entries:
-                if isinstance(entry, dict):
-                    ref = entry.get("item_id", entry.get("itemId", entry.get("item")))
-                    if ref == item_id:
-                        changed = True
-                        continue
-                elif entry == item_id:
-                    changed = True
-                    continue
-                kept.append(entry)
-            if len(kept) != len(entries):
-                board[key] = kept
-        if board.get("cover_item_id") == item_id:
-            board["cover_item_id"] = None
+        entries = board.get("spots")
+        if not isinstance(entries, list):
+            continue
+        kept = [
+            entry
+            for entry in entries
+            if not (isinstance(entry, dict) and entry.get("item_id") == item_id)
+        ]
+        if len(kept) != len(entries):
+            board["spots"] = kept
             changed = True
     if changed:
         save_registry(Path(library), registry)
@@ -300,7 +294,16 @@ def purge_item(
     with engine.begin() as conn:
         # No stacks table exists yet: clear the opaque stack ref on siblings.
         conn.execute(update(items).where(items.c.stack_id == item_id).values(stack_id=None))
-        for table in (item_tags, item_folders, item_ai_state, embeddings, item_text):
+        # Real Spot shape (P9): purge closes the remembered-Spot window.
+        conn.execute(delete(spots).where(spots.c.item_id == item_id))
+        for table in (
+            item_tags,
+            item_folders,
+            item_ai_state,
+            embeddings,
+            item_text,
+            item_color_histograms,
+        ):
             conn.execute(delete(table).where(table.c.item_id == item_id))
         conn.execute(
             update(jobs)
