@@ -1,4 +1,7 @@
-import type { JobsStatusResponse, LaneStatusResponse } from '@nagame/api-client';
+import type {
+	JobsStatusResponse,
+	LaneStatusResponse,
+} from '@nagame/api-client';
 import { en } from './en';
 
 /**
@@ -82,7 +85,7 @@ export function liveSummary(lanes: readonly LaneStatusResponse[]): string {
 }
 
 /** Backoff ladder (#38): stagnant long jobs poll at most every 15s, so a completion can be detected up to 15s late — accepted in the design. */
-const POLL_BACKOFF_MS = [2000, 4000, 8000, 15000] as const;
+const POLL_BACKOFF_MS = [2000, 4000, 8000, 15_000] as const;
 
 /** True when any lane has queued or running work. */
 export function hasActiveLanes(
@@ -126,8 +129,11 @@ export function nextPollMs({
 	if (!active) {
 		return false;
 	}
-	const step = Math.min(Math.max(unchangedPolls, 0), POLL_BACKOFF_MS.length - 1);
-	return POLL_BACKOFF_MS[step];
+	const step = Math.min(
+		Math.max(unchangedPolls, 0),
+		POLL_BACKOFF_MS.length - 1
+	);
+	return POLL_BACKOFF_MS[step] ?? 15_000;
 }
 
 /** Total done count across lanes, for completion edge-detection. */
@@ -144,7 +150,7 @@ export function completionTransition(
 	prev: JobsStatusResponse | undefined,
 	next: JobsStatusResponse | undefined
 ): boolean {
-	if (!prev || !next) {
+	if (!(prev && next)) {
 		return false;
 	}
 	if (totalDone(next) > totalDone(prev)) {

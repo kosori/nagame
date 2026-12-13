@@ -460,7 +460,7 @@ function jobsPollInterval(query: {
 	) {
 		return false;
 	}
-	const data = query.state.data;
+	const { data } = query.state;
 	if (!hasActiveLanes(data?.lanes)) {
 		pollTrackers.delete(query);
 		return false;

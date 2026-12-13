@@ -104,7 +104,7 @@ describe('nextPollMs (#38 backoff)', () => {
 		const seq = [0, 1, 2, 3, 4, 10].map((unchangedPolls) =>
 			nextPollMs({ active: true, unchangedPolls })
 		);
-		expect(seq).toEqual([2000, 4000, 8000, 15000, 15000, 15000]);
+		expect(seq).toEqual([2000, 4000, 8000, 15_000, 15_000, 15_000]);
 	});
 
 	it('resets to 2s after a counts change (unchangedPolls back to 0)', () => {
@@ -134,9 +134,7 @@ describe('countsSignature', () => {
 });
 
 describe('completionTransition (#38 edge-detect)', () => {
-	const payload = (
-		counts: Record<string, number>
-	): JobsStatusResponse => ({
+	const payload = (counts: Record<string, number>): JobsStatusResponse => ({
 		lanes: [{ lane: 'light', paused: false, counts }],
 	});
 
@@ -164,7 +162,10 @@ describe('completionTransition (#38 edge-detect)', () => {
 		expect(completionTransition(active, active)).toBe(false);
 		expect(completionTransition(active, undefined)).toBe(false);
 		expect(
-			completionTransition(payload({ done: 1 }), payload({ queued: 1, done: 1 }))
+			completionTransition(
+				payload({ done: 1 }),
+				payload({ queued: 1, done: 1 })
+			)
 		).toBe(false);
 		expect(
 			completionTransition(payload({ done: 2 }), payload({ done: 1 }))

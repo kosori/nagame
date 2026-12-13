@@ -62,8 +62,8 @@ describe('jobsStatusQueryOptions polling (#38)', () => {
 		expect(fn(query)).toBe(2000);
 		expect(poll(query, fn, active, 2000)).toBe(4000);
 		expect(poll(query, fn, active, 3000)).toBe(8000);
-		expect(poll(query, fn, active, 4000)).toBe(15000);
-		expect(poll(query, fn, active, 5000)).toBe(15000);
+		expect(poll(query, fn, active, 4000)).toBe(15_000);
+		expect(poll(query, fn, active, 5000)).toBe(15_000);
 		// Counts changed → straight back to 2s.
 		expect(poll(query, fn, payload({ queued: 0, running: 1 }), 6000)).toBe(
 			2000

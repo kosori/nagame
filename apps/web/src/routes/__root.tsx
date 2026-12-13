@@ -4,6 +4,7 @@ import {
 	Link,
 	Outlet,
 } from '@tanstack/react-router';
+import { JobsStatusWatcher } from '@/components/jobs-status-watcher';
 import { OfflineBanner, PwaUpdatePrompt } from '@/components/pwa-update';
 import { en } from '@/lib/en';
 
@@ -15,12 +16,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 	}
 );
 
-/** Root layout: offline banner + PWA update prompt above every route. */
+/** Root layout: offline banner + jobs watcher + PWA update prompt above every route. */
 function RootComponent() {
 	return (
 		<>
 			<OfflineBanner />
 			<Outlet />
+			<JobsStatusWatcher />
 			<PwaUpdatePrompt />
 		</>
 	);
