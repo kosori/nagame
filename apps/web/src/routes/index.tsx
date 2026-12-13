@@ -293,6 +293,12 @@ function LibraryPage() {
 								{me.data.username}
 							</span>
 						) : null}
+						<Link className='text-primary text-sm hover:underline' to='/import'>
+							{en.nav.import}
+						</Link>
+						<Link className='text-primary text-sm hover:underline' to='/jobs'>
+							{en.nav.jobs}
+						</Link>
 						<Link className='text-primary text-sm hover:underline' to='/trash'>
 							{en.nav.trash}
 						</Link>

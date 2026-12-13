@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ImportRouteImport } from './routes/import'
+import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as TrashRouteImport } from './routes/trash'
 import { Route as FoldersFolderIdRouteImport } from './routes/folders/$folderId'
@@ -18,6 +20,16 @@ import { Route as ItemsItemIdRouteImport } from './routes/items/$itemId'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ImportRoute = ImportRouteImport.update({
+  id: '/import',
+  path: '/import',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JobsRoute = JobsRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -43,6 +55,8 @@ const ItemsItemIdRoute = ItemsItemIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/import': typeof ImportRoute
+  '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/trash': typeof TrashRoute
   '/folders/$folderId': typeof FoldersFolderIdRoute
@@ -50,6 +64,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/import': typeof ImportRoute
+  '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/trash': typeof TrashRoute
   '/folders/$folderId': typeof FoldersFolderIdRoute
@@ -58,6 +74,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/import': typeof ImportRoute
+  '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/trash': typeof TrashRoute
   '/folders/$folderId': typeof FoldersFolderIdRoute
@@ -65,12 +83,28 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/trash' | '/folders/$folderId' | '/items/$itemId'
+  fullPaths:
+    | '/'
+    | '/import'
+    | '/jobs'
+    | '/login'
+    | '/trash'
+    | '/folders/$folderId'
+    | '/items/$itemId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/trash' | '/folders/$folderId' | '/items/$itemId'
+  to:
+    | '/'
+    | '/import'
+    | '/jobs'
+    | '/login'
+    | '/trash'
+    | '/folders/$folderId'
+    | '/items/$itemId'
   id:
     | '__root__'
     | '/'
+    | '/import'
+    | '/jobs'
     | '/login'
     | '/trash'
     | '/folders/$folderId'
@@ -79,6 +113,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ImportRoute: typeof ImportRoute
+  JobsRoute: typeof JobsRoute
   LoginRoute: typeof LoginRoute
   TrashRoute: typeof TrashRoute
   FoldersFolderIdRoute: typeof FoldersFolderIdRoute
@@ -92,6 +128,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/import': {
+      id: '/import'
+      path: '/import'
+      fullPath: '/import'
+      preLoaderRoute: typeof ImportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jobs': {
+      id: '/jobs'
+      path: '/jobs'
+      fullPath: '/jobs'
+      preLoaderRoute: typeof JobsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -127,6 +177,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ImportRoute: ImportRoute,
+  JobsRoute: JobsRoute,
   LoginRoute: LoginRoute,
   TrashRoute: TrashRoute,
   FoldersFolderIdRoute: FoldersFolderIdRoute,

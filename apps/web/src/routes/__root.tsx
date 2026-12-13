@@ -4,6 +4,7 @@ import {
 	Link,
 	Outlet,
 } from '@tanstack/react-router';
+import { OfflineBanner, PwaUpdatePrompt } from '@/components/pwa-update';
 import { en } from '@/lib/en';
 
 /** Root route: provides the QueryClient context to all routes. */
@@ -14,9 +15,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 	}
 );
 
-/** Root layout rendering the matched child route. */
+/** Root layout: offline banner + PWA update prompt above every route. */
 function RootComponent() {
-	return <Outlet />;
+	return (
+		<>
+			<OfflineBanner />
+			<Outlet />
+			<PwaUpdatePrompt />
+		</>
+	);
 }
 
 /** Shown for unmatched paths (404). */

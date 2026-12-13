@@ -141,6 +141,13 @@ function ItemPage() {
 								: ''}
 							{data.ext} · {formatBytes(data.size_bytes)}
 						</p>
+						<Link
+							className='text-primary text-meta w-fit hover:underline'
+							search={{ item: data.id }}
+							to='/jobs'
+						>
+							{en.jobsPage.aiStateTitle}
+						</Link>
 					</div>
 					<InspectorHost mode={mode} onClose={closeSheet} open={sheetOpen}>
 						{inspector}
