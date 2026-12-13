@@ -108,6 +108,50 @@
 		}
 	}
 
+	# Jobs/imports/tags APIs (#7/#10/#12): subpaths never collide with SPA
+	# pages (bare /jobs is the SPA page; the API lives under /jobs/*).
+	handle /jobs/* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /imports* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	handle /tags* {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	# Trash API (#13) shares the exact /trash path with the SPA page:
+	# JSON fetches proxy to the API, document navigations fall through.
+	@trashApi {
+		path /trash*
+		header Accept application/json
+	}
+	handle @trashApi {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
+	# Item sub-actions (#12/#13): bulk/trash/restore/original under
+	# /items/* are API calls, never SPA documents (the SPA item page is
+	# the single-segment /items/{id} handled by @apiJson above).
+	@itemsAction {
+		path_regexp ^/items/(bulk|[^/]+/(trash|restore|original)).*$
+	}
+	handle @itemsAction {
+		reverse_proxy api:8000 {
+			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		}
+	}
+
 	# Share links (#13, v1.5): served by the API on its own /s/ prefix so the
 	# separate Access bypass app can be scoped to exactly this prefix.
 	# Guests get no referrer leakage.
