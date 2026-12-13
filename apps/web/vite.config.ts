@@ -58,7 +58,9 @@ function nagameSwPlugin(): Plugin {
 // `/items`, `/jobs`, `/trash` are shared with SPA page routes: only
 // non-document fetches proxy to the API, navigations fall to the shell.
 function spaBypass(request: { headers: { accept?: string } }) {
-	return request.headers.accept?.includes('text/html') ? '/index.html' : undefined;
+	return request.headers.accept?.includes('text/html')
+		? '/index.html'
+		: undefined;
 }
 
 const apiProxy = {

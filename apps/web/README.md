@@ -12,9 +12,9 @@ counts, justified virtualized gallery. All UI strings live in
 | `/login`             | Owner-session login (`POST /auth/login`); already-signed-in users redirect onward                                                                                         |
 | `/`                  | Library gallery. Search state in URL params: `q`, `tags` (comma-separated), `type`, `folder`, `after`, `sort`, `view`. Density/scroll are excluded from the URL by design |
 | `/folders/$folderId` | Redirects to `/?folder=<id>` (subtree scope)                                                                                                                              |
-| `/items/$itemId`     | Detail: large preview + editable inspector (#12)                                                                                                                              |
-| `/import`            | Web upload import: per-file progress + failure list (#15)                                                                                                                     |
-| `/jobs`              | Lane state chips + per-Item AI state deep link (`?item=<id>`) (#15)                                                                                                           |
+| `/items/$itemId`     | Detail: large preview + editable inspector (#12)                                                                                                                          |
+| `/import`            | Web upload import: per-file progress + failure list (#15)                                                                                                                 |
+| `/jobs`              | Lane state chips + per-Item AI state deep link (`?item=<id>`) (#15)                                                                                                       |
 | anything else        | 404 (`__root` not-found)                                                                                                                                                  |
 
 Protected routes bootstrap the session with `GET /auth/me` in `beforeLoad`
