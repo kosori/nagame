@@ -415,30 +415,36 @@ function GalleryTile({
 	onToggleSelect,
 }: TileProps) {
 	const [loaded, setLoaded] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const imgRef = useRef<HTMLImageElement>(null);
+	const svg = isSvgItem(item);
+	const derivative: DerivativeName = svg ? 'svg' : scrub;
+	const thumbSrc = mediaUrl(item.id, derivative);
+	// A fresh derivative (or a newly landed ThumbHash) re-arms the tile:
+	// the preview job filling in later may make a 404ing thumb appear.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: deps are reset triggers, not reads
+	useEffect(() => {
+		setFailed(false);
+		setLoaded(false);
+	}, [item.thumbhash, thumbSrc]);
+	// Cached-image race only; load/error events ride the React props below.
 	useEffect(() => {
 		const image = imgRef.current;
-		if (!image) {
-			return;
-		}
-		if (image.complete) {
+		if (image?.complete && image.naturalWidth > 0) {
 			setLoaded(true);
-			return;
 		}
-		const onLoad = () => {
-			setLoaded(true);
-		};
-		image.addEventListener('load', onLoad);
-		return () => {
-			image.removeEventListener('load', onLoad);
-		};
+	}, []);
+
+	const onThumbError = useCallback(() => {
+		setFailed(true);
+	}, []);
+	const onThumbLoad = useCallback(() => {
+		setLoaded(true);
 	}, []);
 	const placeholder = useMemo(
 		() => thumbhashDataUrl(item.thumbhash),
 		[item.thumbhash]
 	);
-	const svg = isSvgItem(item);
-	const derivative: DerivativeName = svg ? 'svg' : scrub;
 	const video = isVideoItem(item);
 	const onTileClick = useCallback(
 		(event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -490,20 +496,29 @@ function GalleryTile({
 							width={Math.round(width)}
 						/>
 					) : null}
-					<img
-						alt=''
-						className={cn(
-							'absolute inset-0 h-full w-full transition-opacity',
-							svg ? 'bg-stage object-contain' : 'object-cover',
-							loaded ? 'opacity-100' : 'opacity-0'
-						)}
-						decoding='async'
-						height={Math.round(height)}
-						loading='lazy'
-						ref={imgRef}
-						src={mediaUrl(item.id, derivative)}
-						width={Math.round(width)}
-					/>
+					{/* Pending preview (thumb 404s until the job runs): hide the
+					    broken img and keep the ThumbHash/muted box beneath. */}
+					{failed ? null : (
+						<>
+							{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
+							<img
+								alt=''
+								className={cn(
+									'absolute inset-0 h-full w-full transition-opacity',
+									svg ? 'bg-stage object-contain' : 'object-cover',
+									loaded ? 'opacity-100' : 'opacity-0'
+								)}
+								decoding='async'
+								height={Math.round(height)}
+								loading='lazy'
+								onError={onThumbError}
+								onLoad={onThumbLoad}
+								ref={imgRef}
+								src={thumbSrc}
+								width={Math.round(width)}
+							/>
+						</>
+					)}
 					{video ? (
 						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
 							<IconPlayerPlay aria-hidden='true' className='size-3' />
