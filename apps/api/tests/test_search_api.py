@@ -332,6 +332,30 @@ def test_search_http_errors(
     bad_cursor = client.post("/search", json={"query": query_ast(), "cursor": "bogus"})
     assert bad_cursor.status_code == 422
 
+    # Relative-date `last` (#30): valid window matches the just-seeded item;
+    # bad amount/unit/extra-key shapes are 422 validation errors.
+    def last_ast(value: object) -> dict:
+        """AST with one date_added/last cond."""
+        return {
+            "schema_version": 1,
+            "scope": {"kind": "library"},
+            "all": [{"field": "date_added", "op": "last", "value": value}],
+            "any": [],
+            "none": [],
+        }
+
+    ok_last = client.post("/search", json={"query": last_ast({"amount": 1, "unit": "day"})})
+    assert ok_last.status_code == 200, ok_last.text
+    assert ok_last.json()["total"] == 1
+    for bad_value in [
+        {"amount": 0, "unit": "day"},
+        {"amount": True, "unit": "day"},
+        {"amount": 1, "unit": "hour"},
+        {"amount": 1, "unit": "day", "extra": 1},
+    ]:
+        bad_last = client.post("/search", json={"query": last_ast(bad_value)})
+        assert bad_last.status_code == 422, bad_last.text
+
 
 def test_folder_crud_endpoints(
     make_client: Callable[..., TestClient], clean_auth_db: sessionmaker[Session]
