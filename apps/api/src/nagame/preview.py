@@ -67,6 +67,18 @@ class PreviewError(RuntimeError):
     """Preview generation failed; the Item stays retryable."""
 
 
+class PreviewNotFoundError(PreviewError):
+    """No Item exists for the given id (HTTP 404 at the adapter)."""
+
+
+class PreviewNotRetryableError(PreviewError):
+    """The Item exists but its preview cannot be retried now (HTTP 409).
+
+    Covers every non-failed `preview_status` (pending incl. an already
+    running/queued preview, done, skipped) and trashed Items.
+    """
+
+
 @dataclass(frozen=True)
 class PreviewCaps:
     """Resource caps applied to every preview child process."""
@@ -615,17 +627,27 @@ def _set_preview_pending(engine: Engine, library_path: Path, item_id: str) -> No
 
 
 def retry_preview(engine: Engine, library_path: Path, item_id: str) -> Any:
-    """Re-queue preview generation for a failed Item; returns the new job."""
+    """Re-queue preview generation for a failed Item; returns the new job.
+
+    Missing Item raises `PreviewNotFoundError`; a non-failed status
+    (pending incl. already queued/running, done, skipped) or a trashed
+    Item raises `PreviewNotRetryableError` (#32 HTTP mapping relies on
+    the split). The pending flip is meta-first under the Item lock.
+    """
     with engine.connect() as conn:
         row = (
-            conn.execute(select(items.c.preview_status).where(items.c.id == item_id))
+            conn.execute(
+                select(items.c.preview_status, items.c.deleted_at).where(items.c.id == item_id)
+            )
             .mappings()
             .first()
         )
     if row is None:
-        raise PreviewError(f"item {item_id} not found")
+        raise PreviewNotFoundError(f"item {item_id} not found")
+    if row["deleted_at"] is not None:
+        raise PreviewNotRetryableError(f"item {item_id} is trashed; preview is not retryable")
     if row["preview_status"] != "failed":
-        raise PreviewError(
+        raise PreviewNotRetryableError(
             f"item {item_id} preview_status {row['preview_status']!r} is not retryable"
         )
     _set_preview_pending(engine, library_path, item_id)
