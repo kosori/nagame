@@ -341,6 +341,29 @@ def test_worker_loop_respects_gate_and_stub_backoff(migrated_engine: Engine) -> 
     assert after.attempts == 1  # one failed attempt, then backing off — no spin
 
 
+def test_run_loop_on_tick_failure_does_not_kill_loop(migrated_engine: Engine) -> None:
+    """#28: on_tick runs inside the loop try; a raising tick never stops the loop."""
+    job = enqueue_job(migrated_engine, "preview")
+    ticks: list[int] = []
+
+    def tick() -> None:
+        """A self-heal hook that always blows up."""
+        ticks.append(1)
+        raise RuntimeError("tick boom")
+
+    run_loop(
+        migrated_engine,
+        "light",
+        "w1",
+        handlers={"preview": lambda _job: None},
+        poll_seconds=0.01,
+        max_iterations=3,
+        on_tick=tick,
+    )
+    assert get_job(migrated_engine, job.id).state == "done"
+    assert len(ticks) == 3
+
+
 def test_claim_order_is_oldest_first(migrated_engine: Engine) -> None:
     """Queued jobs are claimed in creation order."""
     first = enqueue_job(migrated_engine, "preview")

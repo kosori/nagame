@@ -13,6 +13,7 @@ import os
 import socket
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine
@@ -25,6 +26,38 @@ from nagame.preview import PreviewCaps, register_preview_handler
 from nagame.trash import ensure_daily_purge_job, register_trash_purge_handler
 
 logger = logging.getLogger(__name__)
+
+DAILY_PURGE_SELF_HEAL_SECONDS = 3600.0
+
+
+def make_daily_purge_self_heal(
+    engine: Engine,
+    *,
+    interval_seconds: float = DAILY_PURGE_SELF_HEAL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[], None]:
+    """Throttled `run_loop` tick that recreates the daily purge chain (#28).
+
+    In-memory throttle on a monotonic clock: the first tick heals
+    immediately, later ticks run `ensure_daily_purge_job` at most once
+    per `interval_seconds` (default 1h), so a cleared/failed/lost
+    successor is recreated without a DB probe on every poll. The
+    timestamp is stamped before the call, so a failing ensure also
+    throttles instead of hammering the DB every tick; the loop's own
+    try/except logs the failure. Postgres only, like the jobs queue.
+    """
+    last_run: float | None = None
+
+    def _heal() -> None:
+        """Ensure a daily purge job exists, at most once per interval."""
+        nonlocal last_run
+        now = clock()
+        if last_run is not None and now - last_run < interval_seconds:
+            return
+        last_run = now
+        ensure_daily_purge_job(engine)
+
+    return _heal
 
 
 def drain_inbox_once(
@@ -126,6 +159,7 @@ def main() -> None:
             lease_seconds=settings.job_lease_seconds,
             backoff_base_seconds=settings.job_backoff_base_seconds,
             max_attempts=settings.job_max_attempts,
+            on_tick=make_daily_purge_self_heal(engine),
         )
     except KeyboardInterrupt:
         return

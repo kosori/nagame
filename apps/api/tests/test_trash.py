@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from nagame import auth_service, trash
 from nagame.config import Settings
 from nagame.ingest import execute_import, verify_library
-from nagame.jobs import get_job, lane_for_kind, process_next, register_handler
+from nagame.jobs import clear_job, get_job, lane_for_kind, process_next, register_handler, run_loop
 from nagame.main import create_app
 from nagame.search import search_items
 from nagame.store import item_dir_for, new_ulid
@@ -487,6 +487,93 @@ def test_handler_records_per_item_failures_in_job_result(
     # Successor was enqueued in finally despite the per-Item failure.
     pending = _pending_purge_jobs(migrated_engine)
     assert len(pending) == 1 and pending[0] != job.id
+
+
+def test_enqueue_failure_once_is_healed_by_loop_on_tick(
+    migrated_engine: Engine,
+    library_path: Path,
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#28: purge ok but successor enqueue fails once -> loop tick recreates chain."""
+    item_id = seeded["item_ids"][0]
+    trash.trash_item(
+        library_path, migrated_engine, item_id, now=datetime.now(UTC) - timedelta(days=40)
+    )
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+
+    real_ensure = trash.ensure_daily_purge_job
+    calls = {"count": 0}
+
+    def flaky_ensure(engine: Engine, **kwargs: Any) -> Any:
+        """Fail the handler's successor enqueue exactly once, then delegate."""
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("enqueue down")
+        return real_ensure(engine, **kwargs)
+
+    monkeypatch.setattr(trash, "ensure_daily_purge_job", flaky_ensure)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+    assert record is not None and record.id == job.id
+    assert record.state == "done"  # the purge itself succeeded; enqueue failure is healed
+    with migrated_engine.connect() as conn:
+        assert conn.execute(select(items).where(items.c.id == item_id)).first() is None
+    assert _pending_purge_jobs(migrated_engine) == []
+
+    monkeypatch.setattr(trash, "ensure_daily_purge_job", real_ensure)
+    run_loop(
+        migrated_engine,
+        "light",
+        "worker-test",
+        handlers={"preview": lambda _job: None, "trash_purge": handler},
+        poll_seconds=0.01,
+        max_iterations=1,
+        on_tick=lambda: trash.ensure_daily_purge_job(migrated_engine),
+    )
+    pending = _pending_purge_jobs(migrated_engine)
+    assert len(pending) == 1 and pending[0] != job.id
+
+
+def test_clear_successor_is_recreated_by_throttled_self_heal(
+    migrated_engine: Engine, library_path: Path, seeded: dict[str, Any]
+) -> None:
+    """#28: cleared successor is recreated by the worker tick, throttled >=1h."""
+    from nagame.worker import make_daily_purge_self_heal
+
+    item_id = seeded["item_ids"][0]
+    trash.trash_item(
+        library_path, migrated_engine, item_id, now=datetime.now(UTC) - timedelta(days=40)
+    )
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    handler = trash.make_trash_purge_handler(migrated_engine, library_path)
+    record = _drain_purge_job(migrated_engine, handler, now=datetime.now(UTC))
+    assert record is not None and record.state == "done"
+    successor = _pending_purge_jobs(migrated_engine)[0]
+
+    fake_now = [1000.0]
+    heal = make_daily_purge_self_heal(migrated_engine, clock=lambda: fake_now[0])
+    clear_job(migrated_engine, successor)
+    run_loop(
+        migrated_engine,
+        "light",
+        "worker-test",
+        handlers={"preview": lambda _job: None, "trash_purge": handler},
+        poll_seconds=0.01,
+        max_iterations=1,
+        on_tick=heal,
+    )
+    recreated = _pending_purge_jobs(migrated_engine)
+    assert len(recreated) == 1 and recreated[0] not in (job.id, successor)
+
+    # Throttle: a second clear inside the hour is not healed until it elapses.
+    clear_job(migrated_engine, recreated[0])
+    heal()
+    assert _pending_purge_jobs(migrated_engine) == []
+    fake_now[0] += 3601.0
+    heal()
+    healed = _pending_purge_jobs(migrated_engine)
+    assert len(healed) == 1 and healed[0] not in (job.id, successor, recreated[0])
 
 
 def test_reimport_while_trashed_appends_provenance_and_stays_trashed(
