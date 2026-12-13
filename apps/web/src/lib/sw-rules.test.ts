@@ -69,7 +69,9 @@ describe('public/sw.js stays in sync with sw-rules', () => {
 	it('carries the same cache version and denylist literals', () => {
 		expect(source).toContain(SW_CACHE_VERSION);
 		for (const prefix of SW_DENIED_PREFIXES) {
-			expect(source).toContain(`"${prefix}"`);
+			const quoted =
+				source.includes(`'${prefix}'`) || source.includes(`"${prefix}"`);
+			expect(quoted, `sw.js denylist missing ${prefix}`).toBe(true);
 		}
 	});
 
