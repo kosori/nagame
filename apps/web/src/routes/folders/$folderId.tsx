@@ -15,6 +15,7 @@ export const Route = createFileRoute('/folders/$folderId')({
 				q: '',
 				tags: [],
 				folder: params.folderId,
+				folderScope: 'subtree',
 				sort: 'created_desc',
 				view: 'gallery',
 			}),

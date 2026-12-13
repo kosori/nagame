@@ -19,6 +19,7 @@ import type {
 import {
 	bulkItemsEndpointItemsBulkPost,
 	bulkTrashEndpointItemsBulkTrashPost,
+	createFolderEndpointFoldersPost,
 	emptyTrashEndpointTrashEmptyPost,
 	facetCountsEndpointSearchFacetsPost,
 	getItemEndpointItemsItemIdGet,
@@ -189,6 +190,25 @@ export function itemQueryOptions(itemId: string) {
 			return data;
 		},
 	});
+}
+
+/**
+ * Create a Folder under `parentId` (null = root) — write scope + CSRF (P7).
+ * Returns the created Folder; failures throw (caller surfaces inline).
+ */
+export async function createFolder(
+	name: string,
+	parentId: string | null
+): Promise<FolderResponse> {
+	const { data } = await createFolderEndpointFoldersPost({
+		body: { name, parent_id: parentId },
+		headers: { 'X-CSRF-Token': csrfTokenFromCookie() },
+		throwOnError: true,
+	});
+	if (!data) {
+		throw new Error('create folder failed');
+	}
+	return data;
 }
 
 export type DerivativeName =

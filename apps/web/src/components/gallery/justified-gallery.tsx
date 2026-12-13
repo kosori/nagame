@@ -51,6 +51,9 @@ type GalleryProps = {
 	onLoadMore?: () => void;
 	selectedIds?: ReadonlySet<string>;
 	onToggleSelect?: (item: ItemResponse) => void;
+	/** Jump-to-date target Item id (P4): scrolls its row into view once.
+	 * Best-effort: only scrolls when the Item is in the loaded pages. */
+	scrollToItemId?: string | null;
 };
 
 /**
@@ -67,6 +70,7 @@ function JustifiedGallery({
 	onLoadMore,
 	selectedIds,
 	onToggleSelect,
+	scrollToItemId,
 }: GalleryProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
@@ -141,6 +145,31 @@ function JustifiedGallery({
 		overscan: 3,
 		getItemKey: (index) => rows[index]?.tiles[0]?.id ?? index,
 	});
+
+	// Jump-to-date (P4): scroll to the target Item's row via the row
+	// virtualizer once per distinct target. Limitation: targets beyond
+	// the loaded pages are not scrolled to (no speculative page fetches);
+	// the after-filter still applies, so loaded items all satisfy it.
+	const scrolledToRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!scrollToItemId || scrolledToRef.current === scrollToItemId) {
+			return;
+		}
+		const flatIndex = items.findIndex((item) => item.id === scrollToItemId);
+		if (flatIndex < 0) {
+			return;
+		}
+		const rowIndex = rows.findIndex(
+			(row) =>
+				flatIndex >= row.startIndex &&
+				flatIndex < row.startIndex + row.tiles.length
+		);
+		if (rowIndex < 0) {
+			return;
+		}
+		scrolledToRef.current = scrollToItemId;
+		virtualizer.scrollToIndex(rowIndex, { align: 'start' });
+	}, [items, rows, scrollToItemId, virtualizer]);
 
 	const virtualItems = virtualizer.getVirtualItems();
 	const lastVirtual = virtualItems.at(-1);

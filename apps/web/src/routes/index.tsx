@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
+	createFolder,
 	facetsQueryOptions,
 	foldersQueryOptions,
 	logout,
@@ -29,7 +30,9 @@ import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
 import {
+	firstItemAtOrAfter,
 	hasActiveFilters,
+	LIBRARY_FOLDER_SCOPES,
 	LIBRARY_SORTS,
 	parseLibrarySearch,
 	rawLibrarySearch,
@@ -72,6 +75,8 @@ function LibraryPage() {
 		new Set()
 	);
 	const [inspectorOpen, setInspectorOpen] = useState(false);
+	const [creatingFolder, setCreatingFolder] = useState(false);
+	const [newFolderName, setNewFolderName] = useState('');
 	const inspectorMode = useInspectorMode();
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -87,6 +92,14 @@ function LibraryPage() {
 	const items = useMemo(
 		() => loadedPages?.flatMap((page) => page.items) ?? [],
 		[loadedPages]
+	);
+	// Jump-to-date (P4): first loaded Item at/after the date filter.
+	const jumpTargetId = useMemo(
+		() =>
+			search.after
+				? (firstItemAtOrAfter(items, search.after)?.id ?? null)
+				: null,
+		[items, search.after]
 	);
 	const selectedItems = useMemo(
 		() => items.filter((item) => selectedIds.has(item.id)),
@@ -155,6 +168,7 @@ function LibraryPage() {
 			tags: [],
 			type: undefined,
 			folder: undefined,
+			folderScope: 'subtree',
 			after: undefined,
 		});
 	}, [applySearch]);
@@ -185,6 +199,51 @@ function LibraryPage() {
 		},
 		[applySearch]
 	);
+
+	const onFolderScopeChange = useCallback(
+		(event: React.ChangeEvent<HTMLSelectElement>) => {
+			applySearch({
+				folderScope: event.target.value as LibrarySearch['folderScope'],
+			});
+		},
+		[applySearch]
+	);
+
+	const onCreateFolder = useCallback(async () => {
+		const name = newFolderName.trim();
+		if (!name) {
+			return;
+		}
+		const createdFolder = await createFolder(name, search.folder ?? null).catch(
+			() => null
+		);
+		if (!createdFolder) {
+			return; // keep the form open so the name can be retried
+		}
+		setNewFolderName('');
+		setCreatingFolder(false);
+		await queryClient.invalidateQueries({ queryKey: ['folders.list'] });
+	}, [newFolderName, queryClient, search.folder]);
+
+	const onNewFolderNameChange = useCallback(
+		(event: React.ChangeEvent<HTMLInputElement>) => {
+			setNewFolderName(event.target.value);
+		},
+		[]
+	);
+
+	const onStartCreateFolder = useCallback(() => {
+		setCreatingFolder(true);
+	}, []);
+
+	const onCancelCreateFolder = useCallback(() => {
+		setCreatingFolder(false);
+		setNewFolderName('');
+	}, []);
+
+	const onCreateFolderClick = useCallback(() => {
+		void onCreateFolder();
+	}, [onCreateFolder]);
 
 	const onDateChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -362,6 +421,60 @@ function LibraryPage() {
 						</select>
 					</label>
 					<label className='text-meta text-muted-foreground flex items-center gap-1'>
+						{en.search.folderScopeLabel}
+						<select
+							aria-label={en.search.folderScopeLabel}
+							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
+							disabled={!search.folder}
+							onChange={onFolderScopeChange}
+							value={search.folderScope}
+						>
+							{LIBRARY_FOLDER_SCOPES.map((scope) => (
+								<option key={scope} value={scope}>
+									{scope === 'direct'
+										? en.search.folderScopeDirect
+										: en.search.folderScopeSubtree}
+								</option>
+							))}
+						</select>
+					</label>
+					{creatingFolder ? (
+						<span className='flex items-center gap-1'>
+							<input
+								aria-label={en.search.folderNamePlaceholder}
+								className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-36 border bg-transparent px-2 text-sm outline-none'
+								onChange={onNewFolderNameChange}
+								placeholder={en.search.folderNamePlaceholder}
+								value={newFolderName}
+							/>
+							<Button
+								onClick={onCreateFolderClick}
+								size='sm'
+								type='button'
+								variant='outline'
+							>
+								{en.search.createFolder}
+							</Button>
+							<Button
+								onClick={onCancelCreateFolder}
+								size='sm'
+								type='button'
+								variant='ghost'
+							>
+								{en.search.cancel}
+							</Button>
+						</span>
+					) : (
+						<Button
+							onClick={onStartCreateFolder}
+							size='sm'
+							type='button'
+							variant='ghost'
+						>
+							{en.search.newFolder}
+						</Button>
+					)}
+					<label className='text-meta text-muted-foreground flex items-center gap-1'>
 						{en.search.dateLabel}
 						<input
 							aria-label={en.search.dateLabel}
@@ -467,6 +580,7 @@ function LibraryPage() {
 							items={items}
 							onLoadMore={onLoadMore}
 							onToggleSelect={onToggleSelect}
+							scrollToItemId={jumpTargetId}
 							selectedIds={selectedIds}
 							targetRowHeight={density}
 						/>
