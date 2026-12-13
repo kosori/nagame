@@ -18,6 +18,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 REGISTRY_VERSION = 1
@@ -222,7 +223,7 @@ def serialize_registry(
 
     def _iso(value: object) -> object:
         """ISO-8601 for datetimes, passthrough otherwise."""
-        return value.isoformat() if hasattr(value, "isoformat") else value
+        return value.isoformat() if isinstance(value, datetime) else value
 
     return {
         "schema_version": REGISTRY_VERSION,
