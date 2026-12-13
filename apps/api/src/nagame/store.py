@@ -3,7 +3,7 @@
 Layout (authoritative; Postgres is only a projection of this):
   library/items/<sha256[0:2]>/<ULID>/original.<ext>   (+ derivatives later)
   library/items/<sha256[0:2]>/<ULID>/meta.json
-  library/items/<sha256[0:2]>/<ULID>/ai/               (AI sidecars)
+  library/items/<sha256[0:2]>/<ULID>/ai/               (AI sidecars, ADR 0006)
   library/library.json                                 (versioned registry)
   library/staging/                                     (crash-safe scratch)
 """
@@ -96,6 +96,8 @@ def sniff(header: bytes, filename: str = "") -> SniffedType:
             w = 1 + int.from_bytes(header[24:27], "little")
             h = 1 + int.from_bytes(header[27:30], "little")
         return SniffedType("webp", "image/webp", "image", True, w, h)
+    if header[:4] == b"RIFF" and header[8:12] == b"AVI ":
+        return SniffedType("avi", "video/x-msvideo", "video", True)
     if header.startswith(b"%PDF-"):
         return SniffedType("pdf", "application/pdf", "pdf", True)
     if header.startswith(b"\xff\x0a"):  # JPEG XL codestream signature
