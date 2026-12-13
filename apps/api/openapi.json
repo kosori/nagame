@@ -5,6 +5,28 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/auth/setup-status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Setup Status",
+        "description": "Read-only first-run probe: the web shell shows CLI guidance when false.\n\nNever a setup route: it creates nothing and accepts no credentials;\nOwner creation stays CLI-only (`nagame create-owner`) in every state.",
+        "operationId": "setup_status_auth_setup_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -2238,6 +2260,20 @@
         ],
         "title": "SearchResponse",
         "description": "POST /search (and SmartFolder run page) response."
+      },
+      "SetupStatusResponse": {
+        "properties": {
+          "owner_exists": {
+            "type": "boolean",
+            "title": "Owner Exists"
+          }
+        },
+        "type": "object",
+        "required": [
+          "owner_exists"
+        ],
+        "title": "SetupStatusResponse",
+        "description": "First-run probe (#15): whether the single Owner exists yet (boolean only)."
       },
       "SmartFolderCreateRequest": {
         "properties": {

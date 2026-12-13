@@ -136,6 +136,12 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class SetupStatusResponse(BaseModel):
+    """First-run probe (#15): whether the single Owner exists yet (boolean only)."""
+
+    owner_exists: bool
+
+
 class MeResponse(BaseModel):
     """Current principal as seen by the client."""
 
@@ -216,6 +222,18 @@ def _token_response(token: ApiToken) -> TokenResponse:
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/setup-status", response_model=SetupStatusResponse)
+def setup_status(
+    db: Annotated[Session, Depends(get_db)],
+) -> SetupStatusResponse:
+    """Read-only first-run probe: the web shell shows CLI guidance when false.
+
+    Never a setup route: it creates nothing and accepts no credentials;
+    Owner creation stays CLI-only (`nagame create-owner`) in every state.
+    """
+    return SetupStatusResponse(owner_exists=auth_service.get_owner(db) is not None)
 
 
 @router.post("/login")
