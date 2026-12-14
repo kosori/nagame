@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 
 from nagame import auth_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
+from nagame.deps import lock_http_error
 from nagame.imports import (
     DiskCriticalError,
     DiskInsufficientError,
@@ -33,6 +34,7 @@ from nagame.imports import (
     stream_to_staging,
 )
 from nagame.ingest import find_item_by_sha256
+from nagame.store import LockReentryError, LockTimeoutError
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
@@ -145,6 +147,10 @@ def _run_upload(request: Request, upload: UploadFile, folder: str | None) -> Imp
         ) from exc
     except (DiskCriticalError, DiskInsufficientError) as exc:
         raise _disk_error(exc) from exc
+    except (LockReentryError, LockTimeoutError) as exc:
+        lock = lock_http_error(exc)
+        assert lock is not None
+        raise lock from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid_folder") from exc
     return ImportResponse(**outcome.to_dict())
@@ -213,6 +219,10 @@ def import_url(
         raise HTTPException(status_code=400, detail="url_import_failed") from exc
     except (DiskCriticalError, DiskInsufficientError) as exc:
         raise _disk_error(exc) from exc
+    except (LockReentryError, LockTimeoutError) as exc:
+        lock = lock_http_error(exc)
+        assert lock is not None
+        raise lock from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid_folder") from exc
     return ImportResponse(**outcome.to_dict())
@@ -263,6 +273,10 @@ def upload_zip(
         raise HTTPException(status_code=422, detail="zip_import_rejected") from exc
     except (DiskCriticalError, DiskInsufficientError) as exc:
         raise _disk_error(exc) from exc
+    except (LockReentryError, LockTimeoutError) as exc:
+        lock = lock_http_error(exc)
+        assert lock is not None
+        raise lock from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid_folder") from exc
     finally:

@@ -22,7 +22,7 @@ from sqlalchemy import Engine, select
 from nagame import preview as preview_service
 from nagame import taxonomy
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.deps import EngineDep, ensure_disk_not_critical
+from nagame.deps import EngineDep, ensure_disk_not_critical, lock_http_error
 from nagame.jobs_api import JobResponse, _job_response
 from nagame.preview import PreviewNotFoundError, PreviewNotRetryableError
 from nagame.search_api import ItemResponse, _item_response
@@ -43,16 +43,9 @@ def _library_path(request: Request) -> Path:
 
 def _taxonomy_http_error(exc: Exception) -> HTTPException:
     """Map taxonomy errors: immutable/validation 422, not-found 404, locks 409/503."""
-    if isinstance(exc, LockReentryError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "lock_conflict", "message": str(exc)},
-        )
-    if isinstance(exc, LockTimeoutError):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "lock_timeout", "message": str(exc)},
-        )
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, ImmutableFieldError):
         return HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

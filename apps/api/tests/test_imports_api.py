@@ -424,3 +424,37 @@ def test_cli_import_zip(
     bad.write_bytes(b"not a zip")
     assert cli_main(["import-zip", str(bad)]) == 1
     assert json.loads(capsys.readouterr().out)["error"] == "zip_import_rejected"
+
+
+def test_import_lock_errors_map_409_503(
+    make_client: Callable[..., TestClient],
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lock errors from ingest map 409/503 on upload, not 500."""
+    from nagame.store import LockReentryError, LockTimeoutError
+
+    def _timeout(*args: object, **kwargs: object) -> Any:
+        raise LockTimeoutError("timed out")
+
+    def _reentry(*args: object, **kwargs: object) -> Any:
+        raise LockReentryError("held")
+
+    make_owner(factory)
+    client = make_client()
+    assert login(client).status_code == 200
+    token = make_token(client, "add")
+    monkeypatch.setattr("nagame.imports_api.import_upload", _timeout)
+    r1 = client.post(
+        "/imports/upload",
+        files={"file": ("s.png", io.BytesIO(png_bytes()))},
+        headers=bearer(token),
+    )
+    assert r1.status_code == 503, r1.text
+    monkeypatch.setattr("nagame.imports_api.import_upload", _reentry)
+    r2 = client.post(
+        "/imports/upload",
+        files={"file": ("s.png", io.BytesIO(png_bytes()))},
+        headers=bearer(token),
+    )
+    assert r2.status_code == 409, r2.text

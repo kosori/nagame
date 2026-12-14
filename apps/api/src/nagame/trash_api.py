@@ -25,7 +25,7 @@ from nagame.auth_api import (
     require_owner_session,
     require_token_scope,
 )
-from nagame.deps import EngineDep, ensure_disk_not_critical
+from nagame.deps import EngineDep, ensure_disk_not_critical, lock_http_error
 from nagame.search_api import ItemResponse, _item_response
 from nagame.store import LockReentryError, LockTimeoutError
 from nagame.tables import items as items_table
@@ -39,16 +39,9 @@ def _library_path(request: Request) -> Path:
 
 def _trash_http_error(exc: Exception) -> HTTPException:
     """Map trash errors: not-found 404, locks 409/503."""
-    if isinstance(exc, LockReentryError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "lock_conflict", "message": str(exc)},
-        )
-    if isinstance(exc, LockTimeoutError):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "lock_timeout", "message": str(exc)},
-        )
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, TrashNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

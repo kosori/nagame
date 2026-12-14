@@ -412,3 +412,68 @@ def test_folder_crud_endpoints(
     assert client.delete(f"/folders/{japan['id']}", headers=headers).status_code == 404
     paths = [folder["path"] for folder in client.get("/folders").json()]
     assert "Kyoto" not in paths and "Trips" in paths
+
+
+def test_lock_errors_map_409_503_on_folder_and_smart_folder_writes(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LockReentry 409 / LockTimeout 503 via folder + smart-folder mappers."""
+    from nagame import search as search_service
+    from nagame.store import LockReentryError, LockTimeoutError
+
+    def _reentry(*args: object, **kwargs: object) -> Any:
+        raise LockReentryError("lock already held")
+
+    def _timeout(*args: object, **kwargs: object) -> Any:
+        raise LockTimeoutError("timed out waiting for lock")
+
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    headers = {"X-CSRF-Token": csrf}
+    monkeypatch.setattr("nagame.search_api.taxonomy_service.create_folder", _reentry)
+    resp = client.post("/folders", json={"name": "Trips"}, headers=headers)
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "lock_conflict"
+    monkeypatch.setattr("nagame.search_api.taxonomy_service.create_folder", _timeout)
+    resp2 = client.post("/folders", json={"name": "Trips"}, headers=headers)
+    assert resp2.status_code == 503, resp2.text
+    assert resp2.json()["detail"]["code"] == "lock_timeout"
+    monkeypatch.setattr(search_service, "create_smart_folder", _timeout)
+    resp3 = client.post("/smart-folders", json={"name": "X", "query": query_ast()}, headers=headers)
+    assert resp3.status_code == 503, resp3.text
+
+
+def test_smart_folder_refresh_refuses_at_critical_disk(
+    make_client: Callable[..., TestClient],
+    clean_auth_db: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refresh is a write: critical disk -> 507 before any service call."""
+    import nagame.deps as deps_module
+    from nagame import search as search_service
+    from nagame.imports import DiskCriticalError
+
+    calls: list[object] = []
+
+    def _critical(_path: Any) -> None:
+        raise DiskCriticalError("critical")
+
+    def _refresh(*args: object, **kwargs: object) -> Any:
+        calls.append(args)
+        raise AssertionError("refresh must not run")
+
+    monkeypatch.setattr(deps_module, "ensure_disk_capacity", _critical)
+    monkeypatch.setattr(search_service, "refresh_smart_folder", _refresh)
+    make_owner(clean_auth_db)
+    client = make_client()
+    login(client)
+    csrf = client.cookies.get("nagame_csrf")
+    assert csrf
+    resp = client.post(f"/smart-folders/{new_ulid()}/refresh", headers={"X-CSRF-Token": csrf})
+    assert resp.status_code == 507, resp.text
+    assert calls == []

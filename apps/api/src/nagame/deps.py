@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.engine import Engine
 
 from nagame.imports import DiskCriticalError, ensure_disk_capacity
+from nagame.store import LockReentryError, LockTimeoutError
 
 
 def get_engine(request: Request) -> Engine:
@@ -21,6 +22,21 @@ def get_engine(request: Request) -> Engine:
 
 
 EngineDep = Annotated[Engine, Depends(get_engine)]
+
+
+def lock_http_error(exc: Exception) -> HTTPException | None:
+    """Shared lock mapper: reentry 409 / timeout 503, else None."""
+    if isinstance(exc, LockReentryError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "lock_conflict", "message": str(exc)},
+        )
+    if isinstance(exc, LockTimeoutError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "lock_timeout", "message": str(exc)},
+        )
+    return None
 
 
 def ensure_disk_not_critical(library: Path) -> None:

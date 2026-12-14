@@ -20,7 +20,7 @@ from sqlalchemy import select
 from nagame import search as search_service
 from nagame import taxonomy as taxonomy_service
 from nagame.auth_api import Principal, require_csrf_token, require_token_scope
-from nagame.deps import EngineDep, ensure_disk_not_critical
+from nagame.deps import EngineDep, ensure_disk_not_critical, lock_http_error
 from nagame.search import (
     SearchNotFoundError,
     SearchPage,
@@ -29,6 +29,7 @@ from nagame.search import (
     SmartFolderRecord,
     UnsupportedFieldError,
 )
+from nagame.store import LockReentryError, LockTimeoutError
 from nagame.tables import folders as folders_table
 from nagame.tables import item_tags as item_tags_table
 from nagame.tables import items as items_table
@@ -44,7 +45,10 @@ def _library_path(request: Request) -> Path:
 
 
 def _http_error(exc: Exception) -> HTTPException:
-    """Map service errors to HTTP: unsupported_field/validation 422, not-found 404."""
+    """Map service errors to HTTP: locks 409/503, unsupported/validation 422, not-found 404."""
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, UnsupportedFieldError):
         return HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -322,7 +326,7 @@ def search_items_endpoint(
         page = search_service.search_items(
             engine, body.query, limit=body.limit, cursor=body.cursor, sort=body.sort
         )
-    except SearchErrorTypes as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904 - mapped below
         raise _http_error(exc) from exc
     return _page_response(page)
 
@@ -336,7 +340,7 @@ def facet_counts_endpoint(
     """Facet counts for the current AST over its exact filtered set."""
     try:
         facets = search_service.facet_counts(engine, body.query)
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _facets_response(facets)
 
@@ -362,7 +366,7 @@ def facet_counts_get_endpoint(
         )
     try:
         facets = search_service.facet_counts(engine, raw)
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _facets_response(facets)
 
@@ -417,7 +421,10 @@ def list_folders_endpoint(
 
 
 def _folder_http_error(exc: Exception) -> HTTPException:
-    """Map taxonomy Folder errors: not-found 404, validation 422."""
+    """Map taxonomy Folder errors: locks 409/503, not-found 404, validation 422."""
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, TaxonomyNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -452,7 +459,7 @@ def create_folder_endpoint(
         record = taxonomy_service.create_folder(
             _library_path(request), engine, body.name, body.parent_id
         )
-    except TaxonomyError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TaxonomyError) as exc:  # noqa: B904 - mapped below
         raise _folder_http_error(exc) from exc
     return _folder_response(record)
 
@@ -477,7 +484,7 @@ def patch_folder_endpoint(
             record = taxonomy_service.move_folder(library, engine, folder_id, body.parent_id)
         if record is None:
             record = taxonomy_service.get_folder(engine, folder_id)
-    except TaxonomyError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TaxonomyError) as exc:  # noqa: B904 - mapped below
         raise _folder_http_error(exc) from exc
     return _folder_response(record)
 
@@ -494,7 +501,7 @@ def delete_folder_endpoint(
     ensure_disk_not_critical(_library_path(request))
     try:
         taxonomy_service.delete_folder(_library_path(request), engine, folder_id)
-    except TaxonomyError as exc:  # noqa: B904 - mapped below
+    except (LockReentryError, LockTimeoutError, TaxonomyError) as exc:  # noqa: B904 - mapped below
         raise _folder_http_error(exc) from exc
 
 
@@ -514,7 +521,7 @@ def create_smart_folder_endpoint(
         record = search_service.create_smart_folder(
             _library_path(request), engine, body.name, body.query
         )
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _smart_response(record)
 
@@ -537,7 +544,7 @@ def get_smart_folder_endpoint(
     """One SmartFolder by id. Read scope."""
     try:
         record = search_service.get_smart_folder(engine, smart_folder_id)
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _smart_response(record)
 
@@ -554,7 +561,7 @@ def delete_smart_folder_endpoint(
     ensure_disk_not_critical(_library_path(request))
     try:
         search_service.delete_smart_folder(_library_path(request), engine, smart_folder_id)
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
 
 
@@ -571,11 +578,12 @@ def refresh_smart_folder_endpoint(
     Registry-first persist under the registry lock, then the DB projection;
     a crash in between converges via rebuild (registry is the truth).
     """
+    ensure_disk_not_critical(_library_path(request))
     try:
         record = search_service.refresh_smart_folder(
             _library_path(request), engine, smart_folder_id
         )
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     return _smart_response(record)
 
@@ -593,7 +601,7 @@ def run_smart_folder_endpoint(
             engine, smart_folder_id, limit=body.limit, cursor=body.cursor, sort=body.sort
         )
         record = search_service.get_smart_folder(engine, smart_folder_id)
-    except SearchErrorTypes as exc:  # noqa: B904
+    except (LockReentryError, LockTimeoutError, *SearchErrorTypes) as exc:  # noqa: B904
         raise _http_error(exc) from exc
     base = _page_response(page)
     return SmartFolderRunResponse(
