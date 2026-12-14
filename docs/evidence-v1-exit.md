@@ -18,12 +18,12 @@ databases. No product behavior changed.
 
 ## Verdicts
 
-| Gate                               | Verdict                                                                                                                |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 10k mixed-tree import audit        | **PASS** — every file accounted for, structure preserved, full hash sweep clean                                        |
-| 50k facets/pagination p95 < 300 ms | **PASS steady-state** — warm p95 ≤ 136 ms all query kinds (load 6–7.6); cold first-run outliers breached once (see §2) |
+| Gate                               | Verdict                                                                                                                                                                                                               |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10k mixed-tree import audit        | **PASS** — every file accounted for, structure preserved, full hash sweep clean                                                                                                                                       |
+| 50k facets/pagination p95 < 300 ms | **PASS steady-state** — warm p95 ≤ 136 ms all query kinds (load 6–7.6); cold first-run outliers breached once (see §2)                                                                                                |
 | Scroll perf at 10k                 | **Round-2 FAIL @96 density, WAIVED by owner 2026-12-14** — 180/320 + anchor pass; 96-density p95/long breach traced to same-host API+PG saturation beside the bench browser (decodable-corpus round, #46/#47 addenda) |
-| Restore drill before real imports  | **Mechanics PASS locally; offsite gate OPEN** — B2 account unconfirmed, see §4                                         |
+| Restore drill before real imports  | **Mechanics PASS locally; offsite gate OPEN** — B2 account unconfirmed, see §4                                                                                                                                        |
 
 ## 1. Import audit (10,000-file mixed tree)
 
@@ -195,15 +195,15 @@ scroll/CLIP/OCR/search phases self-load a 2-core host to load₁
 where applicable, never fabricated idle. Other benches were stopped
 per phase (scroll stack stopped before CLIP/OCR/search).
 
-| Gate (#43) | Verdict |
-| --- | --- |
-| Corpus import (seed 16) | **PASS** — 15/15 checks, same counts as §1 |
-| Preview drain sample gate | **PASS (not blocked)** — ETA 3.57 h < 4 h |
-| Derivatives present ≥95% | **FAIL** — 0% (see drain below); tag held |
+| Gate (#43)                    | Verdict                                                   |
+| ----------------------------- | --------------------------------------------------------- |
+| Corpus import (seed 16)       | **PASS** — 15/15 checks, same counts as §1                |
+| Preview drain sample gate     | **PASS (not blocked)** — ETA 3.57 h < 4 h                 |
+| Derivatives present ≥95%      | **FAIL** — 0% (see drain below); tag held                 |
 | Scroll prod @10k (96/180/320) | **FAIL** — 96 p95/long + one anchor step breach; tag held |
-| CLIP latency rerun | **PASS** — see `evidence-phase0.md` addendum |
-| OCR rerun 1024 + 1080p | **PASS** — see `evidence-phase0.md` addendum |
-| 50k search warm p95 < 300 ms | **PASS** — all kinds p95 ≤ 88 ms |
+| CLIP latency rerun            | **PASS** — see `evidence-phase0.md` addendum              |
+| OCR rerun 1024 + 1080p        | **PASS** — see `evidence-phase0.md` addendum              |
+| 50k search warm p95 < 300 ms  | **PASS** — all kinds p95 ≤ 88 ms                          |
 
 ### Corpus + drain sample gate
 
@@ -260,12 +260,12 @@ are the production build either way. Harness:
 `apps/web/bench/scroll-bench.mjs`, 5 s warmup pass discarded per
 density, then 30 s passes at 96/180/320, logged in as scratch Owner.
 
-| Density | Frames | Median | p95 | Long >50 ms | Mean FPS | Loadavg₁ (harness start) |
-| ------- | ------ | ------ | --- | ----------- | -------- | ------------------------ |
-| 96 | 1,069 | 16.7 ms | **83.3 ms** | **120 (11.2%)** | 35.6 | 4.06 (before 3.89, after 5.16) |
-| 180 | 1,192 | 16.7 ms | 50.0 ms | 58 (4.9%) | 39.7 | 5.16 (before 5.16, after 6.67) |
-| 320 | 1,248 | 16.7 ms | 50.0 ms | 42 (3.4%) | 41.5 | 6.38 (before 6.67, after 9.17) |
-| 96 retry (cooled, before 1.61) | 1,140 | 16.7 ms | **66.8 ms** | **123 (10.8%)** | 37.9 | 3.95 (after 7.62) |
+| Density                        | Frames | Median  | p95         | Long >50 ms     | Mean FPS | Loadavg₁ (harness start)       |
+| ------------------------------ | ------ | ------- | ----------- | --------------- | -------- | ------------------------------ |
+| 96                             | 1,069  | 16.7 ms | **83.3 ms** | **120 (11.2%)** | 35.6     | 4.06 (before 3.89, after 5.16) |
+| 180                            | 1,192  | 16.7 ms | 50.0 ms     | 58 (4.9%)       | 39.7     | 5.16 (before 5.16, after 6.67) |
+| 320                            | 1,248  | 16.7 ms | 50.0 ms     | 42 (3.4%)       | 41.5     | 6.38 (before 6.67, after 9.17) |
+| 96 retry (cooled, before 1.61) | 1,140  | 16.7 ms | **66.8 ms** | **123 (10.8%)** | 37.9     | 3.95 (after 7.62)              |
 
 Anchor check (scratch CDP script; scroll ~30% of loaded height,
 change density, locate pre-change top item): 180→320 delta 1 row
@@ -299,17 +299,17 @@ made from this data.
 `bench/search_bench.py --count 50000 --reps 9 --warmup 2` on a
 fresh migrated scratch DB (loadavg₁ 3.19 before → 3.13 after):
 
-| Query kind | median | p95 | max | warmup (cold, reported) |
-| --- | --- | --- | --- | --- |
-| library_page | 28.51 ms | 28.77 ms | 28.77 ms | 275.6, 41.05 ms |
-| second_page | 56.44 ms | 60.85 ms | 60.85 ms | 61.35, 56.18 ms |
-| keyword | 70.35 ms | 88.06 ms | 88.06 ms | 73.84, 71.24 ms |
-| keyword_substring | 68.81 ms | 73.76 ms | 73.76 ms | 68.56, 69.44 ms |
-| tags_any | 22.90 ms | 27.59 ms | 27.59 ms | 34.75, 23.35 ms |
-| tags_all | 24.20 ms | 27.70 ms | 27.70 ms | 27.50, 24.22 ms |
-| faceted_type_dims | 29.08 ms | 30.19 ms | 30.19 ms | 30.94, 29.85 ms |
-| subtree_scope | 53.33 ms | 80.48 ms | 80.48 ms | 48.57, 52.24 ms |
-| facets | 47.80 ms | 48.60 ms | 48.60 ms | 54.83, 48.60 ms |
+| Query kind        | median   | p95      | max      | warmup (cold, reported) |
+| ----------------- | -------- | -------- | -------- | ----------------------- |
+| library_page      | 28.51 ms | 28.77 ms | 28.77 ms | 275.6, 41.05 ms         |
+| second_page       | 56.44 ms | 60.85 ms | 60.85 ms | 61.35, 56.18 ms         |
+| keyword           | 70.35 ms | 88.06 ms | 88.06 ms | 73.84, 71.24 ms         |
+| keyword_substring | 68.81 ms | 73.76 ms | 73.76 ms | 68.56, 69.44 ms         |
+| tags_any          | 22.90 ms | 27.59 ms | 27.59 ms | 34.75, 23.35 ms         |
+| tags_all          | 24.20 ms | 27.70 ms | 27.70 ms | 27.50, 24.22 ms         |
+| faceted_type_dims | 29.08 ms | 30.19 ms | 30.19 ms | 30.94, 29.85 ms         |
+| subtree_scope     | 53.33 ms | 80.48 ms | 80.48 ms | 48.57, 52.24 ms         |
+| facets            | 47.80 ms | 48.60 ms | 48.60 ms | 54.83, 48.60 ms         |
 
 **Verdict: PASS** — every kind warm p95 ≤ 88.06 ms < 300 ms at
 reps=9 (cold `library_page` first warmup 275.6 ms recorded, not
@@ -370,13 +370,13 @@ every phase. The host floor sat ~3.0 from persistent platform services
 (2 cores); phases self-loaded to 2.5–7.5. Cooled retries (harness start
 load₁ 1.8–3.0) are reported alongside load-stacked primary passes.
 
-| Gate (#46) | Verdict |
-| --- | --- |
-| Decodable corpus import | **PASS** — 10,000 generated = 10,000 stored, sweep clean |
-| Drain sample gate (100 → ETA) | **PASS (not blocked)** — ETA 3.83 h < 4 h |
-| Derivatives present ≥95% | **PASS** — 100% done, thumb512 + preview present 10,000/10,000 |
-| Scroll prod @10k (96/180/320) | **FAIL** — p95 + long frames breach all densities, both runs |
-| Deep anchor Δ≤1 row | **FAIL** — 180→320 Δ1 pass; 320→96 anchor lost; 96→180 Δ4 |
+| Gate (#46)                    | Verdict                                                        |
+| ----------------------------- | -------------------------------------------------------------- |
+| Decodable corpus import       | **PASS** — 10,000 generated = 10,000 stored, sweep clean       |
+| Drain sample gate (100 → ETA) | **PASS (not blocked)** — ETA 3.83 h < 4 h                      |
+| Derivatives present ≥95%      | **PASS** — 100% done, thumb512 + preview present 10,000/10,000 |
+| Scroll prod @10k (96/180/320) | **FAIL** — p95 + long frames breach all densities, both runs   |
+| Deep anchor Δ≤1 row           | **FAIL** — 180→320 Δ1 pass; 320→96 anchor lost; 96→180 Δ4      |
 
 ### Decodable corpus
 
@@ -386,15 +386,15 @@ JPEG/PNG 75/25, noisy gradients sized for ~200–800 KB realistic files.
 Imported via the real `execute_import` path; reconciled against DB +
 hash sweep over every stored original.
 
-| Metric | Value |
-| --- | --- |
-| Generated files | 10,000 (jpg 7,491 / png 2,509; landscape 5,961 / portrait 3,077 / square 962) |
-| Size KB min / mean / max | 163.5 / 416.5 / 801.9 (9,936/10,000 in the 200–800 KB band) |
-| Total bytes | 4,264,880,571 (4.0 GiB source; library 8.2 GiB after drain) |
-| Generation time | 702.4 s (2 workers) |
-| Execute import | 246.2 s (24.6 ms/file); errors **[]**, duplicates 0 |
-| DB items / hash sweep | 10,000 / 10,000 verified, 0 bad — **reconciled** |
-| Loadavg₁ | 2.96 before → 5.43 after (own-import load) |
+| Metric                   | Value                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| Generated files          | 10,000 (jpg 7,491 / png 2,509; landscape 5,961 / portrait 3,077 / square 962) |
+| Size KB min / mean / max | 163.5 / 416.5 / 801.9 (9,936/10,000 in the 200–800 KB band)                   |
+| Total bytes              | 4,264,880,571 (4.0 GiB source; library 8.2 GiB after drain)                   |
+| Generation time          | 702.4 s (2 workers)                                                           |
+| Execute import           | 246.2 s (24.6 ms/file); errors **[]**, duplicates 0                           |
+| DB items / hash sweep    | 10,000 / 10,000 verified, 0 bad — **reconciled**                              |
+| Loadavg₁                 | 2.96 before → 5.43 after (own-import load)                                    |
 
 ### Drain sample gate + full drain
 
@@ -427,14 +427,14 @@ to scratch uvicorn API :8000 with scratch DB + library. 5 s warmup
 passes per density discarded (saved in `evidence-o8b/`), then 30 s
 passes. Image decode cost is now **represented** (real WebP derivatives).
 
-| Density | Run | Frames | Median | p95 | Long >50 ms | Loadavg₁ at harness start |
-| ------- | --- | ------ | ------ | --- | ----------- | ------------------------- |
-| 96 | primary | 714 | 16.7 ms | **150 ms** | **159 (22.3%)** | 3.00 |
-| 180 | primary | 831 | 16.7 ms | **99.9 ms** | **177 (21.3%)** | 4.48 |
-| 320 | primary | 880 | **33.2 ms** | **66.7 ms** | **120 (13.6%)** | 6.27 |
-| 96 | cooled retry | 736 | 16.7 ms | **150 ms** | **146 (19.8%)** | 2.02 |
-| 180 | cooled retry | 809 | 16.7 ms | **100 ms** | **194 (24.0%)** | 2.98 |
-| 320 | cooled retry | 917 | 16.8 ms | **66.7 ms** | **103 (11.2%)** | 2.80 |
+| Density | Run          | Frames | Median      | p95         | Long >50 ms     | Loadavg₁ at harness start |
+| ------- | ------------ | ------ | ----------- | ----------- | --------------- | ------------------------- |
+| 96      | primary      | 714    | 16.7 ms     | **150 ms**  | **159 (22.3%)** | 3.00                      |
+| 180     | primary      | 831    | 16.7 ms     | **99.9 ms** | **177 (21.3%)** | 4.48                      |
+| 320     | primary      | 880    | **33.2 ms** | **66.7 ms** | **120 (13.6%)** | 6.27                      |
+| 96      | cooled retry | 736    | 16.7 ms     | **150 ms**  | **146 (19.8%)** | 2.02                      |
+| 180     | cooled retry | 809    | 16.7 ms     | **100 ms**  | **194 (24.0%)** | 2.98                      |
+| 320     | cooled retry | 917    | 16.8 ms     | **66.7 ms** | **103 (11.2%)** | 2.80                      |
 
 Media: **0 × 404** across the whole scroll phase — scratch API log
 shows 11,308 `/media/` requests, all 200 (derivatives present; contrast
@@ -447,11 +447,11 @@ scrollHeight 318,326** (all pages loaded; O8's capture was shallow) —
 then parked at 50% depth (scrollTop 159,163) and changed density
 measuring the captured anchor tile's viewport-row drift:
 
-| Step | Result | Verdict |
-| ---- | ------ | ------- |
-| 180 → 320 (scrollHeight 318,326 → 837,074) | anchor found, row offset 2 → 3, **Δ1** | PASS |
+| Step                                                    | Result                                                  | Verdict  |
+| ------------------------------------------------------- | ------------------------------------------------------- | -------- |
+| 180 → 320 (scrollHeight 318,326 → 837,074)              | anchor found, row offset 2 → 3, **Δ1**                  | PASS     |
 | 320 → 96 (scrollTop 419,584 → 13,417; height → 106,289) | anchor **not rendered** — viewport collapsed toward top | **FAIL** |
-| 96 → 180 (from the recaptured near-top position) | anchor found, offset 2 → 6, **Δ4** | **FAIL** |
+| 96 → 180 (from the recaptured near-top position)        | anchor found, offset 2 → 6, **Δ4**                      | **FAIL** |
 
 Anchor-session media: 2,988 requests, 0 × 404. (Deviation recorded: a
 first anchor invocation's output was piped to `head` and discarded
@@ -463,7 +463,7 @@ FAIL.** Median passes in the cooled retries at all densities (primary
 such), but **p95 and long-frame share breach at every density in both
 runs** — including cooled retries started at load₁ 1.8–3.0, so host
 load alone does not explain it. With real derivatives the numbers are
-*worse* than O8's derivative-less run (96 p95 83→150 ms; 180 p95
+_worse_ than O8's derivative-less run (96 p95 83→150 ms; 180 p95
 50→100 ms): O8 understated scroll cost because tiles 404'd instead of
 decoding. Anchor restore holds 180→320 at full depth but loses
 position entirely on 320→96, where scrollHeight shrinks ~8×
@@ -528,13 +528,13 @@ load₁ 4.5→7.9 under tenant load): mean 2.443 s → sequential ETA
 proceeded on 2 workers at measured aggregate throughput
 (1.9× solo at 3k) — deviation recorded, not hidden.
 
-| Gate (#47) | Verdict |
-| --- | --- |
-| Profile indictment w/ numbers | **DONE** — below |
-| Fixes landed, no regressions | **DONE** — commit `78c8113`; gates below |
-| Scroll @3k (96/180/320) | **PASS** all densities (final code) |
-| Scroll @10k final confirm | **FAIL @96** (p95/long); PASS @180/@320 |
-| Deep anchor Δ≤1 @10k (all pages loaded) | **PASS** — drift 0 all steps |
+| Gate (#47)                              | Verdict                                  |
+| --------------------------------------- | ---------------------------------------- |
+| Profile indictment w/ numbers           | **DONE** — below                         |
+| Fixes landed, no regressions            | **DONE** — commit `78c8113`; gates below |
+| Scroll @3k (96/180/320)                 | **PASS** all densities (final code)      |
+| Scroll @10k final confirm               | **FAIL @96** (p95/long); PASS @180/@320  |
+| Deep anchor Δ≤1 @10k (all pages loaded) | **PASS** — drift 0 all steps             |
 
 ### Corpus
 
@@ -602,11 +602,11 @@ passes + microbench indict:
 **10k final confirm** (primary runs; bars median ≤17, p95 ≤50,
 long ≤5%):
 
-| Density | Median | p95 | Long | Start load₁ | Verdict |
-| ------- | ------ | --- | ---- | ----------- | ------- |
-| 96 | 16.7 ms | **66.6 ms** | **85/1265 (6.7%)** | 3.78 | **FAIL** |
-| 180 | 16.7 ms | 50.0 ms | 38/1282 (3.0%) | 6.03 | PASS |
-| 320 | 16.7 ms | 33.4 ms | 27/1484 (1.8%) | 7.61 | PASS |
+| Density | Median  | p95         | Long               | Start load₁ | Verdict  |
+| ------- | ------- | ----------- | ------------------ | ----------- | -------- |
+| 96      | 16.7 ms | **66.6 ms** | **85/1265 (6.7%)** | 3.78        | **FAIL** |
+| 180     | 16.7 ms | 50.0 ms     | 38/1282 (3.0%)     | 6.03        | PASS     |
+| 320     | 16.7 ms | 33.4 ms     | 27/1484 (1.8%)     | 7.61        | PASS     |
 
 96 retries (loads 3.1–6.4): p95 66.6 in 5/6 runs (50.1 once),
 long 5.6–7.1% in all — robust FAIL, not a load flake. Exonerated
@@ -634,22 +634,23 @@ ultracite red only on 13 pre-existing docs files at base
 
 At 96 the bench jump mounts ~65–100 tiles/frame; at 10k the
 same-host API+Postgres serving those tiles (100 search appends
-+ ~10k media requests, each with auth + item DB lookups in a
-single uvicorn worker) saturates the 2 cores alongside Chromium
-(media server durations ~130 ms mean under bench load), stretching
-burst frames to 4 vsyncs (66.6 ms) with long share 5.6–7.1%. The
-delta vs 3k (PASS) is corpus-scale server/pagination load on the
-same cores, not tile code (all tile-side experiments above were
-neutral at 10k). Follow-ups for the orchestrator to file:
-(a) re-measure via prod compose (Caddy HTTP/2 + api/worker/db
-containers) to bound the vite-preview+uvicorn same-host effect —
-the O8b (c) caveat, still open;
-(b) cheaper media serving under scroll load (e.g. short-TTL
-in-process cache for the per-request session/item lookups —
-security-sensitive, needs care) or direct static derivative
-serving in compose;
-(c) if still failing on a quiet host via compose: function-name
-trace of append commits + pagination prefetch distance tuning.
+
+- ~10k media requests, each with auth + item DB lookups in a
+  single uvicorn worker) saturates the 2 cores alongside Chromium
+  (media server durations ~130 ms mean under bench load), stretching
+  burst frames to 4 vsyncs (66.6 ms) with long share 5.6–7.1%. The
+  delta vs 3k (PASS) is corpus-scale server/pagination load on the
+  same cores, not tile code (all tile-side experiments above were
+  neutral at 10k). Follow-ups for the orchestrator to file:
+  (a) re-measure via prod compose (Caddy HTTP/2 + api/worker/db
+  containers) to bound the vite-preview+uvicorn same-host effect —
+  the O8b (c) caveat, still open;
+  (b) cheaper media serving under scroll load (e.g. short-TTL
+  in-process cache for the per-request session/item lookups —
+  security-sensitive, needs care) or direct static derivative
+  serving in compose;
+  (c) if still failing on a quiet host via compose: function-name
+  trace of append commits + pagination prefetch distance tuning.
 
 **Verdict vs bars @10k (median ≤17 ms; p95 ≤50 ms; long ≤5%;
 anchor Δ≤1): FAIL — 96 density breaches p95 + long-frame share

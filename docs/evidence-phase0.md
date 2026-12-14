@@ -302,12 +302,12 @@ Raw JSON: `docs/evidence-o8/`.
 
 ### CLIP latency (clip_gate, vision-only FP32, `--skip-int8`, no torch golden — numerics already proven in §1)
 
-| run | n | mean | p50 | p95 | max | loadavg₁ before→after |
-| --- | -- | ---- | --- | --- | --- | --------------------- |
-| contended run 1 (§1) | 32 | 0.89 s | 0.80 s | 1.49 s | — | 5–10 (session) |
-| contended run 2 (§1) | 32 | 0.93 s | 0.86 s | 2.04 s | — | 5–10 (session) |
-| #43 clip_gate | 32 | 0.199 s | 0.167 s | 0.373 s | 0.383 s | 2.61→3.06 (wrapper 1.99→3.06) |
-| #43 ≥200 run | 224 | 0.210 s | 0.156 s | 0.401 s | 1.284 s | 2.54→3.32 |
+| run                  | n   | mean    | p50     | p95     | max     | loadavg₁ before→after         |
+| -------------------- | --- | ------- | ------- | ------- | ------- | ----------------------------- |
+| contended run 1 (§1) | 32  | 0.89 s  | 0.80 s  | 1.49 s  | —       | 5–10 (session)                |
+| contended run 2 (§1) | 32  | 0.93 s  | 0.86 s  | 2.04 s  | —       | 5–10 (session)                |
+| #43 clip_gate        | 32  | 0.199 s | 0.167 s | 0.373 s | 0.383 s | 2.61→3.06 (wrapper 1.99→3.06) |
+| #43 ≥200 run         | 224 | 0.210 s | 0.156 s | 0.401 s | 1.284 s | 2.54→3.32                     |
 
 #43 clip_gate details: finite **true**, shape [32,512], per-dim
 variance mean 5.50e-4 / min 3.93e-5, deterministic-repeat cosine min
@@ -324,12 +324,12 @@ success 224, failures 0, NaN/Inf embeddings 0, wall 48.8 s.
 
 ### RapidOCR (ocr_gate, 60 images, both resolutions)
 
-| run | mean | p50 | p95 | reads |
-| --- | ---- | --- | --- | ----- |
-| contended @1024 (§3, runs 1–2) | 5.16 / 4.93 s | 4.17 / 4.61 s | 11.32 / 10.89 s | 60/60 |
-| #43 @1024 | 1.729 s | 1.592 s | 2.397 s | 60/60, mean 7.98 boxes |
-| contended native 1080p (§3) | 7.08 / 6.30 s | 6.87 / 6.33 s | 10.74 / 9.45 s | 60/60 |
-| #43 native 1080p | 2.493 s | 2.264 s | 4.517 s | 60/60, mean 7.98 boxes |
+| run                            | mean          | p50           | p95             | reads                  |
+| ------------------------------ | ------------- | ------------- | --------------- | ---------------------- |
+| contended @1024 (§3, runs 1–2) | 5.16 / 4.93 s | 4.17 / 4.61 s | 11.32 / 10.89 s | 60/60                  |
+| #43 @1024                      | 1.729 s       | 1.592 s       | 2.397 s         | 60/60, mean 7.98 boxes |
+| contended native 1080p (§3)    | 7.08 / 6.30 s | 6.87 / 6.33 s | 10.74 / 9.45 s  | 60/60                  |
+| #43 native 1080p               | 2.493 s       | 2.264 s       | 4.517 s         | 60/60, mean 7.98 boxes |
 
 #43 loadavg₁ 3.13→3.23 (in-harness start/end agree). Images/min
 @1024: 34.7 (10k ETA at mean 4.80 h); native: 24.1 (6.93 h).
