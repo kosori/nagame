@@ -40,6 +40,7 @@ from typing import Any
 
 from sqlalchemy import Engine, delete, func, insert, select, update
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from nagame import taxonomy
 from nagame.jobs import JobRecord, enqueue_job, get_job, register_handler
@@ -493,7 +494,16 @@ def ensure_daily_purge_job(
         pending = conn.execute(stmt).first()
     if pending is not None:
         return get_job(engine, str(pending[0]))
-    return enqueue_job(engine, PURGE_KIND, payload={"trigger": "daily"}, run_after=run_after)
+    try:
+        return enqueue_job(engine, PURGE_KIND, payload={"trigger": "daily"}, run_after=run_after)
+    except IntegrityError:
+        # Lost the dedupe race (migration 0007 partial unique index): the
+        # winner's row is the already-pending job — return it, never raise.
+        with engine.connect() as conn:
+            winner = conn.execute(stmt).first()
+        if winner is None:
+            raise
+        return get_job(engine, str(winner[0]))
 
 
 def _record_purge_result(engine: Engine, job: JobRecord, result: PurgeResult) -> None:

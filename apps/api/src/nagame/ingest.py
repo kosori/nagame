@@ -12,6 +12,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -1314,6 +1315,9 @@ def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
     error and continue. Filename grammar: `embeddings.<model_name>.`
     `<revision>.json` where model_name is the single dot-free token
     after `embeddings.` and revision is the (possibly dotted) rest.
+    `created_at` is optional (absent tolerated for legacy sidecars) but
+    must be ISO-8601 parseable when present; `model.sha256` may be null
+    but must be 64 hex chars when present.
     """
     parts = path.stem.split(".")
     if len(parts) < 3 or parts[0] != "embeddings" or not parts[1] or not ".".join(parts[2:]):
@@ -1339,8 +1343,20 @@ def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
     if type(dim) is not int or dim != 512:
         raise ValueError(f"dim mismatch: expected 512, got {dim!r}")
     sha256 = model.get("sha256")
-    if sha256 is not None and (not isinstance(sha256, str) or len(sha256) > 64):
-        raise ValueError("model sha256 is not a string of at most 64 chars")
+    if sha256 is not None and (
+        not isinstance(sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", sha256) is None
+    ):
+        raise ValueError("model sha256 must be 64 hex chars when present")
+    # created_at: absent is tolerated (legacy sidecars); present must parse.
+    for source in (data, model):
+        created = source.get("created_at")
+        if created is not None:
+            if not isinstance(created, str):
+                raise ValueError("created_at is not an ISO-8601 string")
+            try:
+                datetime.fromisoformat(created)
+            except ValueError:
+                raise ValueError(f"created_at is not ISO-8601 parseable: {created!r}") from None
     embedding = data.get("embedding")
     if not isinstance(embedding, list) or len(embedding) != dim:
         got = len(embedding) if isinstance(embedding, list) else type(embedding).__name__

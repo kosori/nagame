@@ -304,10 +304,11 @@ def write_embeddings_sidecar(
     vector: list[float],
     *,
     dim: int = 512,
-    sha256: str = "a" * 64,
+    sha256: str | None = "a" * 64,
     content_name: str | None = None,
     content_revision: str | None = None,
     raw_text: str | None = None,
+    created_at: str | None = "2026-01-01T00:00:00+00:00",
 ) -> Path:
     """Write an ADR 0006 embeddings sidecar fixture under the Item ai/ dir."""
     path = item_dir / "ai" / f"embeddings.{model_name}.{revision}.json"
@@ -325,7 +326,7 @@ def write_embeddings_sidecar(
                         "dim": dim,
                     },
                     "embedding": vector,
-                    "created_at": "2026-01-01T00:00:00+00:00",
+                    **({"created_at": created_at} if created_at is not None else {}),
                 }
             )
         )
@@ -487,6 +488,38 @@ def test_rebuild_invalid_embeddings_sidecars_error_without_aborting(
         assert conn.execute(select(func.count()).select_from(models)).scalar() == 1
         state_rows = conn.execute(select(item_ai_state.c.item_id)).all()
         assert [r[0] for r in state_rows] == [good_id]
+
+
+def test_rebuild_embeddings_sidecar_created_at_and_sha_tightening(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """created_at present must be ISO; sha256 present must be 64-hex.
+
+    Absent created_at and null sha256 are tolerated (documented legacy).
+    """
+    by_name = import_three_items(migrated_engine, library_path, tmp_path)
+    bad_date_id, bad_date_dir = by_name["one.png"]
+    bad_sha_id, bad_sha_dir = by_name["two.png"]
+    good_id, good_dir = by_name["three.png"]
+    write_embeddings_sidecar(
+        Path(bad_date_dir), "model-a", "r1", embedding_vector(0), created_at="not-a-date"
+    )
+    write_embeddings_sidecar(
+        Path(bad_sha_dir), "model-a", "r1", embedding_vector(1), sha256="abc123"
+    )
+    vec_good = embedding_vector(2)
+    write_embeddings_sidecar(
+        Path(good_dir), "model-a", "r1", vec_good, sha256=None, created_at=None
+    )
+
+    result = rebuild_index(library_path, engine=migrated_engine)
+
+    assert result.items == 3
+    assert len(result.errors) == 2
+    joined = "\n".join(result.errors)
+    assert bad_date_id in joined and "created_at" in joined
+    assert bad_sha_id in joined and "sha256" in joined
+    assert stored_embeddings(migrated_engine) == {(good_id, "model-a", "r1"): vec_good}
 
 
 def test_cli_import_dry_run_rebuild_and_verify(

@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     PrimaryKeyConstraint,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.types import UserDefinedType
@@ -149,6 +151,16 @@ jobs = Table(
     Column("last_error", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+# Migration 0007: at most one immediate queued/running trash_purge job.
+Index(
+    "uq_jobs_one_pending_trash_purge",
+    jobs.c.kind,
+    unique=True,
+    postgresql_where=text(
+        "kind = 'trash_purge' AND state IN ('queued', 'running') AND run_after IS NULL"
+    ),
 )
 
 lane_controls = Table(
