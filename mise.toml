@@ -1,0 +1,76 @@
+# Sole pin source for tool versions. No packageManager field anywhere.
+# uv pin: 0.13.15 is latest on PyPI but `mise ls-remote uv` tops at 0.13.14
+# (registry lag / minimum_release_age) — pin the available 0.13.14.
+# Python is owned by uv (apps/api/.python-version), never pinned here.
+
+[tools]
+node = "26.15.0"
+bun = "1.4.5"
+uv = "0.13.14"
+
+[tasks.setup]
+description = "Fresh-clone one-shot: tools, JS deps, Python deps, .env"
+run = "mise install && bun install --frozen-lockfile && (cd apps/api && uv sync --frozen) && cp -n .env.example .env || true"
+
+[tasks.dev]
+description = "Dev stack: Vite + uvicorn + light worker (native processes)"
+run = """
+trap 'kill 0' EXIT INT TERM
+(cd apps/api && uv run uvicorn nagame.main:app --reload --port 8000) &
+(cd apps/api && uv run python -m nagame.worker) &
+bun run dev
+"""
+
+[tasks.check]
+description = "Local subset of CI gates: pins, API drift, lint, typecheck, tests. CI-only: gitleaks, bun/pip audits (mise run check-security), Playwright smoke job, native arm64 image builds"
+run = """
+bash scripts/check-pins.sh
+bun run gen:api:check
+bunx ultracite check
+(cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run pyright)
+bun run check-types
+bun run test
+(cd apps/api && uv run pytest -q)
+"""
+
+[tasks.gen-api]
+description = "Regenerate openapi.json (no DB) + TS client"
+run = "(cd apps/api && uv run python -m nagame.export_openapi) && bun run gen:api"
+
+[tasks.migrate]
+description = "Alembic upgrade head"
+run = "cd apps/api && uv run alembic upgrade head"
+
+[tasks.compose-up]
+description = "Bring up Compose stack (db/api/worker/caddy); smoke via http://localhost:8080/healthz"
+run = """
+if [ -f .env ] && grep -q 'change-me' .env; then echo "error: .env still contains legacy 'change-me' secret — set POSTGRES_PASSWORD (openssl rand -hex 24) and matching DATABASE_URL" >&2; exit 1; fi
+docker compose --env-file .env -f infra/compose.yaml up -d --build && docker compose --env-file .env -f infra/compose.yaml ps
+"""
+
+[tasks.check-security]
+description = "Security audits mirroring CI lint-types (bun audit + pip-audit --strict; gitleaks stays CI-only)"
+run = """
+bun audit
+(cd apps/api && uv export --frozen --no-hashes | uvx pip-audit@2.10.1 --strict)
+"""
+
+[tasks.backup]
+description = "Nightly-style backup: pg_dump-first restic snapshot (env-driven target; DRY_RUN=1 to preview)"
+run = "bash scripts/backup.sh"
+
+[tasks.restore-drill]
+description = "Timed restore drill into scratch Postgres (MODE=dump|rebuild; result vs RTO 2h)"
+run = "bash scripts/restore-drill.sh"
+
+[tasks.check-disk]
+description = "Disk alert probe against /diskz: exec into api container in prod (CHECK_DISK_MODE=exec), http BASE_URL for dev (exit 0 ok / 1 warn>=75% / 2 critical>=85%)"
+run = "bash scripts/check-disk.sh"
+
+[tasks.compose-down]
+description = "Tear down Compose stack (named volumes survive; -v deletes them)"
+run = "docker compose --env-file .env -f infra/compose.yaml down"
+
+[tasks.e2e]
+description = "Playwright smoke: 3 golden paths vs real API+DB (needs disposable DATABASE_URL; chromium via playwright install)"
+run = "bash scripts/e2e-smoke.sh"

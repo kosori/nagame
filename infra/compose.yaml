@@ -1,0 +1,188 @@
+# nagame stack: db + api + worker (+ worker-ai/caddy/cloudflared profiles).
+# Secrets live in the repo-root .env (gitignored, 600 on the VPS). Compose
+# interpolation reads --env-file .env (see mise compose-up); service env_file
+# paths resolve relative to this file's directory, hence ../.env.
+# Named volumes survive `docker compose down`; `down -v` deletes them.
+# Fresh named volumes inherit uid 10001 ownership from the api image dirs;
+# pre-existing root-owned volumes need a one-off chown (see README).
+
+name: nagame
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    # 1gb ceiling (not a reservation): 512MB maintenance_work_mem index
+    # builds exceed the 64MB Docker default / smaller limits (#18).
+    shm_size: "1gb"
+    env_file: [ "../.env" ]
+    command:
+      - "-c"
+      - "shared_buffers=1536MB"
+      - "-c"
+      - "effective_cache_size=6GB"
+      - "-c"
+      - "maintenance_work_mem=512MB"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "wal_buffers=64MB"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "max_worker_processes=4"
+    volumes: [ "pgdata:/var/lib/postgresql/data" ]
+    healthcheck:
+      test:
+        [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          memory: 2560M
+        reservations:
+          memory: 512M
+    logging: &log
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [ nagame-net ]
+
+  api: &python-service
+    build:
+      context: ../apps/api
+      dockerfile: ../../infra/Dockerfile.api
+    image: nagame-api:local
+    restart: unless-stopped
+    env_file: [ "../.env" ]
+    environment:
+      # :? fails fast (absent OR empty) — compose is the guarded boundary;
+      # app/alembic defaults exist only for no-DB export/tests.
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
+      LIBRARY_PATH: "/var/lib/nagame/library"
+      # Multipart spool on the library volume, not the 256m /tmp tmpfs (#33).
+      TMPDIR: "/var/lib/nagame/library/.tmp"
+    volumes:
+      - "library:/var/lib/nagame/library"
+      - "issues:/var/lib/nagame/issues"
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+        reservations:
+          memory: 256M
+    read_only: true
+    tmpfs: [ "/tmp:size=256m" ]
+    cap_drop: [ "ALL" ]
+    security_opt: [ "no-new-privileges:true" ]
+    init: true
+    user: "10001:10001"
+    logging: *log
+    networks: [ nagame-net ]
+    command:
+      [ "uvicorn", "nagame.main:app", "--host", "0.0.0.0", "--port", "8000" ]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  worker:
+    <<: *python-service
+    healthcheck:
+      disable: true
+    # P1: inbox drain loop (env-gated). Volumes repeat api's (YAML merge
+    # would replace, not extend) plus the inbox volume.
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-nagame}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}@db:5432/${POSTGRES_DB:-nagame}"
+      INBOX_WATCH: "${INBOX_WATCH:-false}"
+      INBOX_PATH: "/var/lib/nagame/inbox"
+      # Same library-volume spool as api (#33); worker overrides env wholesale.
+      TMPDIR: "/var/lib/nagame/library/.tmp"
+    volumes:
+      - "library:/var/lib/nagame/library"
+      - "issues:/var/lib/nagame/issues"
+      - "inbox:/var/lib/nagame/inbox"
+    command: [ "python", "-m", "nagame.worker" ]
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+        reservations:
+          memory: 256M
+
+  worker-ai:
+    <<: *python-service
+    profiles: [ "ai" ]
+    healthcheck:
+      disable: true
+    command: [ "python", "-m", "nagame.worker_ai" ]
+    deploy:
+      resources:
+        limits:
+          memory: 2560M
+          cpus: "1.5"
+        reservations:
+          memory: 512M
+
+  caddy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    ports: [ "8080:80" ]
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "webdist:/srv/web:ro"
+      - "caddy_data:/data"
+      - "caddy_config:/config"
+    depends_on: [ api ]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    logging: *log
+    networks: [ nagame-net ]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    profiles: [ "tunnel" ]
+    restart: unless-stopped
+    environment:
+      # Default-empty so the default stack boots without a token (compose
+      # interpolates profile-gated services too); cloudflared itself fails
+      # fast when the tunnel profile runs without a token.
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+    command: [ "tunnel", "--no-autoupdate", "run" ]
+    depends_on: [ caddy ]
+    logging: *log
+    networks: [ nagame-net ]
+
+volumes:
+  pgdata:
+  library:
+  inbox:
+  issues:
+  webdist:
+  caddy_data:
+  caddy_config:
+
+networks:
+  nagame-net:
+    name: nagame-net

@@ -1,0 +1,28 @@
+{
+  "total_preview_jobs": 6598,
+  "kinds_at_start": {
+    "preview": 6598
+  },
+  "preview_status_at_start": {
+    "pending": 6598,
+    "skipped": 3294
+  },
+  "loadavg_at_start": [1.72, 2.35, 3.64],
+  "sample_distinct_items": 100,
+  "sample_attempts": 294,
+  "sample_wall_s": 194.84,
+  "per_distinct_item_wall_s": 1.9484,
+  "eta_full_drain_hours_at_sample_rate": 3.571,
+  "attempt_durations": {
+    "n": 294,
+    "mean_s": 0.6566,
+    "p50_s": 0.6102,
+    "p95_s": 0.9227,
+    "min_s": 0.4383,
+    "max_s": 2.7195,
+    "sum_s": 193.026
+  },
+  "loadavg_at_sample_end": [1.72, 2.35, 3.64],
+  "eta_limit_hours": 4.0,
+  "blocked": false
+}

@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import type { JobsStatusResponse } from '@nagame/api-client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { jobsStatusQueryOptions, thumbTierForSize } from './api';
+
+type FakeQuery = {
+	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
+};
+
+/** Payload with one lane at the given counts. */
+function payload(counts: Record<string, number>): JobsStatusResponse {
+	return { lanes: [{ lane: 'light', paused: false, counts }] };
+}
+
+/** One stable fake Query (identity matters: the tracker keys on it). */
+function fakeQuery(): FakeQuery {
+	return { state: { data: undefined, dataUpdatedAt: 0 } };
+}
+
+/** The option's refetchInterval callback, widened to the fake Query shape. */
+function intervalFn(): (query: FakeQuery) => number | false {
+	const options = jobsStatusQueryOptions();
+	return options.refetchInterval as unknown as (
+		query: FakeQuery
+	) => number | false;
+}
+
+/** Point the fake query at a poll result and ask for the next interval. */
+function poll(
+	query: FakeQuery,
+	fn: (query: FakeQuery) => number | false,
+	data: JobsStatusResponse,
+	dataUpdatedAt: number
+): number | false {
+	query.state = { data, dataUpdatedAt };
+	return fn(query);
+}
+
+/** Stub document.visibilityState for the hidden-tab guard. */
+function setVisibility(state: string): void {
+	Object.defineProperty(document, 'visibilityState', {
+		configurable: true,
+		get: () => state,
+	});
+}
+
+afterEach(() => {
+	setVisibility('visible');
+});
+
+describe('jobsStatusQueryOptions polling (#38)', () => {
+	it('never polls in background by default', () => {
+		expect(jobsStatusQueryOptions().refetchIntervalInBackground).toBe(false);
+	});
+
+	it('backs off 2s→4s→8s→15s on stagnant polls and resets on change', () => {
+		const query = fakeQuery();
+		const fn = intervalFn();
+		const active = payload({ queued: 1, done: 0 });
+		expect(poll(query, fn, active, 1000)).toBe(2000);
+		// Recomputing for the same data must not double-count the poll.
+		expect(fn(query)).toBe(2000);
+		expect(poll(query, fn, active, 2000)).toBe(4000);
+		expect(poll(query, fn, active, 3000)).toBe(8000);
+		expect(poll(query, fn, active, 4000)).toBe(15_000);
+		expect(poll(query, fn, active, 5000)).toBe(15_000);
+		// Counts changed → straight back to 2s.
+		expect(poll(query, fn, payload({ queued: 0, running: 1 }), 6000)).toBe(
+			2000
+		);
+	});
+
+	it('rests when no lane is active', () => {
+		const query = fakeQuery();
+		const fn = intervalFn();
+		expect(poll(query, fn, payload({ done: 3 }), 1000)).toBe(false);
+		expect(poll(query, fn, payload({}), 2000)).toBe(false);
+	});
+
+	it('explicitly pauses while the tab is hidden', () => {
+		const query = fakeQuery();
+		const fn = intervalFn();
+		setVisibility('hidden');
+		expect(poll(query, fn, payload({ running: 1 }), 1000)).toBe(false);
+		setVisibility('visible');
+		expect(poll(query, fn, payload({ running: 1 }), 2000)).toBe(2000);
+	});
+});
+
+describe('thumbTierForSize (#47)', () => {
+	it('picks the smallest long-edge tier covering the tile box at 1x', () => {
+		// Square/portrait tiles at density 180 render ~180px long edge:
+		// thumb256 suffices (the old height-only rule served thumb512).
+		expect(thumbTierForSize(180, 180, 1)).toBe('thumb256');
+		expect(thumbTierForSize(102, 180, 1)).toBe('thumb256');
+		// Landscape at density 180 renders ~320px wide.
+		expect(thumbTierForSize(320, 180, 1)).toBe('thumb512');
+		// Square at density 320 renders 320px: thumb512, not thumb1024.
+		expect(thumbTierForSize(320, 320, 1)).toBe('thumb512');
+		// Landscape at density 320 renders ~570px wide: thumb1024.
+		expect(thumbTierForSize(570, 320, 1)).toBe('thumb1024');
+	});
+
+	it('scales by devicePixelRatio clamped to 2x', () => {
+		expect(thumbTierForSize(180, 180, 2)).toBe('thumb512');
+		expect(thumbTierForSize(320, 180, 2)).toBe('thumb1024');
+		// DPR above the 2x cap does not escalate further.
+		expect(thumbTierForSize(180, 180, 3)).toBe('thumb512');
+	});
+
+	it('boundaries are inclusive of the tier long edge', () => {
+		expect(thumbTierForSize(128, 128, 1)).toBe('thumb128');
+		expect(thumbTierForSize(129, 100, 1)).toBe('thumb256');
+		expect(thumbTierForSize(256, 256, 1)).toBe('thumb256');
+		expect(thumbTierForSize(257, 100, 1)).toBe('thumb512');
+		expect(thumbTierForSize(512, 512, 1)).toBe('thumb512');
+		expect(thumbTierForSize(513, 100, 1)).toBe('thumb1024');
+		expect(thumbTierForSize(50, 50, 1)).toBe('thumb128');
+	});
+});

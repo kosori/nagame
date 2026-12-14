@@ -1,0 +1,60 @@
+[project]
+name = "nagame-api"
+version = "0.0.0"
+description = "nagame API, workers and service layer"
+# 3.13 since ticket #3's Phase-0 gate: rapidocr-onnxruntime 1.4.4 installs,
+# resolves (uv lock/sync), and OCR-smokes on CPython 3.13.18/aarch64 despite
+# its declared <3.13 metadata. See docs/evidence-phase0.md.
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi>=0.168",
+    "pydantic>=2.14",
+    "pydantic-settings>=2",
+    "sqlalchemy>=2.1",
+    "alembic>=1.20",
+    "uvicorn[standard]",
+    "psycopg[binary]>=3.3",
+    "argon2-cffi>=25.1.0",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.9.0",
+    "python-multipart>=0.0.34",
+]
+
+[project.scripts]
+nagame = "nagame.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "httpx>=0.29",
+    "ruff>=0.17",
+    "pyright>=1.1.414",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nagame"]
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "standard"
+pythonVersion = "3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: manual scale measurement gate (RUN_SEARCH_SCALE=1; not in default CI path)",
+]

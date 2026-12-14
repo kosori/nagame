@@ -1,0 +1,23 @@
+# Example tunnel ingress for a locally-managed tunnel (credentials-file mode).
+# The production service in infra/compose.yaml runs a remotely-managed tunnel
+# (TUNNEL_TOKEN), where this config is set in the Cloudflare dashboard instead
+# of on disk; the shapes below are what to configure there:
+#
+#   nagame.<domain>  (Access app: Owner identity only)  -> http://caddy:80
+#   shares.<domain>  (separate Access app scoped to /s/*, Allow everyone)
+#                                                          -> http://caddy:80
+#   (catch-all)                                        -> 404
+#
+# One tunnel, one origin (caddy:80). Access policy lives on the Access apps,
+# not in ingress: /s/* must be its own Access application so Guests on a Share
+# link are not forced through Owner login. See docs/ops/production-exposure.md
+# for the Access app setup and curl verification matrix (incl. bare /s).
+tunnel: <tunnel-id>
+credentials-file: /home/<user>/.cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: nagame.example.com
+    service: http://caddy:80
+  - hostname: shares.example.com
+    service: http://caddy:80
+  - service: http_status:404

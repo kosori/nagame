@@ -1,0 +1,19 @@
+# Build context: repo root (docker build -f infra/Dockerfile.web .)
+# Standalone static SPA image (Caddy file_server). In compose, the edge
+# Caddy serves the built dist from the shared `webdist` volume instead
+# (infra/compose.yaml: caddy mounts webdist:/srv/web:ro).
+FROM oven/bun:1.4.5 AS builder
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY apps/web/package.json apps/web/package.json
+COPY packages/api-client/package.json packages/api-client/package.json
+COPY tooling/typescript/package.json tooling/typescript/package.json
+RUN bun install --frozen-lockfile
+COPY apps/web apps/web
+COPY packages/api-client packages/api-client
+COPY tooling/typescript tooling/typescript
+RUN bun run --cwd apps/web build
+
+FROM caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+COPY infra/Caddyfile.web /etc/caddy/Caddyfile
+COPY --from=builder /app/apps/web/dist /srv/web

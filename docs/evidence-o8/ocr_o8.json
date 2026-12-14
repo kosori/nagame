@@ -1,0 +1,31 @@
+{
+  "loadavg_at_start": [3.13, 3.26, 3.14],
+  "python": "3.12.16",
+  "platform": "aarch64",
+  "rapidocr_onnxruntime": "1.4.4",
+  "n_images": 60,
+  "intended_long_edge": 1024,
+  "intended": {
+    "mean_s": 1.7294946133120297,
+    "p50_s": 1.5920528640272096,
+    "p95_s": 2.396816080983262,
+    "max_s": 3.4222395929973572,
+    "n": 60,
+    "images_with_text": 60,
+    "mean_boxes": 7.983333333333333,
+    "images_per_min_at_mean": 34.69221559765275,
+    "backfill_10k_hours_at_mean": 4.804151703644528
+  },
+  "native_1080p": {
+    "mean_s": 2.4933995876888124,
+    "p50_s": 2.2644974139984697,
+    "p95_s": 4.51712965866318,
+    "max_s": 5.151464587077498,
+    "n": 60,
+    "images_with_text": 60,
+    "mean_boxes": 7.983333333333333,
+    "images_per_min_at_mean": 24.06353169233309,
+    "backfill_10k_hours_at_mean": 6.926109965802256
+  },
+  "loadavg_at_end": [3.23, 3.37, 3.22]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@nagame/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.gen.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "gen-api": "openapi-ts -f openapi-ts.config.ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@nagame/typescript": "workspace:*",
+    "@tanstack/react-query": "5.108.7",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "5.108.7"
+  }
+}

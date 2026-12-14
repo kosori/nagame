@@ -1,0 +1,15 @@
+{
+  "density": 96,
+  "base": "http://127.0.0.1:4173",
+  "hostLoadavg": "3.00 3.85 3.76",
+  "frames": 714,
+  "seconds": 30.156599999904632,
+  "fpsMean": 23.6764091443418,
+  "frameGapP50Ms": 16.700000000000728,
+  "frameGapP95Ms": 150,
+  "frameGapMaxMs": 683.2999999999993,
+  "longFramesOver50Ms": 159,
+  "tilesRendered": 91,
+  "scrolledTo": 58965,
+  "scrollHeight": 59749
+}

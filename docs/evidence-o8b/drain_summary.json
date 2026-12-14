@@ -1,0 +1,66 @@
+{
+  "ticket": 46,
+  "sample_gate": {
+    "total_preview_jobs_at_start": 10000,
+    "kinds_at_start": {
+      "preview": 10000
+    },
+    "preview_status_at_start": {
+      "pending": 10000
+    },
+    "loadavg_at_start": [2.83, 3.36, 3.16],
+    "loadavg_at_sample_end": [3.64, 3.34, 3.17],
+    "sample_distinct_items": 100,
+    "sample_attempts": 100,
+    "sample_wall_s": 137.76,
+    "per_distinct_item_wall_s": 1.3776,
+    "eta_full_drain_hours_at_sample_rate": 3.827,
+    "eta_remaining_hours_at_sample_rate": 3.788,
+    "attempt_durations": {
+      "n": 100,
+      "mean_s": 1.3776,
+      "p50_s": 1.1511,
+      "p95_s": 2.954,
+      "min_s": 0.8847,
+      "max_s": 5.8182,
+      "sum_s": 137.759
+    },
+    "preview_status_at_sample_end": {
+      "pending": 9900,
+      "done": 100
+    },
+    "eta_limit_hours": 4.0,
+    "blocked": false
+  },
+  "worker_phase": {
+    "workers": 2,
+    "command": "python -m nagame.worker (INBOX_WATCH=false, scratch DATABASE_URL/LIBRARY_PATH)",
+    "launched_at": "2026-12-13T22:47:40Z",
+    "queue_empty_observed_at": "2026-12-14T00:47:12Z",
+    "wall_seconds_approx": 7172,
+    "items_finished_by_workers": 9900,
+    "aggregate_items_per_second": 1.38,
+    "aggregate_seconds_per_item": 0.724,
+    "note": "2 concurrent light workers on 2 cores; sequential ETA from sample was 3.827h for 10000 items"
+  },
+  "final": {
+    "loadavg": [2.58, 3.17, 3.48],
+    "preview_status": {
+      "done": 10000
+    },
+    "jobs": {
+      "trash_purge": {
+        "done": 1,
+        "queued": 1
+      },
+      "preview": {
+        "done": 10000
+      }
+    },
+    "derivatives": {
+      "item_dirs": 10000,
+      "thumb512_present": 10000,
+      "preview_present": 10000
+    }
+  }
+}

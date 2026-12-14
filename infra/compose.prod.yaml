@@ -1,0 +1,68 @@
+# Production profile (#14): single Tunnel + Access exposure.
+#   docker compose --env-file .env \
+#     -f infra/compose.yaml -f infra/compose.prod.yaml \
+#     --profile prod up -d
+#
+# - No published app ports: Caddy's dev port (8080:80 in infra/compose.yaml)
+#   is reset away; the only egress is cloudflared's outbound tunnel.
+# - Secrets come only from the repo-root .env (600) via env_file - already
+#   wired in the base file; nothing secret belongs in this file.
+# - Host-locked origin: session cookies get the __Host- prefix.
+# - Release images only (#41): api/worker/worker-ai pin the GHCR api image
+#   BY DIGEST and web-init pins the GHCR web image BY DIGEST. The digest
+#   below is an obvious placeholder (REPLACE_WITH_RELEASE_DIGEST) — pulls
+#   fail until a release bumps it. Bump = replace the four digest strings
+#   with the digests from the release workflow run summary / release-digests
+#   artifact and open a one-line PR (see docs/ops/production-exposure.md).
+#   `build: !reset []` on every pinned service (and api's anchor siblings
+#   listed explicitly — the &python-service anchor in the base file does
+#   not propagate this override to worker/worker-ai) so `up` can NEVER
+#   silently build local source.
+# - Web delivery (#41, decided): one-shot web-init copies the web image's
+#   baked SPA (/srv/web in nagame-web) into the shared webdist volume with
+#   replace-not-merge semantics (volume emptied first, so a redeploy with a
+#   new digest leaves no stale assets). Edge Caddy then serves that volume
+#   exactly as in dev (same Caddyfile, same topology); caddy waits for
+#   web-init via depends_on service_completed_successfully. The dev flow
+#   (host-built dist copied into webdist, no web-init) is unchanged because
+#   web-init only exists under the prod profile in this file.
+name: nagame
+
+services:
+  caddy:
+    ports: !reset []
+    depends_on:
+      api:
+        condition: service_started
+      web-init:
+        condition: service_completed_successfully
+
+  cloudflared:
+    profiles: !reset [ "prod", "tunnel" ]
+
+  api:
+    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    build: !reset []
+    environment:
+      COOKIE_HOST_LOCKED: "true"
+
+  worker:
+    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    build: !reset []
+
+  worker-ai:
+    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    build: !reset []
+
+  web-init:
+    profiles: [ "prod" ]
+    image: ghcr.io/kosori/nagame-web@sha256:REPLACE_WITH_RELEASE_DIGEST
+    build: !reset []
+    restart: "no"
+    entrypoint: [ "sh", "-c" ]
+    command:
+      - "find /webdist -mindepth 1 -delete && cp -a /srv/web/. /webdist/"
+    volumes: [ "webdist:/webdist" ]
+    read_only: true
+    cap_drop: [ "ALL" ]
+    networks: [ nagame-net ]
