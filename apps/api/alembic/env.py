@@ -12,7 +12,10 @@ from nagame.models import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: fileConfig defaults to disabling every
+    # pre-existing logger (e.g. nagame.access/worker imported by tests),
+    # which silently drops app logs in full-suite runs.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Environment wins so tests can point Alembic at a scratch DB. The fallback
 # URL mirrors config.py's no-DB default; Compose is the guarded boundary.
