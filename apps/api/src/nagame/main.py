@@ -102,6 +102,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Re-run after uvicorn applies its own log config at server startup,
         # so uvicorn/uvicorn.error stay on the root JSON handler (#40).
         configure_logging(resolved.log_level)
+        # Startup: ensure library dirs incl. the .tmp multipart spool on
+        # the library volume exist before the first request (fresh volume).
+        ensure_library_dirs(Path(resolved.library_path))
         yield
 
     app = FastAPI(title="nagame", lifespan=lifespan, docs_url=None)

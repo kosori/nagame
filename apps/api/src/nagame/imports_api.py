@@ -27,7 +27,7 @@ from nagame.imports import (
     UrlLimits,
     ZipImportError,
     ZipLimits,
-    ensure_disk_capacity,
+    ensure_fits_in_free,
     import_from_url,
     import_upload,
     import_zip,
@@ -128,7 +128,23 @@ def _disk_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=507, detail="insufficient_disk_space")
 
 
-def _run_upload(request: Request, upload: UploadFile, folder: str | None) -> ImportResponse:
+def _privileged(principal: Principal) -> bool:
+    """True for session/write/read-capable callers (duplicate oracle gate)."""
+    return principal.scope is None or auth_service.scope_satisfies(principal.scope, "read")
+
+
+def _response(payload: dict, principal: Principal) -> ImportResponse:
+    """ImportResponse with duplicate item_ids omitted for add-only callers."""
+    if not _privileged(principal):
+        for entry in payload.get("items", []):
+            if isinstance(entry, dict) and entry.get("outcome") == "duplicate":
+                entry.pop("item_id", None)
+    return ImportResponse(**payload)
+
+
+def _run_upload(
+    request: Request, upload: UploadFile, folder: str | None, principal: Principal
+) -> ImportResponse:
     """Execute one web upload through the service; map refusals."""
     settings = request.app.state.settings
     try:
@@ -153,7 +169,7 @@ def _run_upload(request: Request, upload: UploadFile, folder: str | None) -> Imp
         raise lock from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid_folder") from exc
-    return ImportResponse(**outcome.to_dict())
+    return _response(outcome.to_dict(), principal)
 
 
 @router.post("/duplicate-check", response_model=DuplicateCheckResponse)
@@ -185,13 +201,13 @@ def duplicate_check(
 def upload_file(
     request: Request,
     file: Annotated[UploadFile, File()],
-    _principal: Annotated[Principal, Depends(require_token_scope("add"))],
+    principal: Annotated[Principal, Depends(require_token_scope("add"))],
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
     folder: Annotated[str | None, Form()] = None,
 ) -> ImportResponse:
     """Single-file web upload (1 GiB cap, streamed). Owner session or add/write token."""
     try:
-        return _run_upload(request, file, folder)
+        return _run_upload(request, file, folder, principal)
     finally:
         file.file.close()
 
@@ -232,7 +248,7 @@ def import_url(
 def upload_zip(
     request: Request,
     file: Annotated[UploadFile, File()],
-    _principal: Annotated[Principal, Depends(require_token_scope("add"))],
+    principal: Annotated[Principal, Depends(require_token_scope("add"))],
     _csrf: Annotated[Principal, Depends(require_csrf_token)],
     folder: Annotated[str | None, Form()] = None,
 ) -> ImportResponse:
@@ -247,7 +263,10 @@ def upload_zip(
         # before a single staging byte is written. import_zip re-checks the
         # declared uncompressed size before extraction.
         try:
-            ensure_disk_capacity(library, _declared_content_length(request) or 0)
+            # Fit-only: the multipart spool already landed on the library
+            # filesystem before this handler ran, so its bytes are already
+            # in the usage snapshot — projecting them again double-counts.
+            ensure_fits_in_free(library, _declared_content_length(request) or 0)
         except (DiskCriticalError, DiskInsufficientError) as exc:
             raise _disk_error(exc) from exc
         staged = stream_to_staging(
@@ -283,4 +302,4 @@ def upload_zip(
         if work_dir is not None:
             shutil.rmtree(work_dir, ignore_errors=True)
         file.file.close()
-    return ImportResponse(**outcome.to_dict())
+    return _response(outcome.to_dict(), principal)

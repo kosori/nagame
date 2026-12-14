@@ -461,3 +461,69 @@ def test_library_init_creates_tmp_spool_dir(library_path: Path) -> None:
     assert (library_path / ".tmp").is_dir()
     assert (library_path / "items").is_dir()
     assert (library_path / "staging").is_dir()
+
+
+def test_app_startup_creates_tmp_spool_on_fresh_volume(database_url: str, tmp_path: Path) -> None:
+    """Fresh library dir: lifespan startup creates .tmp so first upload spool works."""
+    fresh = tmp_path / "fresh-library"
+    settings = Settings(database_url=database_url, library_path=str(fresh))
+    with TestClient(create_app(settings), base_url="https://testserver") as client:
+        assert (fresh / ".tmp").is_dir()
+        assert client.get("/healthz").status_code == 200
+
+
+def test_worker_main_creates_tmp_spool_on_fresh_volume(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Worker main start ensures library dirs incl. .tmp before the loop."""
+    from nagame import worker as worker_module
+
+    fresh = tmp_path / "worker-library"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("LIBRARY_PATH", str(fresh))
+    monkeypatch.setenv("INBOX_WATCH", "false")
+    monkeypatch.setattr(worker_module, "run_loop", lambda *a, **k: None)
+    worker_module.main()
+    assert (fresh / ".tmp").is_dir()
+
+
+def test_zip_staged_inside_library_at_84pct_lands(
+    migrated_engine: Engine, library_path: Path
+) -> None:
+    """Staged zip bytes already in usage: projected excludes the staged copy."""
+    import os
+
+    staging = library_path / "staging" / "incoming-x"
+    staging.mkdir(parents=True)
+    archive = make_zip(staging / "a.zip", {"blob.bin": os.urandom(1600)})
+    # 84% used incl. the ~1.6KB staged zip; declared ~1.6KB would cross 85
+    # if double-counted, but net-new after zip removal stays at 84%.
+    outcome = import_zip(
+        archive,
+        library_path,
+        migrated_engine,
+        disk_usage=(10_000, 8400, 1600),
+    )
+    assert outcome.result.new_items == 1
+    assert item_count(migrated_engine) == 1
+
+
+def test_execute_import_critical_refuses_before_folder_creation(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Entry guard after build_plan: critical disk creates no Folders."""
+    from nagame.store import load_registry
+    from nagame.tables import folders as folders_table
+
+    source = tmp_path / "tree" / "sub"
+    source.mkdir(parents=True)
+    (source / "shot.png").write_bytes(png_bytes(2000))
+    with pytest.raises(DiskCriticalError):
+        execute_import(
+            tmp_path / "tree", library_path, migrated_engine, disk_usage=(1000, 900, 100)
+        )
+    with migrated_engine.connect() as conn:
+        folder_count = conn.execute(select(func.count()).select_from(folders_table)).scalar()
+    assert folder_count == 0
+    assert load_registry(library_path)["folders"] == []
+    assert item_count(migrated_engine) == 0

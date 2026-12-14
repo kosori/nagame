@@ -458,3 +458,70 @@ def test_import_lock_errors_map_409_503(
         headers=bearer(token),
     )
     assert r2.status_code == 409, r2.text
+
+
+def test_upload_duplicate_omits_item_id_for_add_only_only(
+    make_client: Callable[..., TestClient],
+    factory: sessionmaker[Session],
+    tmp_path: Path,
+) -> None:
+    """Add-only: duplicate entry hides item_id; new keeps it. Write/session keep."""
+    make_owner(factory)
+    client = make_client()
+    assert login(client).status_code == 200
+    add_token = make_token(client, "add")
+    write_token = make_token(client, "write")
+    body = png_bytes()
+
+    def upload(token: str | None = None, session_client: bool = False) -> Any:
+        files = {"file": ("shot.png", io.BytesIO(body), "image/png")}
+        if session_client:
+            csrf = client.cookies.get("nagame_csrf")
+            assert csrf
+            return client.post("/imports/upload", files=files, headers={"X-CSRF-Token": csrf})
+        return client.post("/imports/upload", files=files, headers=bearer(token) if token else {})
+
+    first = upload(add_token)
+    assert first.status_code == 201, first.text
+    assert first.json()["items"][0]["item_id"]  # new-item id kept for add-only
+    dup_add = upload(add_token)
+    assert dup_add.status_code == 201, dup_add.text
+    dup_entry = dup_add.json()["items"][0]
+    assert dup_entry["outcome"] == "duplicate" and dup_entry["path"] == "shot.png"
+    assert "item_id" not in dup_entry
+    dup_write = upload(write_token, session_client=False)
+    assert dup_write.json()["items"][0]["item_id"]
+    dup_session = upload(session_client=True)
+    assert dup_session.json()["items"][0]["item_id"]
+
+
+def test_zip_duplicate_omits_item_id_for_add_only_only(
+    make_client: Callable[..., TestClient],
+    factory: sessionmaker[Session],
+    tmp_path: Path,
+) -> None:
+    """Zip: add-only duplicate entries omit item_id; write token keeps it."""
+    make_owner(factory)
+    client = make_client()
+    assert login(client).status_code == 200
+    add_token = make_token(client, "add")
+    write_token = make_token(client, "write")
+    archive = make_zip(tmp_path / "z.zip", {"one.png": png_bytes(1, 1)})
+
+    def zip_upload(token: str) -> Any:
+        return client.post(
+            "/imports/zip",
+            files={"file": ("z.zip", io.BytesIO(archive.read_bytes()), "application/zip")},
+            headers=bearer(token),
+        )
+
+    first = zip_upload(add_token)
+    assert first.status_code == 201, first.text
+    assert first.json()["items"][0]["item_id"]
+    dup_add = zip_upload(add_token)
+    assert dup_add.status_code == 201, dup_add.text
+    entry = dup_add.json()["items"][0]
+    assert entry["outcome"] == "duplicate"
+    assert "item_id" not in entry
+    dup_write = zip_upload(write_token)
+    assert dup_write.json()["items"][0]["item_id"]

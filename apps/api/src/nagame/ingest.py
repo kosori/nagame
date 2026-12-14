@@ -541,9 +541,11 @@ def execute_import(
     uniform `source_kind`/`origin_url`/`source_url`/`folder_path` apply to
     every entry; `provenance_by_path[relpath]` (keys source_kind, origin_url,
     origin_path_override, source_url) wins per entry (zip members).
-    `disk_usage` is the #33 injection seam for the internal publish guard:
-    at critical usage no Item is published (DiskCriticalError aborts the
-    batch), covering CLI/watcher paths that bypass HTTP handlers.
+    `disk_usage` is the #33 injection seam for the disk guards: a fit-only
+    guard runs at execute entry (after `build_plan`, before any Folder/tag
+    creation or duplicate-append write) and again immediately before each
+    publish rename; at critical usage DiskCriticalError aborts the batch
+    with nothing written, covering CLI/watcher paths that bypass HTTP.
     """
     from nagame.imports import DiskCriticalError
 
@@ -579,6 +581,10 @@ def execute_import(
     for entry in ordered:
         if entry.folder_path:
             folder_paths.add(entry.folder_path)
+    # Entry guard (#33 follow-up): plan is known, nothing has been written
+    # for this batch yet — refuse at critical before Folder/tag creation
+    # and before any duplicate-append (which has no publish step).
+    _ensure_publish_fits(library, disk_usage)
     by_path, created = _ensure_folders(library, engine, sorted(folder_paths))
     result.folders_created = created
     drop_tag_entries = (
@@ -630,7 +636,7 @@ def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
 
 
 def _ensure_publish_fits(library: Path, disk_usage: tuple[int, int, int] | None) -> None:
-    """Fit-only disk guard immediately before publish rename (#33).
+    """Fit-only disk guard: execute-entry (pre-folder) and pre-publish (#33).
 
     Lazy import: nagame.imports imports execute_import from this module, so
     the guard must resolve at call time, not module load.

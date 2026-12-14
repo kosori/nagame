@@ -662,7 +662,13 @@ def import_zip(
     # Declared-size precheck BEFORE any extraction write (#33); the
     # streaming quota inside extract_zip remains the bound against lies.
     declared = zip_declared_uncompressed_bytes(zip_path)
-    status = ensure_disk_capacity(library, declared, usage=disk_usage)
+    # Honest accounting (#33 follow-up): a zip staged INSIDE the library
+    # (HTTP path) is already counted in the usage snapshot and is removed
+    # after landing, so project only the net-new bytes beyond the staged
+    # copy. An external zip (CLI) is not in the snapshot — project fully.
+    staged_inside = zip_path.resolve().is_relative_to(library.resolve())
+    projected_new = max(0, declared - zip_path.stat().st_size) if staged_inside else declared
+    status = ensure_disk_capacity(library, projected_new, usage=disk_usage)
     (library / "staging").mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=library / "staging", prefix="zip-"))
     try:
