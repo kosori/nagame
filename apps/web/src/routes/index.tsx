@@ -47,12 +47,15 @@ import type {
 	LibrarySort,
 } from '@/lib/search-params';
 import {
+	clearFiltersPatch,
+	clearSelectionPatch,
 	hasActiveFilters,
 	itemsQueryKey,
 	LIBRARY_FOLDER_SCOPES,
 	LIBRARY_SORTS,
 	parseLibrarySearch,
 	rawLibrarySearch,
+	selectionTogglePatch,
 	toggleTag,
 	toSearchParams,
 } from '@/lib/search-params';
@@ -227,17 +230,8 @@ function LibraryPage() {
 	/** Drop every filter (and the typed query) back to the bare library. */
 	const clearFilters = useCallback(() => {
 		setQInput('');
-		applySearch({
-			q: '',
-			tags: [],
-			type: undefined,
-			folder: undefined,
-			folderScope: 'subtree',
-			after: undefined,
-			shape: undefined,
-			favorite: undefined,
-			ext: undefined,
-		});
+		// Selection/tab deliberately retained: selection is not a filter.
+		applySearch(clearFiltersPatch());
 	}, [applySearch]);
 
 	const onLogout = useCallback(async () => {
@@ -500,29 +494,15 @@ function LibraryPage() {
 				}
 				return next;
 			});
-			applySearch({
-				selectedItem: isSelected
-					? search.selectedItem === item.id
-						? undefined
-						: search.selectedItem
-					: item.id,
-				inspectorTab: search.inspectorTab ?? 'properties',
-			});
+			applySearch(selectionTogglePatch(search, effectiveSelectedIds, item.id));
 		},
-		[
-			applySearch,
-			effectiveSelectedIds,
-			search.inspectorTab,
-			search.selectedItem,
-		]
+		[applySearch, effectiveSelectedIds, search]
 	);
 
 	const onClearSelection = useCallback(() => {
 		setSelectedIds(new Set());
-		if (search.selectedItem) {
-			applySearch({ selectedItem: undefined });
-		}
-	}, [applySearch, search.selectedItem]);
+		applySearch(clearSelectionPatch());
+	}, [applySearch]);
 
 	/** Open the inspector sheet (push); tab presence is the open signal. */
 	const onOpenInspector = useCallback(() => {
@@ -876,6 +856,11 @@ function LibraryPage() {
 					) : null}
 				</div>
 				<InspectorHost
+					ariaLabel={
+						inspectorTab === 'filter'
+							? en.inspector.filter
+							: en.inspector.properties
+					}
 					mode={inspectorMode}
 					onClose={onCloseInspector}
 					open={inspectorOpen}

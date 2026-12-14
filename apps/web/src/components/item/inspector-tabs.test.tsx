@@ -78,6 +78,23 @@ describe('InspectorTabs (controlled)', () => {
 		expect(selected.map((button) => button.textContent)).toEqual(['Filter']);
 	});
 
+	it('wires tabs to tabpanels with aria-controls/labelledby', () => {
+		const { container } = mountTabs('properties', vi.fn());
+		const tabs = [...container.querySelectorAll('[role="tab"]')];
+		expect(tabs).toHaveLength(2);
+		for (const tab of tabs) {
+			expect(tab.id).toBeTruthy();
+			expect(tab.getAttribute('aria-controls')).toBeTruthy();
+		}
+		const selected = tabs.find(
+			(tab) => tab.getAttribute('aria-selected') === 'true'
+		);
+		const panel = container.querySelector('[role="tabpanel"]');
+		expect(panel?.id).toBe(selected?.getAttribute('aria-controls'));
+		expect(panel?.getAttribute('aria-labelledby')).toBe(selected?.id);
+		expect(panel?.textContent).toContain('properties pane');
+	});
+
 	it('reports tab clicks via onTabChange without switching itself', () => {
 		const onTabChange = vi.fn();
 		const { container, rerender } = mountTabs('properties', onTabChange);
