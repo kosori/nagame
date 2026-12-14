@@ -37,9 +37,9 @@ execution (see "At scale against B2" under Restore drill below).
    - bucket: select **only** the bucket from step 2 (single-bucket scope);
    - capabilities: the bucket-scoped defaults (list/read/write/delete
      files on that bucket — `forget --prune` needs delete).
-   Copy the shown-once `keyID` (= `AWS_ACCESS_KEY_ID`) and
-   `applicationKey` (= `AWS_SECRET_ACCESS_KEY`) straight into the VPS
-   `.env` step 5. **Never use the master application key** (account-wide).
+     Copy the shown-once `keyID` (= `AWS_ACCESS_KEY_ID`) and
+     `applicationKey` (= `AWS_SECRET_ACCESS_KEY`) straight into the VPS
+     `.env` step 5. **Never use the master application key** (account-wide).
 4. **Restic repository password — manager first, then the VPS file.**
    Generate a long random password (`openssl rand -hex 32`, or a strong
    passphrase). Store it in the password manager **first** (e.g. an entry
@@ -56,13 +56,13 @@ execution (see "At scale against B2" under Restore drill below).
 5. **Values into the VPS `.env`** (repo root, `chmod 600`, gitignored —
    names are exactly what `scripts/backup.sh` reads):
 
-   | `.env` name              | Value                                                       |
-   | ------------------------ | ----------------------------------------------------------- |
-   | `RESTIC_REPOSITORY`      | `s3:https://s3.<region>.backblazeb2.com/<bucket>` (step 2)  |
-   | `AWS_ACCESS_KEY_ID`      | bucket-scoped keyID (step 3)                                |
-   | `AWS_SECRET_ACCESS_KEY`  | bucket-scoped applicationKey (step 3)                       |
-   | `AWS_DEFAULT_REGION`     | bucket region (step 2)                                      |
-   | `RESTIC_PASSWORD_FILE`   | `/opt/nagame/.restic-password` (step 4)                     |
+   | `.env` name             | Value                                                      |
+   | ----------------------- | ---------------------------------------------------------- |
+   | `RESTIC_REPOSITORY`     | `s3:https://s3.<region>.backblazeb2.com/<bucket>` (step 2) |
+   | `AWS_ACCESS_KEY_ID`     | bucket-scoped keyID (step 3)                               |
+   | `AWS_SECRET_ACCESS_KEY` | bucket-scoped applicationKey (step 3)                      |
+   | `AWS_DEFAULT_REGION`    | bucket region (step 2)                                     |
+   | `RESTIC_PASSWORD_FILE`  | `/opt/nagame/.restic-password` (step 4)                    |
 
    `COMPOSE_FILE` and `LIBRARY_PATH` are **not** set here: the systemd unit
    sets `COMPOSE_FILE=infra/compose.yaml`, and `LIBRARY_PATH` stays the
@@ -174,6 +174,7 @@ files-only fallback that proves Postgres is expendable.
 ### At scale against B2 (#44 execution, once credentials land)
 
 Sequence, in order (each step's output goes in the dated drill record):
+
 1. Install pinned restic (above); `restic version` = 0.20.0.
 2. Dry-run plan: `DRY_RUN=1 bash scripts/backup.sh` — confirm the log shows
    the DB source (`COMPOSE_FILE=infra/compose.yaml`) and the resolved
@@ -239,16 +240,14 @@ ticket):
 
 - [x] Mechanics proven locally: snapshot restorable end-to-end (files →
       dump-or-rebuild → Alembic head → verified counts/hashes), 2026-12-12.
-- [x] #44 PREP landed 2026-12-13: systemd unit carries `WorkingDirectory`
-      + `Environment=COMPOSE_FILE=infra/compose.yaml`; `backup.sh` resolves
+- [x] #44 PREP landed 2026-12-13: systemd unit carries `WorkingDirectory` + `Environment=COMPOSE_FILE=infra/compose.yaml`; `backup.sh` resolves
       the host library mountpoint via `docker volume inspect` (logged) when
       `LIBRARY_PATH` is the container path or missing on host; restic pin
       (0.20.0) + checksum procedure and the owner credential checklist
       finalized above.
 - [ ] **Still owed: the B2 backup + timed restore drill at scale.**
       BLOCKED on the owner checklist (account confirm → private bucket +
-      region endpoint → bucket-scoped app key → restic password file 600
-      + manager copy + test-unlock → values into VPS `.env`). No real B2
+      region endpoint → bucket-scoped app key → restic password file 600 + manager copy + test-unlock → values into VPS `.env`). No real B2
       backup has run. Do not fake it with the local repo, and do not lift
       this gate on seed-scale or extrapolated numbers.
 - [ ] Dated B2 drill record filed here: both modes' raw phase timings,

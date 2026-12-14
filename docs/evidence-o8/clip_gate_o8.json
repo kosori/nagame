@@ -7,11 +7,7 @@
   "onnxruntime": "1.32.0",
   "platform": "aarch64",
   "python": "3.12.16",
-  "inputs": [
-    "input_ids",
-    "pixel_values",
-    "attention_mask"
-  ],
+  "inputs": ["input_ids", "pixel_values", "attention_mask"],
   "outputs": [
     "logits_per_image",
     "logits_per_text",
@@ -21,26 +17,15 @@
   "vision_model_path": "/home/ubuntu/nagame-evidence-cache/clip/vision.onnx",
   "vision_model_bytes": 351601799,
   "vision_model_sha256": "dffbd0ca6dffdd64e6e468f39c249c754966ffe12099b00625769dc8c7b40904",
-  "loadavg_at_start": [
-    2.61,
-    3.3,
-    3.14
-  ],
+  "loadavg_at_start": [2.61, 3.3, 3.14],
   "vision_extraction_cosine_min": 0.9999999999999998,
   "vision_extraction_cosine_mean": 1.0,
-  "loadavg_at_end": [
-    3.06,
-    3.35,
-    3.16
-  ],
+  "loadavg_at_end": [3.06, 3.35, 3.16],
   "fp32": {
     "finite": true,
-    "shape": [
-      32,
-      512
-    ],
+    "shape": [32, 512],
     "per_dim_var_mean": 0.0005501426639966667,
-    "per_dim_var_min": 3.933078551199287e-05,
+    "per_dim_var_min": 3.933078551199287e-5,
     "deterministic_repeat_cosine_min": 0.9999999999999998,
     "deterministic_repeat_cosine_mean": 1.0,
     "caption_top1_self_match": "8/32",

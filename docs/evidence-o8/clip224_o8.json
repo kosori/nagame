@@ -17,10 +17,6 @@
     "min": 0.14381028478965163
   },
   "wall_s": 48.805,
-  "input_names": [
-    "pixel_values"
-  ],
-  "output_names": [
-    "image_embeds"
-  ]
+  "input_names": ["pixel_values"],
+  "output_names": ["image_embeds"]
 }

@@ -3,16 +3,8 @@
     "platform": "Linux-7.0.0-1017-oracle-aarch64-with-glibc2.43",
     "machine": "aarch64",
     "cpu_count": 2,
-    "loadavg_before": [
-      1.46,
-      3.0,
-      4.59
-    ],
-    "loadavg_after": [
-      3.6,
-      3.26,
-      4.36
-    ]
+    "loadavg_before": [1.46, 3.0, 4.59],
+    "loadavg_after": [3.6, 3.26, 4.36]
   },
   "counts": {
     "regular_files_on_disk": 10000,
@@ -122,9 +114,7 @@
             "reason": "hash_failed: [Errno 13] Permission denied: '/home/ubuntu/Developer/nagame-wt2/o8/.audit-o8/audit/src/specials/unreadable.png'"
           }
         ],
-        "unreadable": [
-          "specials/unreadable.png"
-        ]
+        "unreadable": ["specials/unreadable.png"]
       }
     },
     {
@@ -173,26 +163,17 @@
       "detail": {
         "warnings": [
           {
-            "paths": [
-              "Photos",
-              "photos"
-            ],
+            "paths": ["Photos", "photos"],
             "reason": "case_only_collision",
             "folded": "photos"
           },
           {
-            "paths": [
-              "Photos/empty-nested",
-              "photos/empty-nested"
-            ],
+            "paths": ["Photos/empty-nested", "photos/empty-nested"],
             "reason": "case_only_collision",
             "folded": "photos/empty-nested"
           },
           {
-            "paths": [
-              "Photos/Shot.png",
-              "Photos/shot.png"
-            ],
+            "paths": ["Photos/Shot.png", "Photos/shot.png"],
             "reason": "case_only_collision",
             "folded": "photos/shot.png"
           }

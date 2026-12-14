@@ -1,9 +1,5 @@
 {
-  "loadavg_at_start": [
-    3.13,
-    3.26,
-    3.14
-  ],
+  "loadavg_at_start": [3.13, 3.26, 3.14],
   "python": "3.12.16",
   "platform": "aarch64",
   "rapidocr_onnxruntime": "1.4.4",
@@ -31,9 +27,5 @@
     "images_per_min_at_mean": 24.06353169233309,
     "backfill_10k_hours_at_mean": 6.926109965802256
   },
-  "loadavg_at_end": [
-    3.23,
-    3.37,
-    3.22
-  ]
+  "loadavg_at_end": [3.23, 3.37, 3.22]
 }

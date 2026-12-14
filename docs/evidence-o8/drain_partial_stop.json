@@ -10,11 +10,7 @@
       "pending": 6598,
       "skipped": 3294
     },
-    "loadavg_at_start": [
-      1.72,
-      2.35,
-      3.64
-    ],
+    "loadavg_at_start": [1.72, 2.35, 3.64],
     "sample_distinct_items": 100,
     "sample_attempts": 294,
     "sample_wall_s": 194.84,
@@ -29,11 +25,7 @@
       "max_s": 2.7195,
       "sum_s": 193.026
     },
-    "loadavg_at_sample_end": [
-      1.72,
-      2.35,
-      3.64
-    ],
+    "loadavg_at_sample_end": [1.72, 2.35, 3.64],
     "eta_limit_hours": 4.0,
     "blocked": false
   },

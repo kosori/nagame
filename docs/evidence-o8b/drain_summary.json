@@ -8,16 +8,8 @@
     "preview_status_at_start": {
       "pending": 10000
     },
-    "loadavg_at_start": [
-      2.83,
-      3.36,
-      3.16
-    ],
-    "loadavg_at_sample_end": [
-      3.64,
-      3.34,
-      3.17
-    ],
+    "loadavg_at_start": [2.83, 3.36, 3.16],
+    "loadavg_at_sample_end": [3.64, 3.34, 3.17],
     "sample_distinct_items": 100,
     "sample_attempts": 100,
     "sample_wall_s": 137.76,
@@ -52,11 +44,7 @@
     "note": "2 concurrent light workers on 2 cores; sequential ETA from sample was 3.827h for 10000 items"
   },
   "final": {
-    "loadavg": [
-      2.58,
-      3.17,
-      3.48
-    ],
+    "loadavg": [2.58, 3.17, 3.48],
     "preview_status": {
       "done": 10000
     },
