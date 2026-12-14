@@ -1,6 +1,7 @@
 # Build context: repo root (docker build -f infra/Dockerfile.web .)
-# Standalone static SPA image (Caddy file_server). The compose edge Caddy
-# currently aborts at / (placeholder); webdist wiring lands in a later ticket.
+# Standalone static SPA image (Caddy file_server). In compose, the edge
+# Caddy serves the built dist from the shared `webdist` volume instead
+# (infra/compose.yaml: caddy mounts webdist:/srv/web:ro).
 FROM oven/bun:1.4.5 AS builder
 WORKDIR /app
 COPY package.json bun.lock ./

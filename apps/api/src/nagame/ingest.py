@@ -12,6 +12,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -541,9 +542,11 @@ def execute_import(
     uniform `source_kind`/`origin_url`/`source_url`/`folder_path` apply to
     every entry; `provenance_by_path[relpath]` (keys source_kind, origin_url,
     origin_path_override, source_url) wins per entry (zip members).
-    `disk_usage` is the #33 injection seam for the internal publish guard:
-    at critical usage no Item is published (DiskCriticalError aborts the
-    batch), covering CLI/watcher paths that bypass HTTP handlers.
+    `disk_usage` is the #33 injection seam for the disk guards: a fit-only
+    guard runs at execute entry (after `build_plan`, before any Folder/tag
+    creation or duplicate-append write) and again immediately before each
+    publish rename; at critical usage DiskCriticalError aborts the batch
+    with nothing written, covering CLI/watcher paths that bypass HTTP.
     """
     from nagame.imports import DiskCriticalError
 
@@ -579,6 +582,10 @@ def execute_import(
     for entry in ordered:
         if entry.folder_path:
             folder_paths.add(entry.folder_path)
+    # Entry guard (#33 follow-up): plan is known, nothing has been written
+    # for this batch yet — refuse at critical before Folder/tag creation
+    # and before any duplicate-append (which has no publish step).
+    _ensure_publish_fits(library, disk_usage)
     by_path, created = _ensure_folders(library, engine, sorted(folder_paths))
     result.folders_created = created
     drop_tag_entries = (
@@ -630,7 +637,7 @@ def _folder_of(plan: ImportPlan, duplicate: dict) -> str | None:
 
 
 def _ensure_publish_fits(library: Path, disk_usage: tuple[int, int, int] | None) -> None:
-    """Fit-only disk guard immediately before publish rename (#33).
+    """Fit-only disk guard: execute-entry (pre-folder) and pre-publish (#33).
 
     Lazy import: nagame.imports imports execute_import from this module, so
     the guard must resolve at call time, not module load.
@@ -1308,6 +1315,9 @@ def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
     error and continue. Filename grammar: `embeddings.<model_name>.`
     `<revision>.json` where model_name is the single dot-free token
     after `embeddings.` and revision is the (possibly dotted) rest.
+    `created_at` is optional (absent tolerated for legacy sidecars) but
+    must be ISO-8601 parseable when present; `model.sha256` may be null
+    but must be 64 hex chars when present.
     """
     parts = path.stem.split(".")
     if len(parts) < 3 or parts[0] != "embeddings" or not parts[1] or not ".".join(parts[2:]):
@@ -1333,8 +1343,20 @@ def _load_embeddings_sidecar(path: Path) -> tuple[dict[str, Any], list[float]]:
     if type(dim) is not int or dim != 512:
         raise ValueError(f"dim mismatch: expected 512, got {dim!r}")
     sha256 = model.get("sha256")
-    if sha256 is not None and (not isinstance(sha256, str) or len(sha256) > 64):
-        raise ValueError("model sha256 is not a string of at most 64 chars")
+    if sha256 is not None and (
+        not isinstance(sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", sha256) is None
+    ):
+        raise ValueError("model sha256 must be 64 hex chars when present")
+    # created_at: absent is tolerated (legacy sidecars); present must parse.
+    for source in (data, model):
+        created = source.get("created_at")
+        if created is not None:
+            if not isinstance(created, str):
+                raise ValueError("created_at is not an ISO-8601 string")
+            try:
+                datetime.fromisoformat(created)
+            except ValueError:
+                raise ValueError(f"created_at is not ISO-8601 parseable: {created!r}") from None
     embedding = data.get("embedding")
     if not isinstance(embedding, list) or len(embedding) != dim:
         got = len(embedding) if isinstance(embedding, list) else type(embedding).__name__

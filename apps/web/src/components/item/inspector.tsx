@@ -804,6 +804,8 @@ type HostProps = {
 	mode: InspectorMode;
 	open: boolean;
 	onClose: () => void;
+	/** Sheet dialog label; follows the active tab in the gallery. */
+	ariaLabel?: string;
 	children: React.ReactNode;
 };
 
@@ -816,10 +818,21 @@ type HostProps = {
  * outside the dialog and carries tabIndex -1 so it is never tabbable);
  * switching to docked mode removes the keydown listener, releasing the trap.
  */
-function InspectorHost({ mode, open, onClose, children }: HostProps) {
+function InspectorHost({
+	mode,
+	open,
+	onClose,
+	ariaLabel,
+	children,
+}: HostProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const originRef = useRef<HTMLElement | null>(null);
 	const sheetRef = useRef<HTMLElement>(null);
+	// Latest onClose via ref (quicklook pattern): callers recreate the
+	// callback on search changes, and depending on it here would
+	// re-run this effect — stealing focus back to Close mid-interaction.
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
 
 	useEffect(() => {
 		if (mode === 'docked' || !open) {
@@ -832,7 +845,7 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 		closeRef.current?.focus();
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape') {
-				onClose();
+				onCloseRef.current();
 				return;
 			}
 			wrapTabWithin(event, sheetRef.current);
@@ -842,7 +855,7 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 			window.removeEventListener('keydown', onKeyDown);
 			originRef.current?.focus();
 		};
-	}, [mode, onClose, open]);
+	}, [mode, open]);
 
 	if (mode === 'docked') {
 		return (
@@ -868,7 +881,7 @@ function InspectorHost({ mode, open, onClose, children }: HostProps) {
 				type='button'
 			/>
 			<section
-				aria-label={en.inspector.properties}
+				aria-label={ariaLabel ?? en.inspector.properties}
 				aria-modal={true}
 				className={cn(
 					'bg-background absolute overflow-y-auto p-4 shadow-lg',
@@ -912,6 +925,9 @@ type TabsProps = {
 function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
 	const [localTab, setLocalTab] = useState<LibraryInspectorTab>('properties');
 	const activeTab = tab ?? localTab;
+	const baseId = useId().replace(/:/gu, '');
+	const tabId = (value: LibraryInspectorTab) => `${baseId}-${value}-tab`;
+	const panelId = (value: LibraryInspectorTab) => `${baseId}-${value}-panel`;
 	const onSelectProperties = useCallback(() => {
 		onTabChange?.('properties');
 		if (tab === undefined) {
@@ -928,18 +944,38 @@ function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
 		<div className='flex flex-col gap-3'>
 			<div className='flex gap-1' role='tablist'>
 				<TabButton
+					controlsId={panelId('properties')}
+					id={tabId('properties')}
 					label={en.inspector.properties}
 					onSelect={onSelectProperties}
 					selected={activeTab === 'properties'}
 				/>
 				<TabButton
+					controlsId={panelId('filter')}
+					id={tabId('filter')}
 					label={en.inspector.filter}
 					onSelect={onSelectFilter}
 					selected={activeTab === 'filter'}
 				/>
 			</div>
-			{activeTab === 'properties' ? <div>{properties}</div> : null}
-			{activeTab === 'filter' ? <div>{filter}</div> : null}
+			{activeTab === 'properties' ? (
+				<div
+					aria-labelledby={tabId('properties')}
+					id={panelId('properties')}
+					role='tabpanel'
+				>
+					{properties}
+				</div>
+			) : null}
+			{activeTab === 'filter' ? (
+				<div
+					aria-labelledby={tabId('filter')}
+					id={panelId('filter')}
+					role='tabpanel'
+				>
+					{filter}
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -1028,16 +1064,21 @@ function FolderCheckboxRow({
 
 /** One Properties|Filter tab button. */
 function TabButton({
+	controlsId,
+	id,
 	label,
 	selected,
 	onSelect,
 }: {
+	controlsId: string;
+	id: string;
 	label: string;
 	selected: boolean;
 	onSelect: () => void;
 }) {
 	return (
 		<button
+			aria-controls={controlsId}
 			aria-selected={selected}
 			className={cn(
 				'rounded-control text-meta px-2 py-1',
@@ -1045,6 +1086,7 @@ function TabButton({
 					? 'bg-primary text-primary-foreground'
 					: 'text-muted-foreground hover:underline'
 			)}
+			id={id}
 			onClick={onSelect}
 			role='tab'
 			type='button'

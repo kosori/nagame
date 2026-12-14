@@ -5,6 +5,7 @@ import {
 	precacheUrlsForFiles,
 	SW_CACHE_VERSION,
 	SW_DENIED_PREFIXES,
+	shouldCacheNavigationResponse,
 	swDecision,
 } from './sw-rules';
 
@@ -73,6 +74,18 @@ describe('public/sw.js stays in sync with sw-rules', () => {
 				source.includes(`'${prefix}'`) || source.includes(`"${prefix}"`);
 			expect(quoted, `sw.js denylist missing ${prefix}`).toBe(true);
 		}
+	});
+
+	it('only caches navigation responses with an HTML content type', () => {
+		expect(shouldCacheNavigationResponse('text/html')).toBe(true);
+		expect(shouldCacheNavigationResponse('text/html; charset=utf-8')).toBe(
+			true
+		);
+		expect(shouldCacheNavigationResponse('application/json')).toBe(false);
+		expect(shouldCacheNavigationResponse(null)).toBe(false);
+		expect(shouldCacheNavigationResponse(undefined)).toBe(false);
+		// sw.js handleNavigate applies the same content-type gate before put.
+		expect(source).toContain("includes('text/html')");
 	});
 
 	it('injectSwMarkers rewrites precache + denied blocks', () => {

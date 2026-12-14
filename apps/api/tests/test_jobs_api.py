@@ -423,3 +423,25 @@ def test_preview_retry_endpoint_refuses_at_critical_disk(
     # Nothing flipped: still failed in both truths.
     assert item_preview_status(engine, item_id) == "failed"
     assert item_meta_status(harness["library"], engine, item_id) == "failed"
+
+
+def test_preview_job_retry_refuses_at_critical_disk(
+    harness: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Jobs preview-kind retry is disk-guarded like the item preview route."""
+    import nagame.deps as deps_module
+    from nagame.imports import DiskCriticalError
+
+    def _critical(_path: Any) -> None:
+        raise DiskCriticalError("critical")
+
+    monkeypatch.setattr(deps_module, "ensure_disk_capacity", _critical)
+    client: TestClient = harness["client"]
+    engine: Engine = harness["engine"]
+    item_id = make_item(harness, status="failed")
+    old = enqueue_job(engine, "preview", item_id=item_id)
+    set_job_state(engine, old.id, "failed")
+    response = client.post(f"/jobs/{old.id}/retry", headers=headers_for(harness, "write"))
+    assert response.status_code == 507, response.text
+    assert item_preview_status(engine, item_id) == "failed"
+    assert get_job(engine, old.id).state == "failed"

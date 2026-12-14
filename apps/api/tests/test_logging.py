@@ -32,6 +32,43 @@ def _access_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [line for line in lines if line.get("logger") == "nagame.access"]
 
 
+@pytest.fixture(autouse=True)
+def _restore_logging_state() -> Iterator[None]:
+    """Snapshot/restore logging state around each logging test.
+
+    Full-suite order pollutes global logging state before these tests run
+    (alembic's fileConfig disables every pre-existing logger, and earlier
+    tests' configure_logging binds root handlers to dead capture
+    streams), so the incoming `disabled` flags are cleared for the test
+    and the snapshot is restored afterwards.
+    """
+    names = (
+        None,
+        "uvicorn",
+        "uvicorn.error",
+        "uvicorn.access",
+        "nagame.access",
+        "nagame.worker",
+        "httpx",
+        "httpcore",
+    )
+    snapshot: dict[str | None, tuple[list[logging.Handler], int, bool, bool]] = {}
+    for name in names:
+        logger = logging.getLogger(name)
+        snapshot[name] = (list(logger.handlers), logger.level, logger.disabled, logger.propagate)
+    manager_disable = logging.root.manager.disable
+    for name in names:
+        logging.getLogger(name).disabled = False
+    yield
+    logging.root.manager.disable = manager_disable
+    for name, (handlers, level, disabled, propagate) in snapshot.items():
+        logger = logging.getLogger(name)
+        logger.handlers = list(handlers)
+        logger.level = level
+        logger.disabled = disabled
+        logger.propagate = propagate
+
+
 @pytest.fixture()
 def client(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> TestClient:
     """App with test-only sync/streaming routes, wired like production."""

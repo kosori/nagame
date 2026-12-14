@@ -54,7 +54,7 @@ Preview generation (light worker, capped child per Item) shells out to
 `ffmpeg`/`ffprobe` (video poster/sprite, JPEG XL stills) and `pdftoppm`
 (PDF page 1) — install both on dev hosts (`apt install ffmpeg
 poppler-utils`); the API/worker image already carries them. Derivatives
-(`thumb{256,512,1024}.webp`, `preview.webp`/`poster.webp` + `sprite.webp`,
+(`thumb{128,256,512,1024}.webp`, `preview.webp`/`poster.webp` + `sprite.webp`,
 `sanitized.svg`, `preview.json` with ThumbHash/palette/phash) live beside
 `original.<ext>` in the per-Item dir; presence = file exists.
 

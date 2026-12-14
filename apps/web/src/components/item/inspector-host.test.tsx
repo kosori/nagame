@@ -151,6 +151,18 @@ describe('InspectorHost sheet Tab trap (#25)', () => {
 		expect(document.activeElement).toBe(last);
 	});
 
+	it('does not steal focus when onClose identity changes while open', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		const buttons = sheetButtons(container);
+		const chip = buttons.at(-1);
+		chip?.focus();
+		expect(document.activeElement).toBe(chip);
+		// Gallery recreates onClose on every search change: a fresh
+		// callback identity must not re-run the open effect / refocus.
+		rerender({ onClose: () => undefined });
+		expect(document.activeElement).toBe(chip);
+	});
+
 	it('traps the bottom (route) sheet the same way', () => {
 		const onClose = vi.fn();
 		const { container, rerender } = mountSheet(onClose);

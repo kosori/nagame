@@ -335,15 +335,19 @@ function JustifiedGallery({
 		}
 
 		function onKeyDown(event: KeyboardEvent): void {
-			// Space = QuickLook for the focused tile (never on buttons/inputs).
+			// Space = QuickLook for the focused tile (never on buttons/inputs;
+			// modifier + contenteditable parity with the x branch below).
 			if (event.key === ' ') {
+				if (event.metaKey || event.ctrlKey || event.altKey) {
+					return;
+				}
 				const tile = (event.target as HTMLElement).closest<HTMLElement>(
 					'[data-item-index]'
 				);
 				if (
 					tile &&
 					!(event.target as HTMLElement).closest(
-						'button, input, select, textarea'
+						'button, input, select, textarea, [contenteditable="true"]'
 					)
 				) {
 					event.preventDefault();
@@ -411,6 +415,8 @@ function JustifiedGallery({
 		<>
 			<div
 				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				onPointerDown={onUserScroll}
+				onTouchMove={onUserScroll}
 				onWheel={onUserScroll}
 				ref={scrollRef}
 				tabIndex={-1}

@@ -163,6 +163,23 @@ fi
 [ "$DRY_RUN" = "1" ] || mkdir -p "$WORKDIR"
 trap 'rm -f "$DUMP"' EXIT
 
+# Compose env-file discovery (like check-disk.sh exec mode): compose
+# interpolation (:? on POSTGRES_PASSWORD) needs the .env — ad-hoc/mise
+# runs outside systemd otherwise fail-fast at interpolation. Prefer the
+# COMPOSE_ENV_FILE override, then the .env beside the compose file's
+# repo root, then ./.; skip entirely when neither exists.
+compose_args=()
+if [ -n "${COMPOSE_FILE:-}" ] && [ -n "${COMPOSE_ENV_FILE:-}" ]; then
+	compose_args=(--env-file "$COMPOSE_ENV_FILE")
+	log "compose env file: COMPOSE_ENV_FILE=$COMPOSE_ENV_FILE"
+elif [ -n "${COMPOSE_FILE:-}" ] && [ -f "$(dirname "$COMPOSE_FILE")/../.env" ]; then
+	compose_args=(--env-file "$(dirname "$COMPOSE_FILE")/../.env")
+	log "compose env file: $(dirname "$COMPOSE_FILE")/../.env (beside compose file repo root)"
+elif [ -n "${COMPOSE_FILE:-}" ] && [ -f ".env" ]; then
+	compose_args=(--env-file ".env")
+	log "compose env file: .env (repo root)"
+fi
+
 # 1. Consistent pg_dump snapshot FIRST (custom format).
 log "pg_dump -> $DUMP"
 if [ "${DRY_RUN:-0}" = "1" ]; then
@@ -172,7 +189,7 @@ else
 		docker exec "$DB_CONTAINER" pg_dump \
 			-U "${POSTGRES_USER:-nagame}" -d "${POSTGRES_DB:-nagame}" -Fc >"$DUMP"
 	elif [ -n "${COMPOSE_FILE:-}" ]; then
-		docker compose -f "$COMPOSE_FILE" exec -T db pg_dump \
+		docker compose "${compose_args[@]}" -f "$COMPOSE_FILE" exec -T db pg_dump \
 			-U "${POSTGRES_USER:-nagame}" -d "${POSTGRES_DB:-nagame}" -Fc >"$DUMP"
 	else
 		echo "error: set DB_CONTAINER or COMPOSE_FILE" >&2

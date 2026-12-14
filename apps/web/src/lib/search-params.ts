@@ -347,6 +347,60 @@ export function hasActiveFilters(search: LibrarySearch): boolean {
 	);
 }
 
+/**
+ * Patch for toggling one Item in the effective selection: toggling off
+ * the LAST selected Item drops `inspectorTab` too, so no empty inspector
+ * sheet stays open below 1280; toggling on (or off with others left)
+ * keeps/opens the tab.
+ */
+export function selectionTogglePatch(
+	search: LibrarySearch,
+	effectiveSelectedIds: ReadonlySet<string>,
+	itemId: string
+): Partial<LibrarySearch> {
+	const remaining = new Set(effectiveSelectedIds);
+	if (remaining.has(itemId)) {
+		remaining.delete(itemId);
+	} else {
+		remaining.add(itemId);
+	}
+	if (remaining.size === 0) {
+		return { selectedItem: undefined, inspectorTab: undefined };
+	}
+	return {
+		selectedItem: remaining.has(itemId)
+			? itemId
+			: search.selectedItem === itemId
+				? undefined
+				: search.selectedItem,
+		inspectorTab: search.inspectorTab ?? 'properties',
+	};
+}
+
+/** Patch clearing the selection AND tab presence (no empty sheet). */
+export function clearSelectionPatch(): Partial<LibrarySearch> {
+	return { selectedItem: undefined, inspectorTab: undefined };
+}
+
+/**
+ * Patch dropping every filter. Selection/tab are deliberately NOT in
+ * the patch: selection is not a filter, so clearing filters retains
+ * the selected Item (pinned by test).
+ */
+export function clearFiltersPatch(): Partial<LibrarySearch> {
+	return {
+		q: '',
+		tags: [],
+		type: undefined,
+		folder: undefined,
+		folderScope: 'subtree',
+		after: undefined,
+		shape: undefined,
+		favorite: undefined,
+		ext: undefined,
+	};
+}
+
 /** Add a tag when absent, remove it when present, without mutating input. */
 export function toggleTag(tags: readonly string[], tag: string): string[] {
 	return tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];

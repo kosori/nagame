@@ -23,7 +23,7 @@ from nagame.auth_api import (
     require_owner_session,
     require_token_scope,
 )
-from nagame.deps import EngineDep
+from nagame.deps import EngineDep, ensure_disk_not_critical, lock_http_error
 from nagame.jobs import JobNotFoundError, JobRecord, JobStateError, KindLaneError
 from nagame.preview import PreviewNotFoundError, PreviewNotRetryableError
 from nagame.store import LockReentryError, LockTimeoutError
@@ -95,7 +95,10 @@ def _job_response(job: JobRecord) -> JobResponse:
 
 
 def _job_http_error(exc: Exception) -> HTTPException:
-    """Map jobs errors: not-found 404, state conflicts 409, unknown lane 422."""
+    """Map jobs errors: locks 409/503, not-found 404, state conflicts 409, unknown lane 422."""
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, JobNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -211,7 +214,10 @@ def _library_path(request: Request) -> Path:
 
 
 def _preview_http_error(exc: Exception) -> HTTPException:
-    """Map preview retry errors: item missing 404, not retryable 409."""
+    """Map preview retry errors: locks 409/503, item missing 404, not retryable 409."""
+    lock = lock_http_error(exc)
+    if lock is not None:
+        return lock
     if isinstance(exc, PreviewNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -247,6 +253,7 @@ def retry_job_endpoint(
             item_id = job.item_id or job.payload.get("item_id")
             if not item_id:
                 raise JobStateError(f"preview job {job_id} has no item_id")
+            ensure_disk_not_critical(_library_path(request))
             new_job: JobRecord = preview_service.retry_preview(
                 engine, _library_path(request), str(item_id)
             )
@@ -256,16 +263,8 @@ def retry_job_endpoint(
         raise _job_http_error(exc) from exc
     except (PreviewNotFoundError, PreviewNotRetryableError) as exc:  # noqa: B904 - mapped below
         raise _preview_http_error(exc) from exc
-    except LockReentryError as exc:  # noqa: B904 - mapped below
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "lock_conflict", "message": str(exc)},
-        ) from exc
-    except LockTimeoutError as exc:  # noqa: B904 - mapped below
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "lock_timeout", "message": str(exc)},
-        ) from exc
+    except (LockReentryError, LockTimeoutError) as exc:  # noqa: B904 - mapped below
+        raise _job_http_error(exc) from exc
 
 
 @router.post("/{job_id}/clear", response_model=JobResponse)

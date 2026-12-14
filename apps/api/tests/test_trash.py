@@ -417,12 +417,22 @@ def _drain_purge_job(engine: Engine, handler: Callable, *, now: datetime) -> Any
 def test_ensure_daily_purge_job_excluding_current_enqueues_successor(
     migrated_engine: Engine,
 ) -> None:
-    """#28: dedupe excludes the running job itself, then dedupes the successor."""
+    """#28: dedupe excludes the running job itself, then dedupes the successor.
+
+    The successor is deferred (+24h, as the handler passes): the 0007
+    partial unique index dedupes immediate pending purges, while a
+    deferred successor may coexist with the running job spawning it.
+    """
     current = trash.ensure_daily_purge_job(migrated_engine)
-    successor = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    run_after = datetime.now(UTC) + timedelta(days=1)
+    successor = trash.ensure_daily_purge_job(
+        migrated_engine, exclude_job_id=current.id, run_after=run_after
+    )
     assert successor.id != current.id
     assert successor.kind == "trash_purge"
-    again = trash.ensure_daily_purge_job(migrated_engine, exclude_job_id=current.id)
+    again = trash.ensure_daily_purge_job(
+        migrated_engine, exclude_job_id=current.id, run_after=run_after
+    )
     assert again.id == successor.id
     assert _pending_purge_jobs(migrated_engine) == [current.id, successor.id] or set(
         _pending_purge_jobs(migrated_engine)
@@ -903,3 +913,78 @@ def test_trash_and_restore_refuse_at_critical_disk(
     assert client.post(f"/items/{item_id}/restore", headers=headers).status_code == 507
     bulk = client.post("/items/bulk-trash", json={"item_ids": [item_id]}, headers=headers)
     assert bulk.status_code == 507, bulk.text
+
+
+def test_purge_partial_unique_index_blocks_second_pending(
+    migrated_engine: Engine,
+) -> None:
+    """Migration 0007: only one queued/running trash_purge may exist."""
+    from sqlalchemy.exc import IntegrityError
+
+    trash.ensure_daily_purge_job(migrated_engine)
+    with pytest.raises(IntegrityError), migrated_engine.begin() as conn:
+        conn.execute(
+            insert(jobs).values(
+                id=new_ulid(), kind="trash_purge", lane="light", state="queued", payload={}
+            )
+        )
+    # A done purge does not collide with the pending one.
+    with migrated_engine.begin() as conn:
+        conn.execute(
+            insert(jobs).values(
+                id=new_ulid(), kind="trash_purge", lane="light", state="done", payload={}
+            )
+        )
+
+
+def test_ensure_daily_purge_job_tolerates_insert_race(
+    migrated_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loser of the enqueue race returns the winner instead of raising."""
+    from sqlalchemy.exc import IntegrityError
+
+    real_enqueue = trash.enqueue_job
+
+    def _racing_enqueue(engine: Engine, kind: str, **kwargs: Any) -> Any:
+        real_enqueue(engine, kind, payload={"trigger": "daily"})
+        raise IntegrityError("insert", {}, Exception("unique violation"))
+
+    monkeypatch.setattr(trash, "enqueue_job", _racing_enqueue)
+    job = trash.ensure_daily_purge_job(migrated_engine)
+    assert job.kind == "trash_purge" and job.state == "queued"
+
+
+def test_migration_0007_downgrade_round_trip(database_url: str) -> None:
+    """Downgrade to 0006 drops the index; upgrade head restores it."""
+    import os
+
+    from alembic.config import Config
+
+    from alembic import command
+
+    api_dir = Path(__file__).resolve().parents[1]
+    config = Config(str(api_dir / "alembic.ini"))
+    config.set_main_option("script_location", str(api_dir / "alembic"))
+    os.environ["DATABASE_URL"] = database_url
+    from sqlalchemy import create_engine
+
+    engine = create_engine(database_url)
+    try:
+        command.downgrade(config, "0006_meta_seq_counts")
+        with engine.connect() as conn:
+            names = {
+                r[0]
+                for r in conn.execute(
+                    text("SELECT indexname FROM pg_indexes WHERE tablename = 'jobs'")
+                )
+            }
+        assert "uq_jobs_one_pending_trash_purge" not in names
+    finally:
+        command.upgrade(config, "head")
+    with engine.connect() as conn:
+        names = {
+            r[0]
+            for r in conn.execute(text("SELECT indexname FROM pg_indexes WHERE tablename = 'jobs'"))
+        }
+    assert "uq_jobs_one_pending_trash_purge" in names
+    engine.dispose()

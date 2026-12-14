@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildQueryAST,
+	clearFiltersPatch,
+	clearSelectionPatch,
 	gallerySearchFromState,
 	hasActiveFilters,
 	itemsQueryKey,
 	parseLibrarySearch,
 	patchedGallerySearchParams,
 	rawLibrarySearch,
+	selectionTogglePatch,
 	smartFolderFromRaw,
 	toggleTag,
 	toSearchParams,
@@ -369,5 +372,59 @@ describe('detail carried gallery search (#37)', () => {
 			patchedGallerySearchParams(search, { q: '', tags: [] }).q
 		).toBeUndefined();
 		expect(patchedGallerySearchParams(search, { q: '' }).tags).toBe('cabin');
+	});
+});
+
+describe('selection patches (sheet-open quirks)', () => {
+	it('toggling off the last selected item drops the tab (no empty sheet)', () => {
+		const search = parseLibrarySearch({
+			selectedItem: ITEM_A,
+			inspectorTab: 'properties',
+		});
+		const patch = selectionTogglePatch(search, new Set([ITEM_A]), ITEM_A);
+		expect(patch.selectedItem).toBeUndefined();
+		expect(patch.inspectorTab).toBeUndefined();
+	});
+
+	it('toggling off one of several keeps the tab and the URL selection', () => {
+		const search = parseLibrarySearch({
+			selectedItem: ITEM_A,
+			inspectorTab: 'filter',
+		});
+		const patch = selectionTogglePatch(
+			search,
+			new Set([ITEM_A, ITEM_B]),
+			ITEM_B
+		);
+		expect(patch.selectedItem).toBe(ITEM_A);
+		expect(patch.inspectorTab).toBe('filter');
+	});
+
+	it('toggling on selects it and opens the tab', () => {
+		const search = parseLibrarySearch({});
+		const patch = selectionTogglePatch(search, new Set(), ITEM_A);
+		expect(patch.selectedItem).toBe(ITEM_A);
+		expect(patch.inspectorTab).toBe('properties');
+	});
+
+	it('clearSelection clears tab presence too', () => {
+		expect(clearSelectionPatch()).toEqual({
+			selectedItem: undefined,
+			inspectorTab: undefined,
+		});
+	});
+
+	it('clearFilters retains selectedItem (selection is not a filter)', () => {
+		const search = parseLibrarySearch({
+			q: 'lake',
+			tags: 'cabin',
+			selectedItem: ITEM_A,
+			inspectorTab: 'properties',
+		});
+		const params = toSearchParams({ ...search, ...clearFiltersPatch() });
+		expect(params.q).toBeUndefined();
+		expect(params.tags).toBeUndefined();
+		expect(params.selectedItem).toBe(ITEM_A);
+		expect(params.inspectorTab).toBe('properties');
 	});
 });

@@ -94,6 +94,13 @@
 		}
 	}
 
+	# OpenAPI document for tooling/dev parity (clients regenerate from
+	# it): prod still sits behind Cloudflare Access/tunnel, so exposing
+	# the schema here leaks nothing the Access gate does not already allow.
+	handle /openapi.json {
+		reverse_proxy api:8000
+	}
+
 	handle /media/* {
 		reverse_proxy api:8000 {
 			trusted_proxies 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
@@ -160,7 +167,7 @@
 	# /items/* are API calls, never SPA documents (the SPA item page is
 	# the single-segment /items/{id} handled by @apiJson above).
 	@itemsAction {
-		path_regexp ^/items/(bulk|[^/]+/(trash|restore|original)).*$
+		path_regexp ^/items/(bulk|[^/]+/(trash|restore|preview/retry|original)).*$
 	}
 	handle @itemsAction {
 		reverse_proxy api:8000 {
