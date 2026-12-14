@@ -32,9 +32,8 @@ jobs:
       - run: bunx ultracite check
       - run: bun run check-types
       - run: cd apps/api && uv sync --frozen && uv run ruff check . && uv run ruff format --check . && uv run pyright
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gitleaks-action@v2 requires a paid org license; run the binary directly (digest-pinned).
+      - run: docker run --rm -v "$PWD:/work" -w /work ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f detect --source . --redact --verbose
       - run: bun audit
       - run: cd apps/api && uv export --frozen --no-hashes | uvx pip-audit@2.10.1 --strict
 
