@@ -31,13 +31,12 @@ from nagame.preview import (
     SPRITE_FRAMES,
     THUMB_TIERS,
     VIDEO_EXTS,
+    WEBP_QUALITY,
     compute_phash,
     sanitize_svg,
     svg_dimensions,
     thumbhash_rgba,
 )
-
-WEBP_QUALITY = 82
 
 
 class ChildError(RuntimeError):

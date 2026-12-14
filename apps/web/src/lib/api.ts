@@ -38,7 +38,11 @@ import {
 	trashItemEndpointItemsItemIdTrashPost,
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import {
+	infiniteQueryOptions,
+	keepPreviousData,
+	queryOptions,
+} from '@tanstack/react-query';
 import { countsSignature, hasActiveLanes, nextPollMs } from './jobs';
 import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
 import { buildQueryAST, itemsQueryKey } from './search-params';
@@ -168,6 +172,9 @@ export function searchInfiniteOptions(search: LibrarySearch) {
 export function facetsQueryOptions(search: LibrarySearch) {
 	const query = buildQueryAST(search) as Record<string, unknown>;
 	return queryOptions({
+		// Keep the mounted chip list during refetch: unmounting to a
+		// Skeleton on activation would drop keyboard focus to <body>.
+		placeholderData: keepPreviousData,
 		queryKey: ['items.facets', query] as const,
 		queryFn: async (): Promise<FacetsResponse> => {
 			const { data } = await facetCountsEndpointSearchFacetsPost({

@@ -30,6 +30,7 @@ SHA = "ab" * 32
 
 
 def test_resolve_derivative_path_maps_tiers_and_rejects_unknown() -> None:
+    assert resolve_derivative_path(Path("/lib"), SHA, "01ITEM", "thumb128").name == "thumb128.webp"
     path = resolve_derivative_path(Path("/lib"), SHA, "01ITEM", "thumb512")
     assert path.name == "thumb512.webp"
     assert path.parent.name == "01ITEM"
@@ -131,6 +132,7 @@ def media_item(migrated_engine: Engine, library_path: Path) -> str:
 def test_media_requires_auth_and_serves_derivatives_with_headers(
     make_client: Callable[..., TestClient],
     clean_auth_db: sessionmaker[Session],
+    library_path: Path,
     media_item: str,
 ) -> None:
     with clean_auth_db() as db:
@@ -143,6 +145,14 @@ def test_media_requires_auth_and_serves_derivatives_with_headers(
     response = client.get(url)
     assert response.status_code == 200, response.text
     assert response.content == b"RIFFfakeWEBP"
+
+    # thumb128 tier (#47 client selection): served like every other thumb.
+    item_dir = item_dir_for(library_path, SHA, media_item)
+    (item_dir / "thumb128.webp").write_bytes(b"RIFFthumb128WEBP")
+    thumb128 = client.get(f"/media/items/{media_item}/thumb128")
+    assert thumb128.status_code == 200, thumb128.text
+    assert thumb128.content == b"RIFFthumb128WEBP"
+    assert thumb128.headers["content-type"].startswith("image/webp")
     assert response.headers["content-type"].startswith("image/webp")
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
     assert response.headers["x-content-type-options"] == "nosniff"

@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 PREVIEW_TIMEOUT_SECONDS = 60.0
 PREVIEW_MEMORY_BYTES = 1024 * 1024 * 1024  # 1 GiB RLIMIT_AS for the child
 THUMB_TIERS = (128, 256, 512, 1024)  # long-edge WebP tiers, never upscaled
+WEBP_QUALITY = 82  # shared by the generation child and the thumb backfill
 PREVIEW_LONG_EDGE = 2048  # display derivative long-edge cap
 POSTER_LONG_EDGE = 1024
 THUMBHASH_MAX_EDGE = 100  # ThumbHash inputs must fit 100x100
@@ -856,6 +857,191 @@ def backfill_histograms(
     for row_id, row_sha in rows:
         result.scanned += 1
         _backfill_one(engine, library_path, str(row_id), str(row_sha), result)
+    return result
+
+
+# --- thumb128 backfill (#47 follow-up, legacy Items) --------------------------
+
+
+@dataclass
+class ThumbBackfillResult:
+    """Outcome counts for one `backfill_thumbs` pass."""
+
+    scanned: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped_no_source: int = 0
+    errors: list[str] = dataclass_field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-serializable counts for the CLI verb."""
+        return {
+            "scanned": self.scanned,
+            "updated": self.updated,
+            "unchanged": self.unchanged,
+            "skipped_no_source": self.skipped_no_source,
+            "errors": list(self.errors),
+        }
+
+
+def _insert_thumb128(names: list[str]) -> list[str]:
+    """Derivative inventory with thumb128.webp before thumb256 (appended if absent)."""
+    if "thumb128.webp" in names:
+        return list(names)
+    out = list(names)
+    if "thumb256.webp" in out:
+        out.insert(out.index("thumb256.webp"), "thumb128.webp")
+    else:
+        out.append("thumb128.webp")
+    return out
+
+
+def _write_thumb128(source: Path, dest: Path) -> None:
+    """Resize thumb256 -> thumb128 WebP via tmp+rename (never upscales)."""
+    from PIL import Image
+
+    tmp = dest.parent / f".{dest.name}.tmp-{os.getpid()}"
+    try:
+        with Image.open(source) as image:
+            image.load()
+            image.thumbnail((128, 128), Image.Resampling.LANCZOS)
+            image.save(tmp, "WEBP", quality=WEBP_QUALITY, method=4)
+        tmp.replace(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _backfill_thumb_one(
+    engine: Engine, library_path: Path, item_id: str, sha256: str, result: ThumbBackfillResult
+) -> None:
+    """Derive one Item's missing thumb128.webp from its thumb256.webp.
+
+    All writes happen under the per-Item lock: the derivative file first
+    (atomic tmp+rename), then meta.json's preview inventory (meta_seq
+    bumped, DB projection after), then preview.json's inventory — an
+    interrupted run simply re-derives/reconciles on the next pass.
+    Items without a thumb256 source (SVG, pending/skipped previews) are
+    skipped, never errors; a corrupt source is a per-Item error.
+    """
+    item_dir = item_dir_for(library_path, sha256, item_id)
+    dest = item_dir / "thumb128.webp"
+    with item_lock(library_path, item_id):
+        needs_file = not dest.is_file()
+        if needs_file and not (item_dir / "thumb256.webp").is_file():
+            result.skipped_no_source += 1
+            return
+        try:
+            meta: dict = json.loads((item_dir / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            result.errors.append(f"{item_id}: unreadable meta.json: {exc}")
+            return
+        if "id" not in meta:
+            result.errors.append(f"{item_id}: meta.json missing id")
+            return
+        preview_info = (meta.get("media") or {}).get("preview") or {}
+        meta_derivatives = preview_info.get("derivatives")
+        meta_changed = (
+            isinstance(meta_derivatives, list) and "thumb128.webp" not in meta_derivatives
+        )
+        preview_path = item_dir / "preview.json"
+        preview: dict[str, Any] | None = None
+        preview_exists = preview_path.is_file()
+        if preview_exists:
+            try:
+                parsed: Any = json.loads(preview_path.read_text(encoding="utf-8"))
+                preview = parsed if isinstance(parsed, dict) else None
+            except (OSError, ValueError):
+                preview = None
+        preview_derivatives = preview.get("derivatives") if preview else None
+        preview_changed = (
+            isinstance(preview_derivatives, list) and "thumb128.webp" not in preview_derivatives
+        )
+        preview_missing = preview is None and not preview_exists
+        if not needs_file and not meta_changed and not preview_changed and not preview_missing:
+            result.unchanged += 1
+            return
+        if needs_file:
+            try:
+                _write_thumb128(item_dir / "thumb256.webp", dest)
+            except Exception as exc:  # noqa: BLE001 - per-Item errors never abort the pass
+                result.errors.append(f"{item_id}: cannot derive thumb128: {exc}")
+                return
+        new_seq: int | None = None
+        if meta_changed:
+            assert isinstance(meta_derivatives, list)
+            with engine.connect() as conn:
+                seq_row = conn.execute(
+                    select(items.c.meta_seq).where(items.c.id == item_id)
+                ).scalar()
+            new_seq = max(_disk_meta_seq(meta), int(seq_row or 0)) + 1
+            meta_media = dict(meta.get("media") or {})
+            new_preview_info = dict(preview_info)
+            new_preview_info["derivatives"] = _insert_thumb128(meta_derivatives)
+            meta_media["preview"] = new_preview_info
+            meta["media"] = meta_media
+            meta["meta_seq"] = new_seq
+            atomic_write_json(item_dir / "meta.json", meta)
+        if preview is not None:
+            if preview_changed:
+                assert isinstance(preview_derivatives, list)
+                preview["derivatives"] = _insert_thumb128(preview_derivatives)
+                atomic_write_json(preview_path, preview)
+        elif preview_missing:
+            base = meta_derivatives if isinstance(meta_derivatives, list) else []
+            atomic_write_json(
+                preview_path,
+                {
+                    "derivatives": _insert_thumb128(base),
+                    "palette": list(preview_info.get("palette") or []),
+                    "phash": preview_info.get("phash"),
+                },
+            )
+        if meta_changed:
+            with engine.begin() as conn:
+                conn.execute(
+                    update(items)
+                    .where(items.c.id == item_id)
+                    .values(media=meta.get("media") or {}, meta_seq=new_seq)
+                )
+        result.updated += 1
+
+
+def backfill_thumbs(
+    engine: Engine,
+    library_path: Path,
+    *,
+    limit: int | None = None,
+    item_id: str | None = None,
+) -> ThumbBackfillResult:
+    """Generate missing thumb128.webp derivatives from existing thumb256 files.
+
+    The thumb128 tier landed with #47 for new previews; Items previewed
+    before it have no thumb128.webp, so the gallery's smallest tiles 404
+    and fall back upward. This pass resizes each legacy Item's thumb256
+    in-process (never upscales), then reconciles the derivative
+    inventories in meta.json (meta_seq + DB projection) and preview.json,
+    all under the per-Item lock. Idempotent: Items already carrying the
+    file (and inventories) count unchanged and are not rewritten.
+    `limit` caps scanned Items; Items are scanned in id order.
+    """
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be >= 0")
+    library_path = Path(library_path)
+    result = ThumbBackfillResult()
+    with engine.connect() as conn:
+        query = select(items.c.id, items.c.sha256).order_by(items.c.id)
+        if item_id is not None:
+            query = query.where(items.c.id == item_id)
+        rows = conn.execute(query).all()
+    if item_id is not None and not rows:
+        result.errors.append(f"{item_id}: item not found")
+        return result
+    if limit is not None:
+        rows = rows[:limit]
+    for row_id, row_sha in rows:
+        result.scanned += 1
+        _backfill_thumb_one(engine, library_path, str(row_id), str(row_sha), result)
     return result
 
 
