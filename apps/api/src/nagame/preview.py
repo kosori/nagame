@@ -3,8 +3,8 @@
 Derivatives are code-defined files inside the per-Item dir (presence =
 file exists; there is no derivatives table):
 
-  images/pdf  thumb256.webp thumb512.webp thumb1024.webp preview.webp
-  video       thumb256.webp thumb512.webp thumb1024.webp poster.webp sprite.webp
+  images/pdf  thumb128.webp thumb256.webp thumb512.webp thumb1024.webp preview.webp
+  video       thumb128.webp thumb256.webp thumb512.webp thumb1024.webp poster.webp sprite.webp
   svg         sanitized.svg
   all raster  preview.json sidecar (thumbhash, palette-8, phash, names)
 
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 PREVIEW_TIMEOUT_SECONDS = 60.0
 PREVIEW_MEMORY_BYTES = 1024 * 1024 * 1024  # 1 GiB RLIMIT_AS for the child
-THUMB_TIERS = (256, 512, 1024)  # long-edge WebP tiers, never upscaled
+THUMB_TIERS = (128, 256, 512, 1024)  # long-edge WebP tiers, never upscaled
 PREVIEW_LONG_EDGE = 2048  # display derivative long-edge cap
 POSTER_LONG_EDGE = 1024
 THUMBHASH_MAX_EDGE = 100  # ThumbHash inputs must fit 100x100

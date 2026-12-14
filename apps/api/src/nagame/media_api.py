@@ -31,6 +31,7 @@ from nagame.tables import items
 
 # derivative name -> (file inside the per-Item dir, content type)
 DERIVATIVES: dict[str, tuple[str, str]] = {
+    "thumb128": ("thumb128.webp", "image/webp"),
     "thumb256": ("thumb256.webp", "image/webp"),
     "thumb512": ("thumb512.webp", "image/webp"),
     "thumb1024": ("thumb1024.webp", "image/webp"),

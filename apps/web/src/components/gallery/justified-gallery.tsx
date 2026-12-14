@@ -8,15 +8,18 @@ import {
 import { Link } from '@tanstack/react-router';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+	memo,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import { QuickLookOverlay } from '@/components/item/quicklook';
 import type { DerivativeName } from '@/lib/api';
-import {
-	isSvgItem,
-	isVideoItem,
-	mediaUrl,
-	thumbTierForHeight,
-} from '@/lib/api';
+import { isSvgItem, isVideoItem, mediaUrl, thumbTierForSize } from '@/lib/api';
 import { en } from '@/lib/en';
 import { spriteCellForFraction } from '@/lib/inspector';
 import type { FocusKey, PackedRow } from '@/lib/justified';
@@ -28,11 +31,21 @@ import {
 	scrollTopForAnchor,
 } from '@/lib/justified';
 import type { RawLibrarySearch } from '@/lib/search-params';
-import { thumbhashDataUrl } from '@/lib/thumbhash';
+import { thumbhashAverageColor } from '@/lib/thumbhash';
 import { cn } from '@/lib/utils';
 
 const GAP = 8;
 const H_PADDING = 32;
+
+// Ascending thumb tiers (#47): a tile whose picked tier file is missing
+// (libraries previewed before thumb128 existed) falls back up the ladder
+// instead of hiding the thumb.
+const THUMB_TIER_ORDER: DerivativeName[] = [
+	'thumb128',
+	'thumb256',
+	'thumb512',
+	'thumb1024',
+];
 
 const FOCUS_KEYS: ReadonlySet<string> = new Set([
 	'ArrowLeft',
@@ -127,14 +140,34 @@ function JustifiedGallery({
 	);
 
 	// Anchor compensation: capture the anchor Item from the previous
-	// layout at the (unchanged) scroll position, then restore it in the
-	// repacked rows. See lib/justified.ts for the strategy.
+	// layout at the pre-change scroll position, then restore it in the
+	// repacked rows. See lib/justified.ts for the strategy. The scroll
+	// position is tracked on scroll events (#47): reading the live
+	// `scrollTop` after a density *decrease* is useless because the
+	// browser has already clamped it to the shrunken content height by
+	// the time an effect runs — the tracked value still holds the
+	// pre-change position the previous rows are keyed to.
+	const scrollTopRef = useRef(0);
+	useEffect(() => {
+		const element = scrollRef.current;
+		if (!element) {
+			return;
+		}
+		const trackScrollTop = () => {
+			scrollTopRef.current = element.scrollTop;
+		};
+		trackScrollTop();
+		element.addEventListener('scroll', trackScrollTop, { passive: true });
+		return () => {
+			element.removeEventListener('scroll', trackScrollTop);
+		};
+	}, []);
 	const previousLayoutRef = useRef<{
 		width: number;
 		target: number;
 		rows: PackedRow[];
 	} | null>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const previous = previousLayoutRef.current;
 		const scroller = scrollRef.current;
 		if (
@@ -142,10 +175,11 @@ function JustifiedGallery({
 			scroller &&
 			(previous.width !== containerWidth || previous.target !== targetRowHeight)
 		) {
-			const anchor = anchorAt(previous.rows, scroller.scrollTop);
+			const anchor = anchorAt(previous.rows, scrollTopRef.current);
 			const restored = scrollTopForAnchor(rows, anchor);
 			if (restored !== null) {
 				scroller.scrollTop = restored;
+				scrollTopRef.current = restored;
 			}
 		}
 		previousLayoutRef.current = {
@@ -159,7 +193,7 @@ function JustifiedGallery({
 		count: rows.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: (index) => (rows[index]?.height ?? targetRowHeight) + GAP,
-		overscan: 3,
+		overscan: 1,
 		getItemKey: (index) => rows[index]?.tiles[0]?.id ?? index,
 	});
 
@@ -373,8 +407,6 @@ function JustifiedGallery({
 		};
 	}, [items, onToggleSelect, onUserScroll, rows, virtualizer]);
 
-	const tier = thumbTierForHeight(targetRowHeight);
-
 	return (
 		<>
 			<div
@@ -418,7 +450,6 @@ function JustifiedGallery({
 											item={item}
 											key={tile.id}
 											onToggleSelect={onToggleSelect}
-											scrub={tier}
 											selected={selectedIds?.has(item.id) ?? false}
 											width={tile.width}
 										/>
@@ -456,54 +487,63 @@ type TileProps = {
 	index: number;
 	width: number;
 	height: number;
-	scrub: DerivativeName;
 	active: boolean;
 	selected: boolean;
 	gallerySearch?: RawLibrarySearch;
 	onToggleSelect?: (item: ItemResponse) => void;
 };
 
-/** One gallery tile: aspect-ratio box, ThumbHash placeholder, derivative, select toggle. */
-function GalleryTile({
+/**
+ * One gallery tile: aspect-ratio box, ThumbHash average-color
+ * placeholder, derivative, select toggle. Memoized (#47): the
+ * virtualizer re-renders the gallery on every scroll frame, and an
+ * unmemoized tile re-rendered its whole subtree (Link, icons, imgs)
+ * even when its row had not changed. Props are stable across scroll
+ * frames (packed rows, query-cached Item objects, callbacks from the
+ * route are all referentially stable while scrolling).
+ */
+const GalleryTile = memo(function GalleryTile({
 	item,
 	index,
 	width,
 	height,
-	scrub,
 	active,
 	selected,
 	gallerySearch,
 	onToggleSelect,
 }: TileProps) {
-	const [loaded, setLoaded] = useState(false);
 	const [failed, setFailed] = useState(false);
-	const imgRef = useRef<HTMLImageElement>(null);
+	const [tierBump, setTierBump] = useState(0);
 	const svg = isSvgItem(item);
-	const derivative: DerivativeName = svg ? 'svg' : scrub;
+	const baseTier = thumbTierForSize(
+		width,
+		height,
+		typeof window === 'undefined' ? 1 : window.devicePixelRatio
+	);
+	const tierIndex = THUMB_TIER_ORDER.indexOf(baseTier) + tierBump;
+	const derivative: DerivativeName = svg
+		? 'svg'
+		: (THUMB_TIER_ORDER[Math.min(tierIndex, THUMB_TIER_ORDER.length - 1)] ??
+			'thumb1024');
 	const thumbSrc = mediaUrl(item.id, derivative);
-	// A fresh derivative (or a newly landed ThumbHash) re-arms the tile:
-	// the preview job filling in later may make a 404ing thumb appear.
+	// A fresh Item, a newly landed ThumbHash, or a resize-driven tier
+	// change re-arms the tile: the preview job filling in later may make
+	// a 404ing thumb appear.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: deps are reset triggers, not reads
 	useEffect(() => {
 		setFailed(false);
-		setLoaded(false);
-	}, [item.thumbhash, thumbSrc]);
-	// Cached-image race only; load/error events ride the React props below.
-	useEffect(() => {
-		const image = imgRef.current;
-		if (image?.complete && image.naturalWidth > 0) {
-			setLoaded(true);
-		}
-	}, []);
+		setTierBump(0);
+	}, [baseTier, item.id, item.thumbhash]);
 
 	const onThumbError = useCallback(() => {
-		setFailed(true);
-	}, []);
-	const onThumbLoad = useCallback(() => {
-		setLoaded(true);
-	}, []);
-	const placeholder = useMemo(
-		() => thumbhashDataUrl(item.thumbhash),
+		if (svg || tierIndex >= THUMB_TIER_ORDER.length - 1) {
+			setFailed(true);
+			return;
+		}
+		setTierBump((bump) => bump + 1);
+	}, [svg, tierIndex]);
+	const placeholderColor = useMemo(
+		() => thumbhashAverageColor(item.thumbhash),
 		[item.thumbhash]
 	);
 	const video = isVideoItem(item);
@@ -620,84 +660,73 @@ function GalleryTile({
 			onMouseMove={onScrubMove}
 			style={{ width, height }}
 		>
+			{/* The Link itself is the tile box (#47): one fewer element per
+			    tile mount during scroll bursts. The ThumbHash average
+			    color rides as its background behind the thumb img. */}
 			<Link
 				aria-label={item.title || en.gallery.itemTitleFallback}
-				className='rounded-tile block'
+				className={cn(
+					'rounded-tile bg-muted relative block overflow-hidden',
+					selected && 'ring-primary ring-2 ring-inset'
+				)}
 				data-item-id={item.id}
 				data-item-index={index}
 				onClick={onTileClick}
 				params={{ itemId: item.id }}
 				state={gallerySearch ? { gallerySearch } : undefined}
-				style={{ width, height }}
+				style={{
+					width,
+					height,
+					backgroundColor: svg ? undefined : placeholderColor,
+				}}
 				tabIndex={active ? 0 : -1}
 				title={item.title}
 				to='/items/$itemId'
 			>
-				<span
-					className={cn(
-						'rounded-tile bg-muted relative block overflow-hidden',
-						selected && 'ring-primary ring-2 ring-inset'
-					)}
-					style={{ width, height }}
-				>
-					{placeholder && !svg ? (
+				{/* Pending preview (thumb 404s until the job runs): hide the
+					    broken img and keep the ThumbHash/muted box beneath. */}
+				{failed ? null : (
+					<>
+						{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
 						<img
 							alt=''
-							aria-hidden='true'
-							className='absolute inset-0 h-full w-full object-cover'
+							className={cn(
+								'absolute inset-0 h-full w-full',
+								svg ? 'bg-stage object-contain' : 'object-cover'
+							)}
+							decoding='async'
 							height={Math.round(height)}
-							src={placeholder}
+							loading='lazy'
+							onError={onThumbError}
+							src={thumbSrc}
 							width={Math.round(width)}
 						/>
-					) : null}
-					{/* Pending preview (thumb 404s until the job runs): hide the
-					    broken img and keep the ThumbHash/muted box beneath. */}
-					{failed ? null : (
-						<>
-							{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
-							<img
-								alt=''
-								className={cn(
-									'absolute inset-0 h-full w-full transition-opacity',
-									svg ? 'bg-stage object-contain' : 'object-cover',
-									loaded ? 'opacity-100' : 'opacity-0'
-								)}
-								decoding='async'
-								height={Math.round(height)}
-								loading='lazy'
-								onError={onThumbError}
-								onLoad={onThumbLoad}
-								ref={imgRef}
-								src={thumbSrc}
-								width={Math.round(width)}
-							/>
-						</>
-					)}
-					{scrubCell ? (
-						<span
-							aria-hidden='true'
-							className='absolute inset-0 h-full w-full'
-							data-video-scrub=''
-							style={{
-								backgroundImage: `url(${mediaUrl(item.id, 'sprite')})`,
-								backgroundPosition: `${scrubCell.xPercent}% ${scrubCell.yPercent}%`,
-								backgroundSize: '500% 200%',
-							}}
-						/>
-					) : null}
-					{video ? (
-						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
-							<IconPlayerPlay aria-hidden='true' className='size-3' />
-							{en.gallery.videoBadge}
-						</span>
-					) : null}
-					{item.favorite ? (
-						<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
-							<IconStarFilled aria-hidden='true' className='size-3.5' />
-							<span className='sr-only'>{en.gallery.favoriteBadge}</span>
-						</span>
-					) : null}
-				</span>
+					</>
+				)}
+				{scrubCell ? (
+					<span
+						aria-hidden='true'
+						className='absolute inset-0 h-full w-full'
+						data-video-scrub=''
+						style={{
+							backgroundImage: `url(${mediaUrl(item.id, 'sprite')})`,
+							backgroundPosition: `${scrubCell.xPercent}% ${scrubCell.yPercent}%`,
+							backgroundSize: '500% 200%',
+						}}
+					/>
+				) : null}
+				{video ? (
+					<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
+						<IconPlayerPlay aria-hidden='true' className='size-3' />
+						{en.gallery.videoBadge}
+					</span>
+				) : null}
+				{item.favorite ? (
+					<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
+						<IconStarFilled aria-hidden='true' className='size-3.5' />
+						<span className='sr-only'>{en.gallery.favoriteBadge}</span>
+					</span>
+				) : null}
 			</Link>
 			{onToggleSelect ? (
 				<button
@@ -722,6 +751,6 @@ function GalleryTile({
 			) : null}
 		</div>
 	);
-}
+});
 
 export { JustifiedGallery };
