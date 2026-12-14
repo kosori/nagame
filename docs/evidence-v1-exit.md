@@ -352,3 +352,153 @@ uv run python bench/search_bench.py --count 50000 --reps 9 --warmup 2 \
 BASE_URL=http://127.0.0.1:4173 NAGAME_USER=<owner> NAGAME_PASS=<pass> \
   bun apps/web/bench/scroll-bench.mjs --density 96 --seconds 30
 ```
+
+## Addendum 2026-12-14 (#46, O8b) — decodable corpus drain + scroll re-measure
+
+O8 record above preserved unchanged (FAIL, tag held). This addendum
+re-runs only the two failed halves honestly: a **decodable** corpus
+(real Pillow JPEG/PNG) replaces the seed-16 header+garbage tree, previews
+drain for real, and scroll is re-measured with derivatives present.
+Scratch lived in the worktree (`.audit-o8b/`, gitignored) with a disposable
+pgvector container (`nagame-pg-o8b`, port 55553, DB `nagame_test_o8b`) —
+removed after. Raw JSON (9.4 KB total): `docs/evidence-o8b/`.
+New committed bench: `apps/api/bench/decodable_corpus.py` (bench/docs
+only in this ticket; no product code changed).
+
+**Load preconditions (honest label):** loadavg₁ recorded before/after
+every phase. The host floor sat ~3.0 from persistent platform services
+(2 cores); phases self-loaded to 2.5–7.5. Cooled retries (harness start
+load₁ 1.8–3.0) are reported alongside load-stacked primary passes.
+
+| Gate (#46) | Verdict |
+| --- | --- |
+| Decodable corpus import | **PASS** — 10,000 generated = 10,000 stored, sweep clean |
+| Drain sample gate (100 → ETA) | **PASS (not blocked)** — ETA 3.83 h < 4 h |
+| Derivatives present ≥95% | **PASS** — 100% done, thumb512 + preview present 10,000/10,000 |
+| Scroll prod @10k (96/180/320) | **FAIL** — p95 + long frames breach all densities, both runs |
+| Deep anchor Δ≤1 row | **FAIL** — 180→320 Δ1 pass; 320→96 anchor lost; 96→180 Δ4 |
+
+### Decodable corpus
+
+Deterministic (seed 46; per-file RNG seeded by index, so bytes are
+worker-count independent). Landscape/portrait/square ≈ 60/30/10,
+JPEG/PNG 75/25, noisy gradients sized for ~200–800 KB realistic files.
+Imported via the real `execute_import` path; reconciled against DB +
+hash sweep over every stored original.
+
+| Metric | Value |
+| --- | --- |
+| Generated files | 10,000 (jpg 7,491 / png 2,509; landscape 5,961 / portrait 3,077 / square 962) |
+| Size KB min / mean / max | 163.5 / 416.5 / 801.9 (9,936/10,000 in the 200–800 KB band) |
+| Total bytes | 4,264,880,571 (4.0 GiB source; library 8.2 GiB after drain) |
+| Generation time | 702.4 s (2 workers) |
+| Execute import | 246.2 s (24.6 ms/file); errors **[]**, duplicates 0 |
+| DB items / hash sweep | 10,000 / 10,000 verified, 0 bad — **reconciled** |
+| Loadavg₁ | 2.96 before → 5.43 after (own-import load) |
+
+### Drain sample gate + full drain
+
+Sample (sequential `process_next` light lane, preview handler as in
+`nagame.worker`): first 100 distinct items took 137.76 s over **100
+attempts (zero retries** — every real JPEG/PNG decoded first try, unlike
+O8 garbage). Per-attempt mean 1.378 s, p50 1.151 s, p95 2.954 s,
+min 0.885 s, max 5.818 s. Extrapolated sequential ETA for 10,000 jobs:
+**3.827 h < 4 h → not blocked** (load₁ 2.83 before → 3.64 after).
+
+Full drain via 2× `python -m nagame.worker` (`INBOX_WATCH=false`,
+scratch `DATABASE_URL`/`LIBRARY_PATH`; deviation from O8's single
+sequential loop, recorded — both workers claim via `SKIP LOCKED`, each
+job still runs the capped preview child). Launched
+2026-12-13T22:47:40Z; queue observed empty 2026-12-14T00:47:12Z
+(**≈1.99 h** for the remaining 9,900 items = 1.38 items/s aggregate,
+0.725 s/item aggregate — per-worker sequential ≈ sample rate, as
+expected on 2 cores). load₁ held ~3.0–4.3 during the drain (floor ~
+3.0 + 2 workers). Final: `preview_status` **done 10,000 (100%)**,
+failed/pending/skipped 0; preview jobs done 10,000; `thumb512.webp`
+present 10,000/10,000, `preview.webp` present 10,000/10,000.
+**Derivatives precondition: PASS (100% ≥ 95%).**
+
+### Scroll @10k on production build, derivatives present
+
+Setup as in O8: `bun install --frozen-lockfile` + `bun run build`
+(vite built in 3.98 s), `vite preview` :4173 (prod-built assets; same
+Caddy-vs-preview caveat as O8 — assets identical either way) proxying
+to scratch uvicorn API :8000 with scratch DB + library. 5 s warmup
+passes per density discarded (saved in `evidence-o8b/`), then 30 s
+passes. Image decode cost is now **represented** (real WebP derivatives).
+
+| Density | Run | Frames | Median | p95 | Long >50 ms | Loadavg₁ at harness start |
+| ------- | --- | ------ | ------ | --- | ----------- | ------------------------- |
+| 96 | primary | 714 | 16.7 ms | **150 ms** | **159 (22.3%)** | 3.00 |
+| 180 | primary | 831 | 16.7 ms | **99.9 ms** | **177 (21.3%)** | 4.48 |
+| 320 | primary | 880 | **33.2 ms** | **66.7 ms** | **120 (13.6%)** | 6.27 |
+| 96 | cooled retry | 736 | 16.7 ms | **150 ms** | **146 (19.8%)** | 2.02 |
+| 180 | cooled retry | 809 | 16.7 ms | **100 ms** | **194 (24.0%)** | 2.98 |
+| 320 | cooled retry | 917 | 16.8 ms | **66.7 ms** | **103 (11.2%)** | 2.80 |
+
+Media: **0 × 404** across the whole scroll phase — scratch API log
+shows 11,308 `/media/` requests, all 200 (derivatives present; contrast
+O8's 4,722 media 404s). The only 404s in the log are an external
+platform `/health` poller, unrelated.
+
+**Deep-scroll anchor** (scratch CDP driver, same harness family):
+scrolled to bottom until `scrollHeight` stable at 180 — **80 s,
+scrollHeight 318,326** (all pages loaded; O8's capture was shallow) —
+then parked at 50% depth (scrollTop 159,163) and changed density
+measuring the captured anchor tile's viewport-row drift:
+
+| Step | Result | Verdict |
+| ---- | ------ | ------- |
+| 180 → 320 (scrollHeight 318,326 → 837,074) | anchor found, row offset 2 → 3, **Δ1** | PASS |
+| 320 → 96 (scrollTop 419,584 → 13,417; height → 106,289) | anchor **not rendered** — viewport collapsed toward top | **FAIL** |
+| 96 → 180 (from the recaptured near-top position) | anchor found, offset 2 → 6, **Δ4** | **FAIL** |
+
+Anchor-session media: 2,988 requests, 0 × 404. (Deviation recorded: a
+first anchor invocation's output was piped to `head` and discarded
+before saving; the saved run above is the complete re-run.)
+
+**Verdict vs bars (median ≤17 ms; p95 ≤50 ms; long ≤5%; anchor Δ≤1):
+FAIL.** Median passes in the cooled retries at all densities (primary
+320's 33.2 ms was load-stacked at start load₁ 6.27 and is recorded as
+such), but **p95 and long-frame share breach at every density in both
+runs** — including cooled retries started at load₁ 1.8–3.0, so host
+load alone does not explain it. With real derivatives the numbers are
+*worse* than O8's derivative-less run (96 p95 83→150 ms; 180 p95
+50→100 ms): O8 understated scroll cost because tiles 404'd instead of
+decoding. Anchor restore holds 180→320 at full depth but loses
+position entirely on 320→96, where scrollHeight shrinks ~8×
+(837,074 → 106,289) — a restore/clamp failure candidate, not measured
+away by the shallow-load caveat this time.
+
+### Overall #46 verdict + follow-ups
+
+Derivatives gate **PASS** (the pipeline decodes real images at scale:
+10,000/10,000 first-try in the sample and a clean full drain). Scroll
+gate **FAIL — tag gate FAIL, tag stays held.** Finding (reported, not
+fixed — evidence-only ticket): with derivatives present, frame-time
+breaches are broad and reproducible cooled, implicating product-side
+costs — main-thread decode/layout of dense thumb grids and/or
+anchor-restore behavior when density shrinks total height — rather
+than host contention or missing derivatives (both now excluded).
+Follow-ups for the orchestrator to file: (a) scroll-perf investigation
+with derivatives (thumb-tier/overscan/decode scheduling on the gallery
+path) and re-measure; (b) density-decrease anchor-restore fix +
+full-depth regression check; (c) optionally re-measure on a
+less-contended host to bound the same-host API effect (11,308 media
+requests served from the same 2 cores as Chromium) — but the cooled
+retries say this is not the whole story.
+
+Reproduction (from worktree root; scratch DB/container per O8 §5 shape
+with `nagame_test_o8b` on :55553, library under `.audit-o8b/`):
+
+```bash
+cd apps/api
+DATABASE_URL=postgresql+psycopg://nagame:change-me@127.0.0.1:55553/nagame_test_o8b \
+  uv run python bench/decodable_corpus.py --count 10000 --seed 46
+# sample gate: sequential process_next loop, first 100 distinct items;
+# drain: 2x DATABASE_URL=… LIBRARY_PATH=…/.audit-o8b/library \
+#   INBOX_WATCH=false uv run python -m nagame.worker &
+# scroll: prod build + vite preview :4173 against scratch API :8000
+BASE_URL=http://127.0.0.1:4173 NAGAME_USER=<owner> NAGAME_PASS=<pass> \
+  bun apps/web/bench/scroll-bench.mjs --density 96 --seconds 30
+```
