@@ -3,7 +3,7 @@ import type {
 	FacetsResponse,
 	FolderResponse,
 } from '@nagame/api-client';
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { en } from '@/lib/en';
 import type { LibrarySearch } from '@/lib/search-params';
 import { cn } from '@/lib/utils';
@@ -65,6 +65,7 @@ function FacetChip({
 					: 'border-border bg-background text-foreground hover:bg-muted',
 				disabled && 'cursor-not-allowed opacity-50'
 			)}
+			data-facet-key={`${kind}:${value}`}
 			disabled={disabled}
 			onClick={onClick}
 			type='button'
@@ -102,9 +103,35 @@ function FacetChips({
 	onSelectExt,
 }: FacetChipsProps) {
 	const folderByPath = new Map(folders.map((folder) => [folder.path, folder]));
+	const containerRef = useRef<HTMLDivElement>(null);
+	// Last activated chip key: activation re-renders the list and can
+	// remount the chip node, dropping focus to <body>.
+	const pendingFocusKeyRef = useRef<string | null>(null);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: deps are reset triggers, not reads
+	useLayoutEffect(() => {
+		const key = pendingFocusKeyRef.current;
+		if (!key || document.activeElement !== document.body) {
+			return;
+		}
+		const container = containerRef.current;
+		if (!container) {
+			return;
+		}
+		for (const candidate of container.querySelectorAll<HTMLElement>(
+			'[data-facet-key]'
+		)) {
+			if (candidate.getAttribute('data-facet-key') === key) {
+				candidate.focus();
+				pendingFocusKeyRef.current = null;
+				return;
+			}
+		}
+	}, [facets, search]);
 
 	const onActivate = useCallback<FacetActivate>(
 		(kind, value, folderId, selected) => {
+			pendingFocusKeyRef.current = `${kind}:${value}`;
 			if (kind === 'tag') {
 				onToggleTag(value);
 			} else if (kind === 'type') {
@@ -134,7 +161,7 @@ function FacetChips({
 	);
 
 	return (
-		<div className='flex flex-col gap-2'>
+		<div className='flex flex-col gap-2' ref={containerRef}>
 			{facets.tags.length > 0 ? (
 				<div className='flex flex-wrap items-center gap-1.5'>
 					<span className='text-meta text-muted-foreground font-medium'>
