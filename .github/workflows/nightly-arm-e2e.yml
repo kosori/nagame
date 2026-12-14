@@ -46,9 +46,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: apps/web/.e2e/browsers
-          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/web/package.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/web/package.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
       - run: cd apps/web && bunx playwright install --with-deps chromium
       - run: bash scripts/e2e-smoke.sh
       - if: failure()

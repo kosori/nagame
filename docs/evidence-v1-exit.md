@@ -22,7 +22,7 @@ databases. No product behavior changed.
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | 10k mixed-tree import audit        | **PASS** — every file accounted for, structure preserved, full hash sweep clean                                        |
 | 50k facets/pagination p95 < 300 ms | **PASS steady-state** — warm p95 ≤ 136 ms all query kinds (load 6–7.6); cold first-run outliers breached once (see §2) |
-| Scroll perf at 10k                 | **Measured, contended** — median frame vsync-clean at all densities; p95 inflated by stalls under load (see §3)        |
+| Scroll perf at 10k                 | **Round-2 FAIL @96 density, WAIVED by owner 2026-12-14** — 180/320 + anchor pass; 96-density p95/long breach traced to same-host API+PG saturation beside the bench browser (decodable-corpus round, #46/#47 addenda) |
 | Restore drill before real imports  | **Mechanics PASS locally; offsite gate OPEN** — B2 account unconfirmed, see §4                                         |
 
 ## 1. Import audit (10,000-file mixed tree)
