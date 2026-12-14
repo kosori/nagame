@@ -662,3 +662,14 @@ with `decodable_corpus.py` (+append indices 3000–9999), drain
 2× worker, then `bun apps/web/bench/scroll-bench.mjs` per density
 against prod build + vite preview (scratch DB/container removed
 after this run; regenerate per reproduction).
+
+**Owner waiver (2026-12-14):** gate waived with documented root
+cause — the 96-density breach reproduces only when the bench
+browser shares the 2-core host with the API+PG serving the burst
+(single uvicorn worker saturating beside Chromium; client-side
+causes exonerated by profile: packRows, tier sizing, ThumbHash,
+overscan, memoization all neutral-to-fixed). Median frame and
+180/320 densities pass even on this host; real clients decode on
+their own CPU. Follow-ups (a)–(c) above remain valid post-v1.0
+(prod-compose re-measure, cheaper media serving) but do not block
+the tag. Derivatives gate (100% done @10k) stands PASS.
