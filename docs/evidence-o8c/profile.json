@@ -1,0 +1,478 @@
+{
+  "note": "Instrumented scratch CDP driver (PerformanceObserver longtask + MutationObserver + resource timing), 15s passes, loads recorded per run. Extreme-load runs labelled hot.",
+  "thumbhash_microbench_node_idle": {
+    "thumbhashDataUrl_msPerOp": 0.5231,
+    "thumbHashToDataURL_only_msPerOp": 0.6757,
+    "thumbHashToAverageRGBA_msPerOp": 0.0004,
+    "atob_bytes_msPerOp": 0.0059,
+    "source": "2000 ops, node, scratch microbench; rerun under load: full path 0.73ms/op, averageRGBA 0.0005ms/op"
+  },
+  "before": {
+    "96": {
+      "mode": "profile",
+      "density": 96,
+      "base": "http://127.0.0.1:4173",
+      "hostLoadavgBefore": "10.20 9.96 7.13",
+      "hostLoadavgAfter": "11.57 10.30 7.30",
+      "frames": 476,
+      "seconds": 18,
+      "frameGapP50Ms": 16.699999999999818,
+      "frameGapP95Ms": 116.70000000000073,
+      "frameGapMaxMs": 566.6999999999998,
+      "longFramesOver50Ms": 59,
+      "longtasks": {
+        "count": 57,
+        "over50": 55,
+        "maxMs": 576,
+        "p95Ms": 240,
+        "totalMs": 6665
+      },
+      "mutations": {
+        "addedNodes": 295,
+        "removedNodes": 211,
+        "addedImgs": 3972
+      },
+      "tilesRendered": 142,
+      "tierSummary": {
+        "thumb256": {
+          "count": 142,
+          "loadedCount": 0,
+          "meanPxRatio": 5.82,
+          "meanNat": "256x188",
+          "meanCss": "103x90"
+        }
+      },
+      "mediaByTier": {
+        "thumb512": {
+          "count": 9,
+          "bytes": 489518,
+          "durSum": 21338.39999985695,
+          "meanDurMs": 2370.9
+        },
+        "thumb256": {
+          "count": 228,
+          "bytes": 3692678,
+          "durSum": 1190183.699999094,
+          "meanDurMs": 5220.1
+        }
+      },
+      "mediaTotal": 237,
+      "scrollHeight": 23365,
+      "scrolledTo": 21615
+    },
+    "180": {
+      "mode": "profile",
+      "density": 180,
+      "base": "http://127.0.0.1:4173",
+      "hostLoadavgBefore": "10.19 10.04 7.25",
+      "hostLoadavgAfter": "10.81 10.18 7.35",
+      "frames": 389,
+      "seconds": 18,
+      "frameGapP50Ms": 16.700000000000273,
+      "frameGapP95Ms": 116.69999999999982,
+      "frameGapMaxMs": 400,
+      "longFramesOver50Ms": 87,
+      "longtasks": {
+        "count": 74,
+        "over50": 72,
+        "maxMs": 316,
+        "p95Ms": 257,
+        "totalMs": 6810
+      },
+      "mutations": {
+        "addedNodes": 398,
+        "removedNodes": 363,
+        "addedImgs": 3916
+      },
+      "tilesRendered": 61,
+      "tierSummary": {
+        "thumb512": {
+          "count": 61,
+          "loadedCount": 0,
+          "meanPxRatio": 6.63,
+          "meanNat": "512x313",
+          "meanCss": "198x163"
+        }
+      },
+      "mediaByTier": {
+        "thumb512": {
+          "count": 234,
+          "bytes": 13356186,
+          "durSum": 927872.3000004292,
+          "meanDurMs": 3965.3
+        }
+      },
+      "mediaTotal": 234,
+      "scrollHeight": 66721,
+      "scrolledTo": 62723
+    },
+    "320": {
+      "mode": "profile",
+      "density": 320,
+      "base": "http://127.0.0.1:4173",
+      "hostLoadavgBefore": "9.63 9.95 7.30",
+      "hostLoadavgAfter": "9.97 9.99 7.35",
+      "frames": 471,
+      "seconds": 18,
+      "frameGapP50Ms": 33.29999999999927,
+      "frameGapP95Ms": 66.69999999999982,
+      "frameGapMaxMs": 233.3000000000011,
+      "longFramesOver50Ms": 53,
+      "longtasks": {
+        "count": 22,
+        "over50": 20,
+        "maxMs": 166,
+        "p95Ms": 88,
+        "totalMs": 1439
+      },
+      "mutations": {
+        "addedNodes": 639,
+        "removedNodes": 609,
+        "addedImgs": 4060
+      },
+      "tilesRendered": 34,
+      "tierSummary": {
+        "thumb1024": {
+          "count": 34,
+          "loadedCount": 0,
+          "meanPxRatio": 10.97,
+          "meanNat": "709x1024",
+          "meanCss": "301x262"
+        }
+      },
+      "mediaByTier": {
+        "thumb1024": {
+          "count": 236,
+          "bytes": 33811716,
+          "durSum": 888710.2999997139,
+          "meanDurMs": 3765.7
+        }
+      },
+      "mediaTotal": 236,
+      "scrollHeight": 175861,
+      "scrolledTo": 170438
+    }
+  },
+  "after_r1_96": {
+    "mode": "profile",
+    "density": 96,
+    "base": "http://127.0.0.1:4173",
+    "hostLoadavgBefore": "6.62 6.67 6.62",
+    "hostLoadavgAfter": "7.12 6.77 6.66",
+    "frames": 607,
+    "seconds": 17,
+    "frameGapP50Ms": 16.699999999999818,
+    "frameGapP95Ms": 66.60000000000036,
+    "frameGapMaxMs": 166.70000000000073,
+    "longFramesOver50Ms": 38,
+    "longtasks": {
+      "count": 36,
+      "over50": 36,
+      "maxMs": 206,
+      "p95Ms": 157,
+      "totalMs": 3035
+    },
+    "mutations": {
+      "addedNodes": 429,
+      "removedNodes": 313,
+      "addedImgs": 2889
+    },
+    "tilesRendered": 100,
+    "tierSummary": {
+      "thumb256": {
+        "count": 100,
+        "loadedCount": 0,
+        "meanPxRatio": 5.55,
+        "meanNat": "256x172",
+        "meanCss": "107x90"
+      }
+    },
+    "mediaByTier": {
+      "thumb256": {
+        "count": 228,
+        "bytes": 3789872,
+        "durSum": 675547.9999988079,
+        "meanDurMs": 2962.9
+      }
+    },
+    "mediaTotal": 228,
+    "scrollHeight": 31935,
+    "scrolledTo": 31151
+  },
+  "after_final_96_hot": {
+    "mode": "profile",
+    "density": 96,
+    "base": "http://127.0.0.1:4173",
+    "hostLoadavgBefore": "11.53 7.49 6.60",
+    "hostLoadavgAfter": "11.59 7.76 6.71",
+    "frames": 659,
+    "seconds": 18,
+    "frameGapP50Ms": 16.699999999999818,
+    "frameGapP95Ms": 66.69999999999709,
+    "frameGapMaxMs": 183.39999999999964,
+    "longFramesOver50Ms": 40,
+    "longtasks": {
+      "count": 46,
+      "over50": 44,
+      "maxMs": 165,
+      "p95Ms": 156,
+      "totalMs": 3818
+    },
+    "mutations": {
+      "addedNodes": 432,
+      "removedNodes": 315,
+      "addedImgs": 2909
+    },
+    "tilesRendered": 83,
+    "tierSummary": {
+      "thumb128": {
+        "count": 61,
+        "loadedCount": 0,
+        "meanPxRatio": 1.64,
+        "meanNat": "128x105",
+        "meanCss": "92x89"
+      },
+      "thumb256": {
+        "count": 22,
+        "loadedCount": 0,
+        "meanPxRatio": 3.23,
+        "meanNat": "256x171",
+        "meanCss": "143x90"
+      }
+    },
+    "mediaByTier": {
+      "thumb256": {
+        "count": 78,
+        "bytes": 1027550,
+        "durSum": 336477.60000038147,
+        "meanDurMs": 4313.8
+      },
+      "thumb128": {
+        "count": 154,
+        "bytes": 592050,
+        "durSum": 735795.0999991894,
+        "meanDurMs": 4777.9
+      }
+    },
+    "mediaTotal": 232,
+    "scrollHeight": 31935,
+    "scrolledTo": 31151
+  },
+  "trace_after_r1_96_top": [
+    {
+      "name": "RunTask",
+      "count": 1125,
+      "totalMs": 1002,
+      "maxMs": 128
+    },
+    {
+      "name": "ProxyMain::BeginMainFrame",
+      "count": 135,
+      "totalMs": 565,
+      "maxMs": 96
+    },
+    {
+      "name": "AsyncTask Run",
+      "count": 516,
+      "totalMs": 539,
+      "maxMs": 77
+    },
+    {
+      "name": "v8.callFunction",
+      "count": 270,
+      "totalMs": 497,
+      "maxMs": 59
+    },
+    {
+      "name": "FunctionCall",
+      "count": 268,
+      "totalMs": 390,
+      "maxMs": 51
+    },
+    {
+      "name": "WebFrameWidgetImpl::BeginMainFrame",
+      "count": 135,
+      "totalMs": 359,
+      "maxMs": 78
+    },
+    {
+      "name": "Blink.Animate.UpdateTime",
+      "count": 135,
+      "totalMs": 357,
+      "maxMs": 78
+    },
+    {
+      "name": "PageAnimator::serviceScriptedAnimations",
+      "count": 135,
+      "totalMs": 356,
+      "maxMs": 78
+    },
+    {
+      "name": "EventDispatch",
+      "count": 82,
+      "totalMs": 260,
+      "maxMs": 77
+    },
+    {
+      "name": "Document::UpdateStyleAndLayout",
+      "count": 3143,
+      "totalMs": 171,
+      "maxMs": 31
+    },
+    {
+      "name": "Blink.ForcedStyleAndLayout.UpdateTime",
+      "count": 3143,
+      "totalMs": 140,
+      "maxMs": 31
+    },
+    {
+      "name": "LocalFrameView::UpdateStyleAndLayout",
+      "count": 3277,
+      "totalMs": 126,
+      "maxMs": 31
+    },
+    {
+      "name": "WebFrameWidgetImpl::UpdateLifecycle",
+      "count": 134,
+      "totalMs": 123,
+      "maxMs": 23
+    },
+    {
+      "name": "FrameRequestCallbackCollection::ExecuteFrameCallbacks",
+      "count": 134,
+      "totalMs": 112,
+      "maxMs": 32
+    },
+    {
+      "name": "FireAnimationFrame",
+      "count": 134,
+      "totalMs": 111,
+      "maxMs": 32
+    },
+    {
+      "name": "ResponseBodyLoader::OnStateChange",
+      "count": 253,
+      "totalMs": 83,
+      "maxMs": 14
+    },
+    {
+      "name": "LocalFrameView::RunPaintLifecyclePhase",
+      "count": 134,
+      "totalMs": 78,
+      "maxMs": 15
+    },
+    {
+      "name": "ResourceFetcher::requestResource",
+      "count": 370,
+      "totalMs": 77,
+      "maxMs": 11
+    },
+    {
+      "name": "Commit",
+      "count": 134,
+      "totalMs": 69,
+      "maxMs": 8
+    },
+    {
+      "name": "TimerBase::run",
+      "count": 76,
+      "totalMs": 69,
+      "maxMs": 59
+    },
+    {
+      "name": "TimerFire",
+      "count": 5,
+      "totalMs": 68,
+      "maxMs": 59
+    },
+    {
+      "name": "Blink.Style.UpdateTime",
+      "count": 5,
+      "totalMs": 58,
+      "maxMs": 18
+    },
+    {
+      "name": "UpdateLayoutTree",
+      "count": 5,
+      "totalMs": 58,
+      "maxMs": 18
+    },
+    {
+      "name": "Document::updateStyle",
+      "count": 5,
+      "totalMs": 58,
+      "maxMs": 18
+    },
+    {
+      "name": "Paint",
+      "count": 267,
+      "totalMs": 58,
+      "maxMs": 8
+    }
+  ],
+  "final10k_96_profile": {
+    "mode": "profile",
+    "density": 96,
+    "base": "http://127.0.0.1:4173",
+    "hostLoadavgBefore": "3.05 4.12 3.58",
+    "hostLoadavgAfter": "4.66 4.43 3.69",
+    "frames": 610,
+    "seconds": 18,
+    "frameGapP50Ms": 16.699999999999818,
+    "frameGapP95Ms": 66.70000000000073,
+    "frameGapMaxMs": 400,
+    "longFramesOver50Ms": 45,
+    "longtasks": {
+      "count": 46,
+      "over50": 45,
+      "maxMs": 463,
+      "p95Ms": 150,
+      "totalMs": 4075
+    },
+    "mutations": {
+      "addedNodes": 560,
+      "removedNodes": 406,
+      "addedImgs": 3705
+    },
+    "tilesRendered": 100,
+    "tierSummary": {
+      "thumb256": {
+        "count": 36,
+        "loadedCount": 0,
+        "meanPxRatio": 3.47,
+        "meanNat": "256x162",
+        "meanCss": "138x91"
+      },
+      "thumb128": {
+        "count": 64,
+        "loadedCount": 0,
+        "meanPxRatio": 1.67,
+        "meanNat": "128x128",
+        "meanCss": "90x90"
+      }
+    },
+    "mediaByTier": {
+      "thumb256": {
+        "count": 72,
+        "bytes": 879306,
+        "durSum": 274291.69999980927,
+        "meanDurMs": 3809.6
+      },
+      "thumb512": {
+        "count": 1,
+        "bytes": 75312,
+        "durSum": 1747.2999999523163,
+        "meanDurMs": 1747.3
+      },
+      "thumb128": {
+        "count": 157,
+        "bytes": 596056,
+        "durSum": 590793.2999982834,
+        "meanDurMs": 3763
+      }
+    },
+    "mediaTotal": 230,
+    "scrollHeight": 41927,
+    "scrolledTo": 40075
+  }
+}

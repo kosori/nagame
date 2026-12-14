@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { JobsStatusResponse } from '@nagame/api-client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { jobsStatusQueryOptions } from './api';
+import { jobsStatusQueryOptions, thumbTierForSize } from './api';
 
 type FakeQuery = {
 	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
@@ -84,5 +84,37 @@ describe('jobsStatusQueryOptions polling (#38)', () => {
 		expect(poll(query, fn, payload({ running: 1 }), 1000)).toBe(false);
 		setVisibility('visible');
 		expect(poll(query, fn, payload({ running: 1 }), 2000)).toBe(2000);
+	});
+});
+
+describe('thumbTierForSize (#47)', () => {
+	it('picks the smallest long-edge tier covering the tile box at 1x', () => {
+		// Square/portrait tiles at density 180 render ~180px long edge:
+		// thumb256 suffices (the old height-only rule served thumb512).
+		expect(thumbTierForSize(180, 180, 1)).toBe('thumb256');
+		expect(thumbTierForSize(102, 180, 1)).toBe('thumb256');
+		// Landscape at density 180 renders ~320px wide.
+		expect(thumbTierForSize(320, 180, 1)).toBe('thumb512');
+		// Square at density 320 renders 320px: thumb512, not thumb1024.
+		expect(thumbTierForSize(320, 320, 1)).toBe('thumb512');
+		// Landscape at density 320 renders ~570px wide: thumb1024.
+		expect(thumbTierForSize(570, 320, 1)).toBe('thumb1024');
+	});
+
+	it('scales by devicePixelRatio clamped to 2x', () => {
+		expect(thumbTierForSize(180, 180, 2)).toBe('thumb512');
+		expect(thumbTierForSize(320, 180, 2)).toBe('thumb1024');
+		// DPR above the 2x cap does not escalate further.
+		expect(thumbTierForSize(180, 180, 3)).toBe('thumb512');
+	});
+
+	it('boundaries are inclusive of the tier long edge', () => {
+		expect(thumbTierForSize(128, 128, 1)).toBe('thumb128');
+		expect(thumbTierForSize(129, 100, 1)).toBe('thumb256');
+		expect(thumbTierForSize(256, 256, 1)).toBe('thumb256');
+		expect(thumbTierForSize(257, 100, 1)).toBe('thumb512');
+		expect(thumbTierForSize(512, 512, 1)).toBe('thumb512');
+		expect(thumbTierForSize(513, 100, 1)).toBe('thumb1024');
+		expect(thumbTierForSize(50, 50, 1)).toBe('thumb128');
 	});
 });

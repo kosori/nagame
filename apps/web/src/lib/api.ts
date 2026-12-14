@@ -238,6 +238,7 @@ export async function createFolder(
 }
 
 export type DerivativeName =
+	| 'thumb128'
 	| 'thumb256'
 	| 'thumb512'
 	| 'thumb1024'
@@ -411,12 +412,28 @@ export function isVideoItem(
 	return (item.mime ?? '').startsWith('video/') || item.duration_ms !== null;
 }
 
-/** Gallery thumb tier for a target row height (device-ish pixel budget ~2x). */
-export function thumbTierForHeight(targetRowHeight: number): DerivativeName {
-	if (targetRowHeight <= 140) {
+/**
+ * Gallery thumb tier for one rendered tile box (#47): the smallest
+ * long-edge tier covering `max(width, height)` at the device pixel
+ * ratio (clamped to 2x). Per-tile sizing avoids serving thumb1024 to
+ * square/portrait tiles that render a few hundred CSS px.
+ */
+export function thumbTierForSize(
+	width: number,
+	height: number,
+	devicePixelRatio = 1
+): DerivativeName {
+	const dpr = Number.isFinite(devicePixelRatio)
+		? Math.min(2, Math.max(1, devicePixelRatio))
+		: 1;
+	const needed = Math.max(width, height) * dpr;
+	if (needed <= 128) {
+		return 'thumb128';
+	}
+	if (needed <= 256) {
 		return 'thumb256';
 	}
-	if (targetRowHeight <= 280) {
+	if (needed <= 512) {
 		return 'thumb512';
 	}
 	return 'thumb1024';

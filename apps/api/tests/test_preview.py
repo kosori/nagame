@@ -395,7 +395,14 @@ def test_image_derivatives_and_status_transitions(
     assert re.fullmatch(r"[0-9a-f]{16}", sidecar["phash"])
     assert meta["media"]["preview"]["palette"] == palette
     assert sorted(sidecar["derivatives"]) == sorted(
-        ["thumb256.webp", "thumb512.webp", "thumb1024.webp", "preview.webp", "preview.json"]
+        [
+            "thumb128.webp",
+            "thumb256.webp",
+            "thumb512.webp",
+            "thumb1024.webp",
+            "preview.webp",
+            "preview.json",
+        ]
     )
 
 

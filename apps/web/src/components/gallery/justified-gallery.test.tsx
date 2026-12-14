@@ -225,6 +225,7 @@ async function mountGallery(options: {
 	items?: ItemResponse[];
 	onToggleSelect?: (item: ItemResponse) => void;
 	selectedIds?: ReadonlySet<string>;
+	targetRowHeight?: number;
 }): Promise<Harness> {
 	stubLayout();
 	const rootRoute = createRootRoute();
@@ -237,7 +238,7 @@ async function mountGallery(options: {
 				items={options.items ?? ITEMS}
 				onToggleSelect={options.onToggleSelect}
 				selectedIds={options.selectedIds}
-				targetRowHeight={200}
+				targetRowHeight={options.targetRowHeight ?? 200}
 			/>
 		),
 	});
@@ -294,6 +295,63 @@ afterEach(() => {
 	Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+describe('JustifiedGallery tile thumb tier + placeholder (#47)', () => {
+	it('serves the smallest thumb tier covering the rendered tile box', async () => {
+		// Squares at containerWidth 1000 / target 200 pack 192x192 tiles:
+		// thumb256 covers them (height-only selection served thumb512).
+		const mounted = await mountGallery({});
+		const [linkA] = mounted.tileLinks();
+		expect(posterImg(linkA as HTMLElement)?.getAttribute('src')).toContain(
+			'/media/items/a/thumb256'
+		);
+	});
+
+	it('shows the ThumbHash average color, not a decoded placeholder image', async () => {
+		const mounted = await mountGallery({
+			items: [item('a', { thumbhash: '1fsDBwCIiIiHh4eHd4h4d4d4AIqHoHgI' })],
+		});
+		const [linkA] = mounted.tileLinks();
+		expect(linkA).toBeDefined();
+		expect((linkA as HTMLElement).style.backgroundColor).toBe('rgb(254, 0, 1)');
+		expect(
+			(linkA as HTMLElement).querySelector('img[aria-hidden="true"]')
+		).toBeNull();
+	});
+});
+
+describe('JustifiedGallery thumb tier fallback (#47)', () => {
+	it('walks up the tier ladder on thumb errors, then hides the thumb', async () => {
+		// 6 squares at target 96 in a 1000px container: one partial row of
+		// 96x96 tiles -> thumb128 base tier.
+		const mounted = await mountGallery({ targetRowHeight: 96 });
+		const [linkA] = mounted.tileLinks();
+		expect(posterImg(linkA as HTMLElement)?.getAttribute('src')).toContain(
+			'/media/items/a/thumb128'
+		);
+
+		const errorThumb = async (expected: string): Promise<void> => {
+			const img = posterImg(linkA as HTMLElement);
+			expect(img).not.toBeNull();
+			act(() => {
+				img?.dispatchEvent(new Event('error'));
+			});
+			await flushFrames();
+			expect(posterImg(linkA as HTMLElement)?.getAttribute('src')).toContain(
+				expected
+			);
+		};
+		await errorThumb('/thumb256');
+		await errorThumb('/thumb512');
+		await errorThumb('/thumb1024');
+		const img = posterImg(linkA as HTMLElement);
+		act(() => {
+			img?.dispatchEvent(new Event('error'));
+		});
+		await flushFrames();
+		expect(posterImg(linkA as HTMLElement)).toBeNull();
+	});
 });
 
 describe('JustifiedGallery tile tab-stops (#35)', () => {
