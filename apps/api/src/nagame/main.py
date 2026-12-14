@@ -92,6 +92,24 @@ def check_library_writable(settings: Settings) -> None:
         pass
 
 
+_ENGINES: dict[str, Engine] = {}
+
+
+def _shared_engine(database_url: str) -> Engine:
+    """One pooled engine per database URL per process.
+
+    Test suites build many apps (TestClient per test module); without
+    sharing, each app's pool strands up to ~15 connections and the
+    suite exhausts Postgres max_connections mid-run. Production
+    creates one app, so sharing is a no-op there.
+    """
+    engine = _ENGINES.get(database_url)
+    if engine is None:
+        engine = create_engine(database_url)
+        _ENGINES[database_url] = engine
+    return engine
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the app. No DB connection, no engine at import or startup."""
     resolved = settings if settings is not None else Settings()
@@ -110,7 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="nagame", lifespan=lifespan, docs_url=None)
     app.state.settings = resolved
     # Engine/sessionmaker creation never connects (no-DB export stays valid).
-    engine: Engine = create_engine(resolved.database_url)
+    engine: Engine = _shared_engine(resolved.database_url)
     app.state.engine = engine
     app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
     app.include_router(auth_router)
