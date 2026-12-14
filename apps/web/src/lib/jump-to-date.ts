@@ -76,11 +76,15 @@ export type JumpResolveResult =
 
 /**
  * Plan the one-off resolve query for a jump: the CURRENT search AST
- * (active filters incl. the `after` filter and folder scope) plus a
- * `date_added gte <UTC start of the picked local date>` cond, sorted
+ * (active filters and folder scope, EXCLUDING the `after` filter) plus
+ * a `date_added gte <UTC start of the picked local date>` cond, sorted
  * `created_asc` limit 1 — so the server itself returns the first Item
  * at/after the picked date under the active filters, no paging needed
- * to resolve.
+ * to resolve. The `after` filter is excluded correct-by-construction:
+ * its date-only value is interpreted server-side as 00:00Z, which east
+ * of UTC is AFTER local midnight and would filter out Items that fall
+ * on the picked local date; the local-midnight bound alone is the
+ * jump's intent.
  *
  * Created/imported coincidence (documented assumption, #36): the jump
  * targets the `created_at` sort column, but the only date field the
@@ -106,7 +110,7 @@ export function planJumpResolve(
 	if (!bounds) {
 		return { ok: false, reason: 'invalid-date' };
 	}
-	const ast = buildQueryAST(search);
+	const ast = buildQueryAST({ ...search, after: undefined });
 	return {
 		ok: true,
 		plan: {
@@ -178,6 +182,7 @@ export async function pageUntilJumpTarget(args: {
 	}
 	const maxPages = args.maxPages ?? JUMP_MAX_PAGES;
 	let fetched = 0;
+	let lastHasNextPage: boolean | null = null;
 	while (fetched < maxPages) {
 		fetched += 1;
 		if (args.isCancelled()) {
@@ -191,9 +196,15 @@ export async function pageUntilJumpTarget(args: {
 		if (page.itemIds.includes(args.targetId)) {
 			return 'found';
 		}
+		lastHasNextPage = page.hasNextPage;
 		if (!page.hasNextPage) {
 			return 'exhausted';
 		}
 	}
-	return args.isCancelled() ? 'cancelled' : 'cap';
+	if (args.isCancelled()) {
+		return 'cancelled';
+	}
+	// Cap only when another page existed at the cap; a final page with
+	// no next page already returned 'exhausted' inside the loop.
+	return lastHasNextPage === false ? 'exhausted' : 'cap';
 }

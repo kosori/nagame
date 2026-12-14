@@ -89,7 +89,12 @@ function isStaticAsset(pathname) {
 async function handleNavigate(event) {
 	try {
 		const response = await fetch(event.request);
-		if (response.ok) {
+		// Cache only HTML shells: a non-HTML document response (or an
+		// API JSON body) must never poison the INDEX_URL cache entry.
+		if (
+			response.ok &&
+			(response.headers.get('content-type') || '').includes('text/html')
+		) {
 			const cache = await caches.open(CACHE_NAME);
 			event.waitUntil(cache.put(INDEX_URL, response.clone()));
 		}

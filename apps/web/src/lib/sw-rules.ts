@@ -35,6 +35,18 @@ export const SW_DENIED_PREFIXES: readonly string[] = [
 	'/s/',
 ];
 
+/**
+ * True when a navigation response may be cached as the shell: only
+ * HTML documents. A denied-prefix SPA route (e.g. /items/<id>) still
+ * qualifies — Caddy serves the HTML shell there — while JSON/API
+ * responses never poison the INDEX_URL cache entry.
+ */
+export function shouldCacheNavigationResponse(
+	contentType: string | null | undefined
+): boolean {
+	return (contentType ?? '').includes('text/html');
+}
+
 /** What the SW does with one same-origin GET request. */
 export type SwDecision = 'bypass' | 'navigate' | 'static' | 'other';
 

@@ -224,6 +224,7 @@ async function mountGallery(options: {
 	gallerySearch?: RawLibrarySearch;
 	items?: ItemResponse[];
 	onToggleSelect?: (item: ItemResponse) => void;
+	onUserScroll?: () => void;
 	selectedIds?: ReadonlySet<string>;
 	targetRowHeight?: number;
 }): Promise<Harness> {
@@ -237,6 +238,7 @@ async function mountGallery(options: {
 				gallerySearch={options.gallerySearch}
 				items={options.items ?? ITEMS}
 				onToggleSelect={options.onToggleSelect}
+				onUserScroll={options.onUserScroll}
 				selectedIds={options.selectedIds}
 				targetRowHeight={options.targetRowHeight ?? 200}
 			/>
@@ -441,6 +443,35 @@ describe('JustifiedGallery tile tab-stops (#35)', () => {
 			gallerySearch?: RawLibrarySearch;
 		};
 		expect(state.gallerySearch).toEqual(gallerySearch);
+	});
+
+	it('touchmove and pointerdown on the scroller cancel a jump', async () => {
+		const onUserScroll = vi.fn();
+		const mounted = await mountGallery({ onUserScroll });
+		const scroller =
+			mounted.container.querySelector<HTMLElement>('.overflow-y-auto');
+		expect(scroller).not.toBeNull();
+		act(() => {
+			scroller?.dispatchEvent(new Event('touchmove', { bubbles: true }));
+		});
+		expect(onUserScroll).toHaveBeenCalledTimes(1);
+		act(() => {
+			scroller?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+		});
+		expect(onUserScroll).toHaveBeenCalledTimes(2);
+	});
+
+	it('Space is ignored with modifiers and in contenteditable (x parity)', async () => {
+		const mounted = await mountGallery({ onToggleSelect: vi.fn() });
+		const linkB = mounted.tileLinks()[1] as HTMLElement;
+		await focusElement(linkB);
+		keydown(linkB, ' ', { ctrlKey: true });
+		await flushFrames();
+		expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+		linkB.setAttribute('contenteditable', 'true');
+		keydown(linkB, ' ');
+		await flushFrames();
+		expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
 	});
 
 	it('Space still opens QuickLook for the focused tile', async () => {

@@ -82,10 +82,11 @@ describe('planJumpResolve / resolveJumpTarget', () => {
 			op: 'is',
 			value: 'image',
 		});
-		// The existing after FILTER (imported_at) stays, AND the jump bound
-		// (picked local date as a UTC instant) is added on top — jumping
-		// itself never writes the after param.
-		expect(result.plan.query.all).toContainEqual({
+		// The after FILTER (date-only, server 00:00Z) is EXCLUDED from the
+		// resolve AST: only the jump bound (picked local date as a UTC
+		// instant) applies — east of UTC its 00:00Z bound would filter
+		// out items that are on the picked local date.
+		expect(result.plan.query.all).not.toContainEqual({
 			field: 'date_added',
 			op: 'gte',
 			value: '2026-02-01',
@@ -95,6 +96,24 @@ describe('planJumpResolve / resolveJumpTarget', () => {
 			op: 'gte',
 			value: '2026-02-01T06:00:00.000Z',
 		});
+	});
+
+	it('UTC+14: resolve bound is local midnight, not the after 00:00Z bound', () => {
+		const search = parseLibrarySearch({
+			sort: 'created_asc',
+			after: '2026-02-01',
+		});
+		const result = planJumpResolve(search, '2026-02-01', () => -840);
+		expect(result.ok).toBe(true);
+		if (!result.ok) {
+			throw new Error('unreachable');
+		}
+		const bounds = result.plan.query.all.filter(
+			(cond) => cond.field === 'date_added'
+		);
+		expect(bounds).toEqual([
+			{ field: 'date_added', op: 'gte', value: '2026-01-31T10:00:00.000Z' },
+		]);
 	});
 
 	it('plan preserves folder subtree scope from the active search', () => {
@@ -274,6 +293,24 @@ describe('pageUntilJumpTarget', () => {
 			})
 		).resolves.toBe('cancelled');
 		expect(fetchNextPage).toHaveBeenCalledTimes(1);
+	});
+
+	it('exhausted (not cap) when the last allowed page has no next page', async () => {
+		const pages = [
+			{ hasNextPage: true, itemIds: ['a'] },
+			{ hasNextPage: false, itemIds: ['b'] },
+		];
+		const fetchNextPage = vi.fn(
+			async () => pages.shift() as (typeof pages)[number]
+		);
+		await expect(
+			pageUntilJumpTarget({
+				targetId: 'target',
+				fetchNextPage,
+				isCancelled: () => false,
+				maxPages: 2,
+			})
+		).resolves.toBe('exhausted');
 	});
 
 	it('cap when maxPages fetches pass without finding the target', async () => {
