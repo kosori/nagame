@@ -377,7 +377,7 @@ def test_image_derivatives_and_status_transitions(
     item_dir = item_dir_for(library_path, row["sha256"], item_id)
     assert (item_dir / "original.jpg").read_bytes() == original_hash  # never rewritten
 
-    for tier, expected_long in ((256, 256), (512, 512), (1024, 1024)):
+    for tier, expected_long in ((128, 128), (256, 256), (512, 512), (1024, 1024)):
         size = derivative_dims(item_dir / f"thumb{tier}.webp")
         assert max(size) == expected_long
     assert max(derivative_dims(item_dir / "preview.webp")) == 1200  # no upscale past original
@@ -954,3 +954,110 @@ def test_scanned_pdf_without_text_degrades_silently(
     row = item_row(migrated_engine, item_id)
     item_dir = item_dir_for(library_path, row["sha256"], item_id)
     assert (item_dir / "ai" / "pdf_text.txt").read_text() == ""
+
+
+def _meta_seq(engine: Engine, item_id: str) -> int:
+    """DB projection meta_seq for one Item."""
+    with engine.connect() as conn:
+        seq = conn.execute(select(items.c.meta_seq).where(items.c.id == item_id)).scalar()
+    return int(seq or 0)
+
+
+def _make_legacy_item(engine: Engine, library: Path, tmp_path: Path, name: str) -> tuple[str, Path]:
+    """Preview-done image with thumb128 removed and unlisted (pre-#47 shape)."""
+    src = tmp_path / f"{name}.jpg"
+    # Vary the color so same-name fixtures never dedupe to one SHA.
+    tint = (sum(name.encode()) * 37) % 200 + 20
+    gradient_image((800, 600), (tint, 30, 30)).save(src, quality=90)
+    item_id = ingest_file(engine, library, src)
+    assert drain(engine, library)["state"] == "done"
+    row = item_row(engine, item_id)
+    item_dir = item_dir_for(library, row["sha256"], item_id)
+    (item_dir / "thumb128.webp").unlink()
+    sidecar = json.loads((item_dir / "preview.json").read_text())
+    sidecar["derivatives"] = [d for d in sidecar["derivatives"] if d != "thumb128.webp"]
+    (item_dir / "preview.json").write_text(json.dumps(sidecar))
+    meta = json.loads((item_dir / "meta.json").read_text())
+    meta["media"]["preview"]["derivatives"] = [
+        d for d in meta["media"]["preview"]["derivatives"] if d != "thumb128.webp"
+    ]
+    (item_dir / "meta.json").write_text(json.dumps(meta))
+    return item_id, item_dir
+
+
+def test_backfill_thumbs_creates_thumb128_for_legacy_item_and_is_idempotent(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """Legacy (no thumb128) -> resized from thumb256, inventories updated; 2nd run no-op."""
+    from nagame.preview import backfill_thumbs
+
+    item_id, item_dir = _make_legacy_item(migrated_engine, library_path, tmp_path, "legacy")
+    seq_before = _meta_seq(migrated_engine, item_id)
+
+    result = backfill_thumbs(migrated_engine, library_path, item_id=item_id)
+    assert result.errors == []
+    assert (result.scanned, result.updated, result.unchanged) == (1, 1, 0)
+    assert derivative_dims(item_dir / "thumb128.webp")[0] == 128
+    assert max(derivative_dims(item_dir / "thumb128.webp")) == 128
+
+    sidecar = json.loads((item_dir / "preview.json").read_text())
+    assert "thumb128.webp" in sidecar["derivatives"]
+    meta = json.loads((item_dir / "meta.json").read_text())
+    assert "thumb128.webp" in meta["media"]["preview"]["derivatives"]
+    assert _meta_seq(migrated_engine, item_id) == seq_before + 1
+
+    second = backfill_thumbs(migrated_engine, library_path, item_id=item_id)
+    assert (second.scanned, second.updated, second.unchanged) == (1, 0, 1)
+    assert second.errors == []
+    assert _meta_seq(migrated_engine, item_id) == seq_before + 1  # idempotent: no bump
+
+
+def test_backfill_thumbs_skips_svg_and_reports_per_item_errors(
+    migrated_engine: Engine, library_path: Path, tmp_path: Path
+) -> None:
+    """SVG (no raster source) skips cleanly; corrupt thumb256 errors without aborting."""
+    from nagame.preview import backfill_thumbs
+
+    svg_src = tmp_path / "icon.svg"
+    svg_src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80">'
+        '<rect width="100" height="80" fill="#2f6fed"/></svg>'
+    )
+    ingest_file(migrated_engine, library_path, svg_src)
+    assert drain(migrated_engine, library_path)["state"] == "done"
+
+    bad_id, bad_dir = _make_legacy_item(migrated_engine, library_path, tmp_path, "bad")
+    (bad_dir / "thumb256.webp").write_bytes(b"not a webp")
+    good_id, good_dir = _make_legacy_item(migrated_engine, library_path, tmp_path, "good")
+
+    result = backfill_thumbs(migrated_engine, library_path)
+    assert result.scanned == 3
+    assert result.skipped_no_source == 1  # the SVG item
+    assert result.updated == 1  # the good legacy item still processed
+    assert (good_dir / "thumb128.webp").is_file()
+    assert result.errors and any(bad_id in e for e in result.errors)
+    assert not (bad_dir / "thumb128.webp").exists()
+
+
+def test_backfill_thumbs_cli_verb_and_unknown_item(
+    migrated_engine: Engine,
+    library_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`nagame backfill-thumbs --item-id` prints JSON counts; unknown id exits 1."""
+    from nagame.cli import main as cli_main
+
+    item_id, item_dir = _make_legacy_item(migrated_engine, library_path, tmp_path, "cli")
+    monkeypatch.setenv("DATABASE_URL", migrated_engine.url.render_as_string(hide_password=False))
+    monkeypatch.setenv("LIBRARY_PATH", str(library_path))
+
+    assert cli_main(["backfill-thumbs", "--item-id", item_id]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["updated"] == 1 and payload["errors"] == []
+    assert (item_dir / "thumb128.webp").is_file()
+
+    assert cli_main(["backfill-thumbs", "--item-id", "01NOPEITEMID000000000000"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["updated"] == 0 and payload["errors"]

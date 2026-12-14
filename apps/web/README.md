@@ -56,7 +56,7 @@ row heights from container width (full rows span the width exactly; the
 last row keeps the target height). Rows render through a 1-D TanStack
 Virtual virtualizer — deliberately **not** masonry `lanes`. Tiles are
 aspect-ratio boxes with ThumbHash placeholders (no layout shift) and
-lazy derivative loading (`/media/items/{id}/{thumb256|thumb512|thumb1024}`,
+lazy derivative loading (`/media/items/{id}/{thumb128|thumb256|thumb512|thumb1024}`,
 chosen by density tier).
 
 Density (slider) and container resize repack rows. The anchor is the
@@ -69,7 +69,7 @@ Keyboard: roving tabindex with arrow/Home/End/Page movement
 ## Media endpoints (backend, #11)
 
 `GET /media/items/{item_id}/{derivative}` — read-scope (session cookie
-or `read` Bearer), derivatives `thumb256/512/1024`, `preview`, `poster`,
+or `read` Bearer), derivatives `thumb128/256/512/1024`, `preview`, `poster`,
 `sprite`, `svg` (sanitized). Responses: `Cache-Control: private,
 max-age=31536000, immutable` (content addressed by SHA-256),
 `X-Content-Type-Options: nosniff`, ETag with the hash; SVG additionally

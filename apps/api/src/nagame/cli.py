@@ -2,6 +2,7 @@
 
 Commands: import [--dry-run] [path], rebuild-index, verify [--repair],
 rewrite-meta, watch [--once], backfill-histograms [--limit N] [--item-id ID],
+backfill-thumbs [--limit N] [--item-id ID],
 create-owner, reset-password. Exit code 1 when
 the operation reports errors. Auth passwords are only ever prompted for
 (getpass, typed twice) — never accepted from argv or environment, and there
@@ -146,6 +147,13 @@ def main(argv: list[str] | None = None) -> int:
     p_backfill.add_argument("--limit", type=int, default=None, help="max Items to scan")
     p_backfill.add_argument("--item-id", default=None, help="single Item to backfill")
 
+    p_thumbs = sub.add_parser(
+        "backfill-thumbs",
+        help="derive missing thumb128.webp tiers from existing thumb256 files",
+    )
+    p_thumbs.add_argument("--limit", type=int, default=None, help="max Items to scan")
+    p_thumbs.add_argument("--item-id", default=None, help="single Item to backfill")
+
     sub.add_parser("create-owner", help="provision the single Owner (interactive)")
     sub.add_parser("reset-password", help="reset a password (interactive, shell-only)")
 
@@ -211,6 +219,17 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             result = backfill_histograms(engine, library, limit=args.limit, item_id=args.item_id)
+        except ValueError as exc:
+            _print({"error": "backfill_rejected", "detail": str(exc)})
+            return 1
+        _print(result.to_dict())
+        return 1 if result.errors else 0
+
+    if args.command == "backfill-thumbs":
+        from nagame.preview import backfill_thumbs
+
+        try:
+            result = backfill_thumbs(engine, library, limit=args.limit, item_id=args.item_id)
         except ValueError as exc:
             _print({"error": "backfill_rejected", "detail": str(exc)})
             return 1
