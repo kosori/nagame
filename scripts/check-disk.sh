@@ -89,9 +89,16 @@ else
   if [ -n "${NAGAME_DISKZ_TOKEN:-}" ]; then
     curl_auth=(-H "Authorization: Bearer ${NAGAME_DISKZ_TOKEN}")
   fi
-  response="$(curl -s -w '\n%{http_code}' "${curl_auth[@]}" "${BASE_URL}/diskz")"
+  if ! response="$(curl -s -w '\n%{http_code}' "${curl_auth[@]}" "${BASE_URL}/diskz")"; then
+    echo "[check-disk] probe unreachable: curl ${BASE_URL}/diskz failed" >&2
+    exit 2
+  fi
   code="$(tail -n1 <<<"$response")"
   body="$(sed '$d' <<<"$response")"
+  if [ -z "$code" ] || [ -z "$body" ] || [ "$code" = "000" ]; then
+    echo "[check-disk] probe unreachable: empty response from ${BASE_URL}/diskz" >&2
+    exit 2
+  fi
   echo "[check-disk] GET ${BASE_URL}/diskz -> HTTP $code $body"
 fi
 
