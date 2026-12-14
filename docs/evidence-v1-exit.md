@@ -502,3 +502,163 @@ DATABASE_URL=postgresql+psycopg://nagame:change-me@127.0.0.1:55553/nagame_test_o
 BASE_URL=http://127.0.0.1:4173 NAGAME_USER=<owner> NAGAME_PASS=<pass> \
   bun apps/web/bench/scroll-bench.mjs --density 96 --seconds 30
 ```
+
+## Addendum 2026-12-14 (#47, O8c) — scroll perf investigation + optimization
+
+O8b record above preserved unchanged (FAIL, tag held). This ticket
+profiles the reproduced scroll failures with derivatives present,
+fixes the indicted causes in product code, and re-measures at 3k
+(iteration) then 10k (final confirm, seed-46 corpus extended by
+append-generating indices 3000–9999 + sample-gated drain).
+Scratch lived in the worktree (`.audit-o8c/`, local-excluded) with a
+disposable pgvector container (`nagame-pg-o8c`, port 55563) —
+removed after. Raw JSON (33 KB): `docs/evidence-o8c/`. Serving as
+in O8/O8b: production build via `vite preview` :4173 proxying to
+scratch uvicorn :8000 (prod-compose Caddy caveat unchanged).
+
+**Load preconditions (honest label):** the host was not alone
+(other sessions' build/test storms saturated the 2 cores for long
+stretches, loadavg₁ 8–15; quiet windows load₁ ~1.5–4). Every run
+records start loadavg; hot runs are labelled. The 10k drain was
+storm-paced at 0.25–0.40 items/s for ~50 min, then completed at
+~1.47 items/s on a quiet host (resumed after the first session
+died at 6991/10000). Append-batch sample gate (100 distinct,
+load₁ 4.5→7.9 under tenant load): mean 2.443 s → sequential ETA
+4.68 h for the remaining 6900, above the 4 h precedent bound;
+proceeded on 2 workers at measured aggregate throughput
+(1.9× solo at 3k) — deviation recorded, not hidden.
+
+| Gate (#47) | Verdict |
+| --- | --- |
+| Profile indictment w/ numbers | **DONE** — below |
+| Fixes landed, no regressions | **DONE** — commit `78c8113`; gates below |
+| Scroll @3k (96/180/320) | **PASS** all densities (final code) |
+| Scroll @10k final confirm | **FAIL @96** (p95/long); PASS @180/@320 |
+| Deep anchor Δ≤1 @10k (all pages loaded) | **PASS** — drift 0 all steps |
+
+### Corpus
+
+3k (seed 46): generated 3000 (238.7 s), imported via
+`execute_import` (64.4 s, errors [], sweep 3000/3000). Sample
+gate: 100 attempts, zero retries, mean 1.458 s → sequential ETA
+1.215 h < 4 h. Drain 2× worker: 3000/3000 done, all tiers present.
+10k extension: append-generated 7000 (742 s), imported (490 s,
+7000 new / 3000 duplicates / 0 errors, DB 10,000), drained to
+10000/10000 done with thumb128/thumb512/preview present
+10000/10000. (The first 3000 got thumb128 via a scratch backfill
+using the product's own `preview_child._resized`; the 7000 were
+generated natively by the patched pipeline.)
+
+### Profile indictment (BEFORE, 3k, derivatives present)
+
+Stock BEFORE (base 68e1477): 96 p95 83.3 ms/long 7.6%, 180
+83.3/13.9%, 320 66.7/7.7% — replicating O8b at 3k. Instrumented
+passes + microbench indict:
+
+1. **ThumbHash JS decode per tile mount** — `thumbhashDataUrl`
+   (atob + DCT→PNG dataURL) **0.52 ms/op** uncontended vs
+   header-only average-RGBA **0.0004 ms/op**. ~2000 tile mounts
+   per 15 s pass at every density (2 `<img>` each incl.
+   placeholder); at 96 a bench jump mounts ~65–110 tiles, so
+   decode alone ≈35–70 ms/jump frame.
+2. **Thumb-tier pixel overshoot** — height-only tier choice:
+   natural px / CSS px measured **5.8× @96, 6.6× @180,
+   11.0× @320** (143 KB/tile fetched @320).
+3. **React render churn** — `GalleryTile` unmemoized (whole
+   subtree re-rendered per scroll frame) plus a per-tile
+   `loaded`-state fade re-render. Longtasks blocked 44% of
+   15 s passes @96/@180 (max 576 ms); CDP trace tops are
+   FunctionCall/EventDispatch (React commits), layout/paint minor.
+4. **Anchor capture after DOM clamp** — 320→96 at 50% depth:
+   scrollTop 126,809 → **3,842** (top idx 1521→361; 3,842 ≈
+   12.4% of new height = anchor of the already-clamped
+   scrollTop). The passive effect read live `scrollTop` after
+   the browser clamped it to the shrunken content. Lib math
+   was correct; capture timing was the bug.
+
+### Fixes (commit `78c8113`, TDD)
+
+- ThumbHash placeholder = **average color** (header-only decode)
+  as the tile Link background — no DCT/PNG/one less `<img>` per
+  tile. Tradeoff: solid color behind the thumb, visible only
+  until the local thumb paints.
+- `thumbTierForSize(w,h,dpr)` per tile box (≤2× DPR clamp) +
+  new backend **`thumb128`** long-edge tier with upward
+  fallback chain on 404 (older libraries still serve thumbs).
+  @96 px overshoot: 5.8× → 1.6× (thumb128 tiles) / 3.2× (256).
+- `React.memo` tile; drop loaded-fade state/transition; tile
+  box merged into Link (−2 DOM nodes/tile); overscan 3→1.
+- Anchor: track `scrollTop` on scroll events; restore in
+  `useLayoutEffect` from the pre-change position.
+- Measured and NOT kept: row CSS containment, `fetchPriority=
+  "low"`, overscan 0, page limit 500 (all ≤ noise or worse @10k/96).
+
+### Re-measure
+
+3k final code (stock harness): 96 p95 **49.9**/long **3.3%**
+(load₁ 6.70), 180 **33.4/1.3%** (8.84), 320 **33.4/1.8%** (9.77)
+— PASS all. Round-1 code still failed @96 (66.7/7.7%).
+
+**10k final confirm** (primary runs; bars median ≤17, p95 ≤50,
+long ≤5%):
+
+| Density | Median | p95 | Long | Start load₁ | Verdict |
+| ------- | ------ | --- | ---- | ----------- | ------- |
+| 96 | 16.7 ms | **66.6 ms** | **85/1265 (6.7%)** | 3.78 | **FAIL** |
+| 180 | 16.7 ms | 50.0 ms | 38/1282 (3.0%) | 6.03 | PASS |
+| 320 | 16.7 ms | 33.4 ms | 27/1484 (1.8%) | 7.61 | PASS |
+
+96 retries (loads 3.1–6.4): p95 66.6 in 5/6 runs (50.1 once),
+long 5.6–7.1% in all — robust FAIL, not a load flake. Exonerated
+by experiment at 10k/96: packRows repack (0.54 ms measured),
+page size (500 worse: 83.4/15.8%), overscan 0/1/3 (no diff),
+fetchPriority (no diff), HTTP-cache warmth (profile is
+temp-per-spawn; media counts equal across back-to-back runs).
+
+Deep anchor @10k (scrollHeight @180 331,881, all pages loaded,
+parked 50%): 180→320 drift 0, **320→96 drift 0** (416,858 →
+53,426 — the step that collapsed pre-fix), 96→180 drift 0.
+**Anchor gate PASS.**
+
+### Gates
+
+`mise run check` on the exact committed tree (`78c8113`):
+pins/gen-api/ruff/pyright/check-types/vitest-full green;
+pytest 364 passed with the **same 5 `test_logging` failures
+reproduced at base 68e1477** (full-suite-only; pass standalone);
+ultracite red only on 13 pre-existing docs files at base
+(unmodified here; this ticket's files clean). E2E golden paths
+(`mise run e2e`, own disposable DB): **5 passed**.
+
+### Root cause (remaining @10k/96) + follow-ups
+
+At 96 the bench jump mounts ~65–100 tiles/frame; at 10k the
+same-host API+Postgres serving those tiles (100 search appends
++ ~10k media requests, each with auth + item DB lookups in a
+single uvicorn worker) saturates the 2 cores alongside Chromium
+(media server durations ~130 ms mean under bench load), stretching
+burst frames to 4 vsyncs (66.6 ms) with long share 5.6–7.1%. The
+delta vs 3k (PASS) is corpus-scale server/pagination load on the
+same cores, not tile code (all tile-side experiments above were
+neutral at 10k). Follow-ups for the orchestrator to file:
+(a) re-measure via prod compose (Caddy HTTP/2 + api/worker/db
+containers) to bound the vite-preview+uvicorn same-host effect —
+the O8b (c) caveat, still open;
+(b) cheaper media serving under scroll load (e.g. short-TTL
+in-process cache for the per-request session/item lookups —
+security-sensitive, needs care) or direct static derivative
+serving in compose;
+(c) if still failing on a quiet host via compose: function-name
+trace of append commits + pagination prefetch distance tuning.
+
+**Verdict vs bars @10k (median ≤17 ms; p95 ≤50 ms; long ≤5%;
+anchor Δ≤1): FAIL — 96 density breaches p95 + long-frame share
+in all runs; 180/320 and anchor pass. Scroll tag gate FAIL,
+tag stays held.** The landed fixes are real (3k PASS all
+densities; anchor collapse fixed at full depth; BEFORE→AFTER
+@96 p95 83→50 ms at 3k) but do not clear the 10k/96 bar on this
+host/serving shape. Reproduction: extend corpus per O8b §5 shape
+with `decodable_corpus.py` (+append indices 3000–9999), drain
+2× worker, then `bun apps/web/bench/scroll-bench.mjs` per density
+against prod build + vite preview (scratch DB/container removed
+after this run; regenerate per reproduction).

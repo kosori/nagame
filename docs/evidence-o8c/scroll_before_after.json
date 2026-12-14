@@ -1,0 +1,284 @@
+{
+  "note": "Stock harness apps/web/bench/scroll-bench.mjs, vite preview :4173 prod build, scratch API :8000, 3k decodable corpus seed 46. before=base 68e1477; after_r1=thumbhash-avg+memo+tier-per-tile+anchor (overscan 3); after_final=+thumb128+Link-merge+overscan 1.",
+  "before": {
+    "96": {
+      "density": 96,
+      "hostLoadavg": "6.68 6.88 5.39",
+      "frames": 1075,
+      "seconds": 27.9,
+      "medianMs": 16.7,
+      "p95Ms": 83.4,
+      "longFrames": 82,
+      "longPct": 7.6,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "180": {
+      "density": 180,
+      "hostLoadavg": "9.52 7.55 5.68",
+      "frames": 907,
+      "seconds": 26.6,
+      "medianMs": 16.7,
+      "p95Ms": 83.3,
+      "longFrames": 126,
+      "longPct": 13.9,
+      "scrollHeight": 95116,
+      "scrolledTo": 94332
+    },
+    "320": {
+      "density": 320,
+      "hostLoadavg": "10.84 8.08 5.92",
+      "frames": 1084,
+      "seconds": 30.0,
+      "medianMs": 16.7,
+      "p95Ms": 66.7,
+      "longFrames": 84,
+      "longPct": 7.7,
+      "scrollHeight": 250815,
+      "scrolledTo": 241864
+    }
+  },
+  "after_r1": {
+    "96": {
+      "density": 96,
+      "hostLoadavg": "3.94 7.31 6.82",
+      "frames": 595,
+      "seconds": 14.2,
+      "medianMs": 16.7,
+      "p95Ms": 66.7,
+      "longFrames": 46,
+      "longPct": 7.7,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "180": {
+      "density": 180,
+      "hostLoadavg": "2.97 6.20 6.47",
+      "frames": 838,
+      "seconds": 20.1,
+      "medianMs": 16.7,
+      "p95Ms": 50.1,
+      "longFrames": 44,
+      "longPct": 5.3,
+      "scrollHeight": 95116,
+      "scrolledTo": 94332
+    },
+    "320": {
+      "density": 320,
+      "hostLoadavg": "5.58 6.57 6.59",
+      "frames": 1020,
+      "seconds": 22.4,
+      "medianMs": 16.7,
+      "p95Ms": 49.9,
+      "longFrames": 32,
+      "longPct": 3.1,
+      "scrollHeight": 250815,
+      "scrolledTo": 250031
+    }
+  },
+  "after_final": {
+    "96": {
+      "density": 96,
+      "hostLoadavg": "6.70 5.47 5.93",
+      "frames": 1027,
+      "seconds": 20.6,
+      "medianMs": 16.7,
+      "p95Ms": 49.9,
+      "longFrames": 34,
+      "longPct": 3.3,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "180": {
+      "density": 180,
+      "hostLoadavg": "8.84 6.13 6.13",
+      "frames": 1063,
+      "seconds": 20.8,
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "longFrames": 14,
+      "longPct": 1.3,
+      "scrollHeight": 95116,
+      "scrolledTo": 94332
+    },
+    "320": {
+      "density": 320,
+      "hostLoadavg": "9.77 6.58 6.28",
+      "frames": 1261,
+      "seconds": 25.2,
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "longFrames": 23,
+      "longPct": 1.8,
+      "scrollHeight": 250815,
+      "scrolledTo": 250031
+    }
+  },
+  "experiments_96": {
+    "overscan1_alone": {
+      "density": 96,
+      "hostLoadavg": "4.18 5.96 6.39",
+      "frames": 654,
+      "seconds": 14.7,
+      "medianMs": 16.7,
+      "p95Ms": 66.6,
+      "longFrames": 45,
+      "longPct": 6.9,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "row_containment": {
+      "density": 96,
+      "hostLoadavg": "7.22 6.51 6.55",
+      "frames": 876,
+      "seconds": 22.1,
+      "medianMs": 16.7,
+      "p95Ms": 83.3,
+      "longFrames": 62,
+      "longPct": 7.1,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "dom_merge": {
+      "density": 96,
+      "hostLoadavg": "5.30 6.21 6.46",
+      "frames": 726,
+      "seconds": 17.5,
+      "medianMs": 16.7,
+      "p95Ms": 66.7,
+      "longFrames": 48,
+      "longPct": 6.6,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    },
+    "thumb128_before_overscan1": {
+      "density": 96,
+      "hostLoadavg": "5.10 5.01 5.81",
+      "frames": 791,
+      "seconds": 17.9,
+      "medianMs": 16.7,
+      "p95Ms": 66.6,
+      "longFrames": 44,
+      "longPct": 5.6,
+      "scrollHeight": 31935,
+      "scrolledTo": 31151
+    }
+  },
+  "final_confirm_10k": {
+    "note": "Same harness/build/serving as 3k runs; corpus extended seed-46 to 10000 (append 7000, sample-gated drain complete 10000/10000). Primary runs first; retries/experiments after. p95<=50 and long<=5% are the bars.",
+    "96_primary": {
+      "density": 96,
+      "hostLoadavg": "3.78 3.27 3.13",
+      "frames": 1265,
+      "seconds": 30.0,
+      "medianMs": 16.7,
+      "p95Ms": 66.6,
+      "longFrames": 85,
+      "longPct": 6.7,
+      "scrollHeight": 87387,
+      "scrolledTo": 86603
+    },
+    "180_primary": {
+      "density": 180,
+      "hostLoadavg": "6.03 4.00 3.38",
+      "frames": 1282,
+      "seconds": 30.0,
+      "medianMs": 16.7,
+      "p95Ms": 50,
+      "longFrames": 38,
+      "longPct": 3.0,
+      "scrollHeight": 245772,
+      "scrolledTo": 244988
+    },
+    "320_primary": {
+      "density": 320,
+      "hostLoadavg": "7.61 4.62 3.62",
+      "frames": 1484,
+      "seconds": 30.0,
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "longFrames": 27,
+      "longPct": 1.8,
+      "scrollHeight": 519748,
+      "scrolledTo": 518964
+    },
+    "96_retries": [
+      {
+        "density": 96,
+        "hostLoadavg": "3.86 4.22 3.64",
+        "frames": 1268,
+        "seconds": 30.0,
+        "medianMs": 16.7,
+        "p95Ms": 66.6,
+        "longFrames": 84,
+        "longPct": 6.6,
+        "scrollHeight": 100092,
+        "scrolledTo": 99308
+      },
+      {
+        "density": 96,
+        "hostLoadavg": "4.38 4.54 3.85",
+        "frames": 1260,
+        "seconds": 30.0,
+        "medianMs": 16.7,
+        "p95Ms": 50.1,
+        "longFrames": 70,
+        "longPct": 5.6,
+        "scrollHeight": 96975,
+        "scrolledTo": 96191
+      },
+      {
+        "density": 96,
+        "hostLoadavg": "6.42 5.04 4.05",
+        "frames": 1278,
+        "seconds": 30.1,
+        "medianMs": 16.7,
+        "p95Ms": 66.6,
+        "longFrames": 87,
+        "longPct": 6.8,
+        "scrollHeight": 100092,
+        "scrolledTo": 99308
+      }
+    ],
+    "experiments_96_rejected": {
+      "page_limit_500": {
+        "density": 96,
+        "hostLoadavg": "4.74 4.53 3.79",
+        "frames": 863,
+        "seconds": 26.2,
+        "medianMs": 16.7,
+        "p95Ms": 83.4,
+        "longFrames": 136,
+        "longPct": 15.8,
+        "scrollHeight": 106511,
+        "scrolledTo": 105727
+      },
+      "overscan_0": {
+        "density": 96,
+        "hostLoadavg": "3.97 4.51 3.97",
+        "frames": 1248,
+        "seconds": 30.0,
+        "medianMs": 16.7,
+        "p95Ms": 66.6,
+        "longFrames": 83,
+        "longPct": 6.7,
+        "scrollHeight": 100092,
+        "scrolledTo": 99308
+      },
+      "fetchpriority_low": {
+        "density": 96,
+        "hostLoadavg": "3.06 4.18 3.92",
+        "frames": 1220,
+        "seconds": 30.0,
+        "medianMs": 16.7,
+        "p95Ms": 66.6,
+        "longFrames": 87,
+        "longPct": 7.1,
+        "scrollHeight": 94797,
+        "scrolledTo": 94013
+      },
+      "packrows_repack_ms_10k_96": 0.54,
+      "browser_profile": "temp-per-spawn (media request counts equal across back-to-back runs) \u2014 every run cold HTTP"
+    }
+  }
+}

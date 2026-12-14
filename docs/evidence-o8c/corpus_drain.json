@@ -1,0 +1,125 @@
+{
+  "corpus_3k": {
+    "generated": {
+      "generated_files": 3000,
+      "by_format": {
+        "png": 723,
+        "jpg": 2277
+      },
+      "by_orientation": {
+        "landscape": 1758,
+        "portrait": 954,
+        "square": 288
+      },
+      "total_bytes": 1280096133,
+      "size_kb_min": 165.3,
+      "size_kb_mean": 416.7,
+      "size_kb_max": 801.9,
+      "files_in_200_800kb_band": 2978,
+      "seconds": 238.693,
+      "seed": 46,
+      "workers": 2
+    },
+    "execute": {
+      "batch_id": "o8b-decodable",
+      "new_items": 3000,
+      "duplicates": 0,
+      "errors": [],
+      "folders_created": 120,
+      "seconds": 64.393,
+      "ms_per_file": 21.464
+    },
+    "db_items": 3000,
+    "hash_sweep": {
+      "verified": 3000,
+      "bad": []
+    },
+    "reconciled": true,
+    "sample_gate_100": {
+      "attempts": 100,
+      "distinct": 100,
+      "elapsed_s": 145.752,
+      "mean_s": 1.458,
+      "p50_s": 1.202,
+      "p95_s": 3.338,
+      "eta_sequential_3000_h": 1.215,
+      "blocked_4h": false,
+      "loadavg_before": [
+        2.23,
+        3.21,
+        3.49
+      ],
+      "loadavg_after": [
+        4.08,
+        3.72,
+        3.65
+      ]
+    },
+    "full_drain_2workers": {
+      "done": 3000,
+      "thumb256": 3000,
+      "thumb512": 3000,
+      "thumb1024": 3000,
+      "preview": 3000,
+      "finished_utc": "2026-12-14T02:00:44Z approx",
+      "thumb128_backfilled_scratch": "3000/3000 via preview_child _resized scratch script (product code generates thumb128 natively after this ticket)"
+    }
+  },
+  "append_to_10k": {
+    "generated_7000_s": 742.049,
+    "execute_s": 490.54,
+    "new_items": 7000,
+    "duplicates": 3000,
+    "errors": [],
+    "db_items_total": 10000,
+    "loadavg_before": [
+      9.85,
+      7.58,
+      6.74
+    ],
+    "loadavg_after": [
+      4.72,
+      5.96,
+      6.25
+    ]
+  },
+  "append_sample_gate_100": {
+    "phase": "sample_gate_100",
+    "loadavg_before": [
+      4.5,
+      5.9,
+      6.23
+    ],
+    "loadavg_after": [
+      7.86,
+      6.7,
+      6.45
+    ],
+    "total_preview_jobs_at_start": 10000,
+    "attempts": 100,
+    "distinct_items": 100,
+    "elapsed_seconds": 244.26,
+    "per_attempt": {
+      "mean": 2.443,
+      "p50": 2.22,
+      "p95": 5.443,
+      "min": 0.966,
+      "max": 7.342
+    },
+    "eta_hours_sequential_all_jobs": 6.785,
+    "blocked_4h": true
+  },
+  "drain_10k_completion": {
+    "append_sample_gate_note": "Append-batch sample (100 distinct, load1 4.5->7.9 tenant-contended): mean 2.443s, sequential ETA for remaining 6900 = 4.68h > 4h precedent bound; proceeded with 2 workers on measured aggregate throughput (1.9x solo at 3k) \u2014 deviation recorded in addendum.",
+    "drain_10k": {
+      "total_done": 10000,
+      "pending": 0,
+      "thumb128_present": 10000,
+      "thumb512_present": 10000,
+      "preview_present": 10000,
+      "pace_when_host_quiet": "~1.47 items/s aggregate (2 workers)",
+      "pace_under_tenant_storms": "0.25-0.40 items/s (other sessions saturating 2 cores, load1 8-15)",
+      "resumed_after_session_death": "workers died with prior session at 6991 done; resumed 2026-12-14T10:14:49Z on quiet host (load1 ~1.5), completed 10:49Z"
+    }
+  }
+}
