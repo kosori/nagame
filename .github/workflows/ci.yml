@@ -15,7 +15,7 @@ jobs:
     name: OpenAPI drift gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
       - run: bash scripts/check-api-drift.sh
@@ -25,7 +25,7 @@ jobs:
     needs: drift
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v3
       - run: bash scripts/check-pins.sh
       - run: bun install --frozen-lockfile
@@ -55,7 +55,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
@@ -81,7 +81,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_e2e
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
@@ -99,7 +99,7 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build API image (native arm64)
         run: |
           docker buildx build --platform linux/arm64 --load \

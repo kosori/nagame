@@ -37,7 +37,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_e2e
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
