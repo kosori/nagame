@@ -174,7 +174,7 @@ jobs:
 
       - name: Upload digests artifact
         if: ${{ !cancelled() && steps.build-api.outputs.digest != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-digests
           path: release-digests.txt
