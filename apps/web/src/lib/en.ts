@@ -21,6 +21,16 @@ export const en = {
 		import: 'Import',
 		jobs: 'Jobs',
 	},
+	shell: {
+		sidebarLabel: 'Library navigation',
+		smartViews: 'Smart views',
+		allItems: 'All items',
+		folders: 'Folders',
+		tags: 'Tags',
+		collapseSidebar: 'Collapse sidebar',
+		expandSidebar: 'Expand sidebar',
+		account: 'Account',
+	},
 	firstRun: {
 		title: 'No Owner account yet',
 		body: 'This library has no Owner. Create the first Owner on the server with the CLI — there is intentionally no web setup form:',
@@ -129,6 +139,10 @@ export const en = {
 	inspector: {
 		properties: 'Properties',
 		filter: 'Filter',
+		toggleShow: 'Show inspector',
+		toggleHide: 'Hide inspector',
+		toggleOpen: 'Open inspector',
+		dateFilter: 'Date filter',
 		noSelection: 'Select an item to see its properties.',
 		close: 'Close inspector',
 		open: 'Properties',

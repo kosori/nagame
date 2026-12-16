@@ -1,0 +1,263 @@
+// @vitest-environment jsdom
+import type { FacetsResponse } from '@nagame/api-client';
+import {
+	createRootRoute,
+	createRoute,
+	createRouter,
+	RouterProvider,
+} from '@tanstack/react-router';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseLibrarySearch } from '@/lib/search-params';
+import { LibraryTopbar } from './topbar';
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+type TopbarProps = Parameters<typeof LibraryTopbar>[0];
+
+type Harness = {
+	container: HTMLElement;
+	unmount: () => void;
+};
+
+let harness: Harness | null = null;
+
+const EMPTY_FACETS = {
+	tags: [],
+	types: [],
+	extensions: [],
+	shapes: [],
+	favorite: [],
+	folders: [],
+} as unknown as FacetsResponse;
+
+function baseProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
+	return {
+		collapsedSidebar: false,
+		inspectorCollapsed: false,
+		inspectorMode: 'docked',
+		inspectorOpen: false,
+		onClearFilters: () => undefined,
+		onQChange: () => undefined,
+		onSortSelect: () => undefined,
+		onToggleInspector: () => undefined,
+		onToggleSidebar: () => undefined,
+		filters: {
+			facets: EMPTY_FACETS,
+			folders: [],
+			onSelectExt: () => undefined,
+			onSelectFavorite: () => undefined,
+			onSelectFolder: () => undefined,
+			onSelectShape: () => undefined,
+			onSelectType: () => undefined,
+			onToggleTag: () => undefined,
+			search: parseLibrarySearch({}),
+		},
+		qInput: '',
+		search: parseLibrarySearch({}),
+		searchInputRef: { current: null },
+		viewLabel: 'All items',
+		...overrides,
+	};
+}
+
+/** Mount the topbar on a minimal real router so the Import Link resolves. */
+async function mountTopbar(
+	overrides: Partial<TopbarProps> = {}
+): Promise<Harness> {
+	const props = baseProps(overrides);
+	const rootRoute = createRootRoute();
+	const indexRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/',
+		component: () => <LibraryTopbar {...props} />,
+	});
+	const router = createRouter({
+		routeTree: rootRoute.addChildren([
+			indexRoute,
+			createRoute({
+				getParentRoute: () => rootRoute,
+				path: '/import',
+				component: () => <p>import</p>,
+			}),
+		]),
+	});
+	vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+	const container = document.createElement('div');
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	await act(async () => {
+		root.render(<RouterProvider router={router} />);
+		await router.navigate({ to: '/' });
+	});
+	const mounted: Harness = {
+		container,
+		unmount: () => {
+			act(() => {
+				root.unmount();
+			});
+			container.remove();
+		},
+	};
+	harness = mounted;
+	return mounted;
+}
+
+/** Click an element inside act(). */
+function click(element: Element | null | undefined): void {
+	act(() => {
+		element?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+	});
+}
+
+/** The open popover dialog, if any (portal renders into body). */
+function popover(): HTMLElement | null {
+	return document.querySelector<HTMLElement>('[role="dialog"]');
+}
+
+/** A button/link by its exact text or accessible name. */
+function byName(container: HTMLElement, name: string): HTMLElement | null {
+	return (
+		[...container.querySelectorAll<HTMLElement>('a, button')].find(
+			(candidate) =>
+				candidate.textContent?.trim() === name ||
+				candidate.getAttribute('aria-label') === name
+		) ?? null
+	);
+}
+
+/** A button by accessible-name prefix (labels may carry a count). */
+function byNamePrefix(
+	container: HTMLElement,
+	prefix: string
+): HTMLElement | null {
+	return (
+		[...container.querySelectorAll<HTMLElement>('button')].find((candidate) =>
+			candidate.getAttribute('aria-label')?.startsWith(prefix)
+		) ?? null
+	);
+}
+
+afterEach(() => {
+	harness?.unmount();
+	harness = null;
+	vi.restoreAllMocks();
+});
+
+describe('LibraryTopbar search (#56)', () => {
+	it('keeps the Search items contract and the / hint', async () => {
+		const onQChange = vi.fn();
+		const { container } = await mountTopbar({ onQChange, qInput: 'beach' });
+		const input = container.querySelector<HTMLInputElement>('#library-search');
+		expect(input?.value).toBe('beach');
+		const label = container.querySelector<HTMLLabelElement>(
+			'label[for="library-search"]'
+		);
+		expect(label?.textContent).toBe('Search items');
+		expect(container.textContent).toContain('Press / to search');
+		act(() => {
+			if (input) {
+				const setValue = Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					'value'
+				)?.set;
+				setValue?.call(input, 'sea');
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+			}
+		});
+		expect(onQChange).toHaveBeenCalledTimes(1);
+	});
+
+	it('renders the current view label', async () => {
+		const { container } = await mountTopbar({ viewLabel: 'Trips/2026' });
+		expect(container.textContent).toContain('Trips/2026');
+	});
+});
+
+describe('LibraryTopbar sort popover (#56)', () => {
+	it('lists the four sorts and applies the picked one', async () => {
+		const onSortSelect = vi.fn();
+		const { container } = await mountTopbar({ onSortSelect });
+		const trigger = byName(container, 'Sort, Newest first');
+		expect(trigger).not.toBeNull();
+		click(trigger);
+		const radios = [
+			...document.querySelectorAll<HTMLElement>('[role="radio"]'),
+		];
+		expect(radios.map((radio) => radio.textContent)).toEqual([
+			'Newest first',
+			'Oldest first',
+			'Title A–Z',
+			'Title Z–A',
+		]);
+		click(radios.at(2));
+		expect(onSortSelect).toHaveBeenCalledWith('title_asc');
+		expect(popover()).toBeNull();
+	});
+});
+
+describe('LibraryTopbar filter popover (#56)', () => {
+	it('badges the active constraints and clears them from the footer', async () => {
+		const onClearFilters = vi.fn();
+		const { container } = await mountTopbar({
+			onClearFilters,
+			search: parseLibrarySearch({ q: 'beach', type: 'image' }),
+		});
+		const trigger = byNamePrefix(container, 'Filter');
+		expect(trigger?.getAttribute('aria-label')).toBe('Filter, 2 active');
+		expect(trigger?.textContent).toContain('2');
+		click(trigger);
+		expect(popover()).not.toBeNull();
+		const clear = byName(popover() ?? document.body, 'Clear filters');
+		click(clear);
+		expect(onClearFilters).toHaveBeenCalledTimes(1);
+		expect(popover()).toBeNull();
+	});
+
+	it('shows no badge for the bare library', async () => {
+		const { container } = await mountTopbar();
+		const trigger = byNamePrefix(container, 'Filter');
+		expect(trigger?.getAttribute('aria-label')).toBe('Filter');
+		expect(trigger?.textContent).toBe('Filter');
+	});
+});
+
+describe('LibraryTopbar toggles and Import (#56)', () => {
+	it('states the sidebar toggle action', async () => {
+		const onToggleSidebar = vi.fn();
+		const { container } = await mountTopbar({ onToggleSidebar });
+		const toggle = byName(container, 'Collapse sidebar');
+		expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+		expect(toggle?.getAttribute('aria-controls')).toBe('library-sidebar');
+		click(toggle);
+		expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+	});
+
+	it('docked inspector toggle hides and shows the 296px pane', async () => {
+		const onToggleInspector = vi.fn();
+		const { container } = await mountTopbar({ onToggleInspector });
+		const hide = byName(container, 'Hide inspector');
+		expect(hide?.getAttribute('aria-pressed')).toBe('true');
+		click(hide);
+		expect(onToggleInspector).toHaveBeenCalledTimes(1);
+		const collapsed = await mountTopbar({
+			inspectorCollapsed: true,
+			onToggleInspector: () => undefined,
+		});
+		expect(byName(collapsed.container, 'Show inspector')).not.toBeNull();
+	});
+
+	it('below 1280 the toggle opens the sheet instead of collapsing', async () => {
+		const { container } = await mountTopbar({ inspectorMode: 'sheet' });
+		const open = byName(container, 'Open inspector');
+		expect(open?.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('links Import to the deep-linkable page', async () => {
+		const { container } = await mountTopbar();
+		expect(byName(container, 'Import')?.getAttribute('href')).toBe('/import');
+	});
+});
