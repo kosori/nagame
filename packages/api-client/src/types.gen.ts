@@ -948,6 +948,20 @@ export type TokenResponse = {
 };
 
 /**
+ * TrashFacetsRequest
+ *
+ * POST /trash/facets body.
+ */
+export type TrashFacetsRequest = {
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * TrashItemResponse
  *
  * One trashed Item plus its purge countdown.
@@ -1117,6 +1131,56 @@ export type TrashPreviewResponse = {
      * Eligible Bytes
      */
     eligible_bytes: number;
+};
+
+/**
+ * TrashSearchRequest
+ *
+ * POST /trash/search body: canonical AST + trash sort + offset page.
+ */
+export type TrashSearchRequest = {
+    /**
+     * Query
+     */
+    query: {
+        [key: string]: unknown;
+    };
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Offset
+     */
+    offset?: number;
+    /**
+     * Sort
+     */
+    sort?: 'deleted_desc' | 'deleted_asc' | 'title_asc' | 'title_desc';
+};
+
+/**
+ * TrashSearchResponse
+ *
+ * POST /trash/search page: trashed Items + filtered total.
+ */
+export type TrashSearchResponse = {
+    /**
+     * Items
+     */
+    items: Array<TrashItemResponse>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
 };
 
 /**
@@ -2265,6 +2329,56 @@ export type BulkTrashEndpointItemsBulkTrashPostResponses = {
 };
 
 export type BulkTrashEndpointItemsBulkTrashPostResponse = BulkTrashEndpointItemsBulkTrashPostResponses[keyof BulkTrashEndpointItemsBulkTrashPostResponses];
+
+export type SearchTrashEndpointTrashSearchPostData = {
+    body: TrashSearchRequest;
+    path?: never;
+    query?: never;
+    url: '/trash/search';
+};
+
+export type SearchTrashEndpointTrashSearchPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SearchTrashEndpointTrashSearchPostError = SearchTrashEndpointTrashSearchPostErrors[keyof SearchTrashEndpointTrashSearchPostErrors];
+
+export type SearchTrashEndpointTrashSearchPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: TrashSearchResponse;
+};
+
+export type SearchTrashEndpointTrashSearchPostResponse = SearchTrashEndpointTrashSearchPostResponses[keyof SearchTrashEndpointTrashSearchPostResponses];
+
+export type TrashFacetsEndpointTrashFacetsPostData = {
+    body: TrashFacetsRequest;
+    path?: never;
+    query?: never;
+    url: '/trash/facets';
+};
+
+export type TrashFacetsEndpointTrashFacetsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TrashFacetsEndpointTrashFacetsPostError = TrashFacetsEndpointTrashFacetsPostErrors[keyof TrashFacetsEndpointTrashFacetsPostErrors];
+
+export type TrashFacetsEndpointTrashFacetsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: FacetsResponse;
+};
+
+export type TrashFacetsEndpointTrashFacetsPostResponse = TrashFacetsEndpointTrashFacetsPostResponses[keyof TrashFacetsEndpointTrashFacetsPostResponses];
 
 export type ListTrashEndpointTrashGetData = {
     body?: never;
