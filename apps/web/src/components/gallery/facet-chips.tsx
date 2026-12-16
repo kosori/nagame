@@ -8,7 +8,7 @@ import { en } from '@/lib/en';
 import type { LibrarySearch } from '@/lib/search-params';
 import { cn } from '@/lib/utils';
 
-type FacetChipsProps = {
+export type FacetChipsProps = {
 	facets: FacetsResponse;
 	search: LibrarySearch;
 	folders: FolderResponse[];

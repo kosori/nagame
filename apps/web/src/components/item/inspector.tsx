@@ -765,6 +765,59 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 	);
 }
 
+type EmptyPanelProps = {
+	/** Added-after date (URL `after`), shared with the library filter. */
+	after?: string;
+	jumpPending: boolean;
+	onDateChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+	onJump: () => void;
+};
+
+/**
+ * Properties panel with nothing selected (#56). The stats/shortcut blocks
+ * of #59 land here; the date filter already lives where the metadata does
+ * so Added after and Jump to date stay reachable without a selection.
+ */
+function InspectorEmptyPanel({
+	after,
+	jumpPending,
+	onDateChange,
+	onJump,
+}: EmptyPanelProps) {
+	return (
+		<div className='flex flex-col gap-4'>
+			<p className='text-muted-foreground text-sm'>
+				{en.inspector.noSelection}
+			</p>
+			<section
+				aria-label={en.inspector.dateFilter}
+				className='flex flex-col gap-2'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.dateFilter}
+				</h3>
+				<input
+					aria-label={en.search.dateLabel}
+					className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
+					disabled={jumpPending}
+					onChange={onDateChange}
+					type='date'
+					value={after ?? ''}
+				/>
+				<Button
+					disabled={!after || jumpPending}
+					onClick={onJump}
+					size='sm'
+					type='button'
+					variant='outline'
+				>
+					{en.search.jumpToDate}
+				</Button>
+			</section>
+		</div>
+	);
+}
+
 type PanelProps = {
 	items: ItemResponse[];
 	onClearSelection?: () => void;
@@ -804,24 +857,27 @@ type HostProps = {
 	mode: InspectorMode;
 	open: boolean;
 	onClose: () => void;
+	/** Docked-only: hide the 296 px pane (#56). Sheets ignore it. */
+	collapsed?: boolean;
 	/** Sheet dialog label; follows the active tab in the gallery. */
 	ariaLabel?: string;
 	children: React.ReactNode;
 };
 
 /**
- * Responsive inspector host (#12): docked aside at ≥1280 (always rendered),
- * right Sheet at 768–1279, bottom Sheet below 768. Sheet close (Esc,
- * backdrop, or the close button) returns focus to the element that had it
- * when the sheet opened — e.g. the originating gallery tile. While a sheet
- * is open Tab is trapped inside it (shared helper #25; the backdrop sits
- * outside the dialog and carries tabIndex -1 so it is never tabbable);
+ * Responsive inspector host (#12): docked aside at ≥1280 (rendered unless
+ * collapsed), right Sheet at 768–1279, bottom Sheet below 768. Sheet close
+ * (Esc, backdrop, or the close button) returns focus to the element that
+ * had it when the sheet opened — e.g. the originating gallery tile. While a
+ * sheet is open Tab is trapped inside it (shared helper #25; the backdrop
+ * sits outside the dialog and carries tabIndex -1 so it is never tabbable);
  * switching to docked mode removes the keydown listener, releasing the trap.
  */
 function InspectorHost({
 	mode,
 	open,
 	onClose,
+	collapsed = false,
 	ariaLabel,
 	children,
 }: HostProps) {
@@ -858,8 +914,14 @@ function InspectorHost({
 	}, [mode, open]);
 
 	if (mode === 'docked') {
+		if (collapsed) {
+			return null;
+		}
 		return (
-			<aside className='border-border w-80 shrink-0 overflow-y-auto border-l p-4'>
+			<aside
+				aria-label={ariaLabel}
+				className='border-border w-[296px] shrink-0 overflow-y-auto border-l p-4'
+			>
 				{children}
 			</aside>
 		);
@@ -1096,4 +1158,4 @@ function TabButton({
 	);
 }
 
-export { InspectorHost, InspectorPanel, InspectorTabs };
+export { InspectorEmptyPanel, InspectorHost, InspectorPanel, InspectorTabs };
