@@ -20,34 +20,61 @@ counts, justified virtualized gallery. All UI strings live in
 Protected routes bootstrap the session with `GET /auth/me` in `beforeLoad`
 and redirect to `/login?redirect=<here>` when unauthenticated.
 
-## Token translation (Doop frames → semantic tokens)
+## Semantic tokens (light + dark)
 
-The Doop Hybrid++ frames are visual intent only (frame literals: blue
-`#2f6fed`, radii tiles 3px / inner 4px / controls 5px / panels 6px /
-chips 12px, light base, counts everywhere). Canvas tokens are _not_
-copied. The vendored shadcn/ui `base-nova` theme is the base; every
-divergence is deliberate (also documented in `src/styles/tokens.css`,
-guarded by `src/styles/tokens.test.ts`):
+The approved v1.1 redesign ships both themes from **one semantic token
+set** (`src/styles/tokens.css`, guarded by `src/styles/tokens.test.ts` and
+`src/styles/theme.test.ts`). Light is the base on `:root`; dark is the same
+roles with flipped values. Components read roles only — `bg-background`,
+`bg-card`, `bg-muted`, `bg-muted-strong`, `text-foreground`, `text-body`,
+`text-muted-foreground`, `border-border`, `bg-accent`,
+`text-accent-foreground`, `bg-primary`, `text-primary-foreground`,
+`text-destructive`, `text-success`, `text-warning` — and never branch on
+the theme.
 
-| Token                   | Upstream base-nova                                     | Here                                          | Why                                                                                                                    |
-| ----------------------- | ------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--radius`              | `0.625rem` (10px)                                      | `5px` (`--radius-control`)                    | Frame control radius                                                                                                   |
-| `--radius-sm/md/lg/xl`  | derived from `--radius`                                | tile/inner/control/panel scale                | Frame radius scale as theme tokens (`rounded-tile` … `rounded-chip`); upstream `rounded-lg/xl` land on controls/panels |
-| `--primary`, `--ring`   | upstream blue / neutral                                | `oklch(0.574 0.202 262)`                      | Frame `#2f6fed` converted to oklch                                                                                     |
-| `--muted-foreground`    | `oklch(0.556 0 0)`                                     | `oklch(0.44 0 0)`                             | Frame greys (~3.2–3.5:1) fail WCAG AA; this passes at small sizes                                                      |
-| `--stage`               | —                                                      | `oklch(0.965 0.005 262)`                      | Detail-view backdrop token (spec)                                                                                      |
-| `--text-meta`           | —                                                      | `11px`                                        | Minimum text size gate (no text below 11px)                                                                            |
-| button/input focus ring | upstream `focus-visible:ring-3`, `aria-invalid:ring-3` | `focus-visible:ring-2`, `aria-invalid:ring-2` | Frame 2px focus rings (also tabled in `tokens.css`; guarded by `tokens.test.ts`)                                       |
+| Token                      | Light                   | Dark                  | Role                                                           |
+| -------------------------- | ----------------------- | --------------------- | -------------------------------------------------------------- |
+| `--background`             | `#FFFFFF`               | `#020617`             | App canvas                                                     |
+| `--card`, `--popover`      | `#FFFFFF`               | `#0F172A`             | Panels, popovers, stat cards                                   |
+| `--muted`, `--secondary`   | `#F8FAFC`               | `#0F172A`             | Sidebar/topbar/input/chip fills                                |
+| `--muted-strong`           | `#F1F5F9`               | `#1E293B`             | Tracks, active rows, pressed fills                             |
+| `--border`, `--input`      | `#E2E8F0`               | `#1E293B`             | Hairline borders and input strokes                             |
+| `--primary`, `--ring`      | `#2563EB`               | `#60A5FA`             | Brand blue, focus ring                                         |
+| `--primary-foreground`     | `#FFFFFF`               | `#0F172A`             | Text on primary                                                |
+| `--accent` / `-foreground` | `#EFF6FF` / `#1E40AF`   | `#172554` / `#BFDBFE` | Active nav row, selected fills                                 |
+| `--foreground`             | `#0F172A`               | `#F1F5F9`             | Titles and primary text                                        |
+| `--body`                   | `#334155`               | `#CBD5E1`             | Body copy and tile captions                                    |
+| `--muted-foreground`       | `#64748B`               | `#94A3B8`             | Meta text (AA at 11px; never on `--muted-strong`)              |
+| `--destructive`            | `#DC2626`               | `#EF4444`             | Errors, trash, purge                                           |
+| `--success`, `--warning`   | `#16A34A`/`#D97706`     | same                  | Status fills/dots only — not AA as body text on light          |
+| `--stage`                  | `#F1F5F9`               | `#020617`             | Detail/QuickLook backdrop                                      |
+| `--scrim`                  | `rgba(15,23,42,.40)`    | `rgba(2,6,23,.72)`    | Modal/sheet backdrop                                           |
+| `--badge-scrim`            | `rgba(255,255,255,.78)` | `rgba(2,6,23,.62)`    | Badge pill over artwork                                        |
+| `--logo-back`              | `#60A5FA`               | `#BFDBFE`             | Brand mark back rectangle (the one logo-specific literal pair) |
 
-Unchanged from upstream: all neutral surfaces/foregrounds/borders.
-Light theme only in v1 (`.dark` token values remain dark-ready but the
-app never applies the `dark` class). New code must use semantic tokens
-and the named radius scale — no per-component arbitrary radii/colors.
-Vendored upstream exceptions: `button.tsx` xs/sm sizes use
-`rounded-[min(var(--radius-md),10px)]` from upstream; left as-is.
+Radius scale: tile `10px`, inner/control `8px`, panel `12px`, chips are
+pills (`9999px`). `--radius` stays the control radius, so upstream
+`rounded-lg` lands on controls and `rounded-xl` on panels.
 
-Focus rings are a global 2px `--ring` outline (`:focus-visible`), and
-`prefers-reduced-motion` disables transitions/animations globally.
+Theme activation is **CSS only** (decision: ADR 0008): `:root` holds the
+light palette, `@media (prefers-color-scheme: dark)` overrides it under
+`:root:not(.light)`, and a `.dark` block stays as the future explicit
+override hook. No inline script, no runtime class watcher, no
+`documentElement` mutation — production ships a CSP without inline
+scripts and CSS alone prevents a white flash. `color-scheme` is declared
+in `tokens.css` only, so native date inputs, sliders, scrollbars and form
+controls follow the theme. There is **no in-app theme toggle**.
+
+`index.html` carries two media-scoped `theme-color` metas (light
+`#FFFFFF`, dark `#020617`) so the browser chrome matches the active
+ground. `public/manifest.webmanifest` is static: it keeps the light-first
+values (`background_color: #FFFFFF`, `theme_color: #2563EB`) and cannot follow the OS — only the runtime metas adapt.
+
+Contrast is enforced by test, not prose: `tokens.test.ts` computes WCAG
+2.1 ratios for the documented body/meta/primary/accent/destructive pairs
+in both themes. Focus rings remain the global 2px `--ring` outline
+(`:focus-visible`), and `prefers-reduced-motion` disables transitions and
+animations globally.
 
 ## Justified gallery + anchor strategy
 

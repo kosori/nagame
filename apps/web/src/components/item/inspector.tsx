@@ -875,7 +875,7 @@ function InspectorHost({
 		<div className='fixed inset-0 z-40'>
 			<button
 				aria-label={en.inspector.close}
-				className='absolute inset-0 bg-black/25'
+				className='bg-scrim absolute inset-0'
 				onClick={onClose}
 				tabIndex={-1}
 				type='button'
