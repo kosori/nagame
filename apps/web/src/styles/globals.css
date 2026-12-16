@@ -17,16 +17,24 @@
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
+  --color-muted-strong: var(--muted-strong);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-body: var(--body);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-stage: var(--stage);
-  /* Frame radius scale (tokens.css). Upstream sm/md/lg/xl remapped onto it:
-     upstream components' rounded-lg lands on controls, rounded-xl on panels. */
+  --color-scrim: var(--scrim);
+  --color-badge-scrim: var(--badge-scrim);
+  --color-logo-back: var(--logo-back);
+  /* Named radius scale (tokens.css): tile 10 / inner+control 8 / panel 12 /
+     chip pill. Upstream sm/md/lg/xl remap onto it, so upstream
+     components' rounded-lg lands on controls, rounded-xl on panels. */
   --radius-tile: var(--radius-tile);
   --radius-inner: var(--radius-inner);
   --radius-control: var(--radius-control);
