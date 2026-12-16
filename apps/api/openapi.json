@@ -1646,6 +1646,90 @@
         }
       }
     },
+    "/trash/search": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Search Trash Endpoint",
+        "description": "Query trashed Items with the shared AST: offset page + filtered total (read scope).",
+        "operationId": "search_trash_endpoint_trash_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trash/facets": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Trash Facets Endpoint",
+        "description": "Facet counts over trashed Items only, honouring the query (read scope).",
+        "operationId": "trash_facets_endpoint_trash_facets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFacetsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/trash": {
       "get": {
         "tags": [
@@ -3318,6 +3402,22 @@
         "title": "TokenResponse",
         "description": "Token metadata (never the raw value or its hash)."
       },
+      "TrashFacetsRequest": {
+        "properties": {
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "TrashFacetsRequest",
+        "description": "POST /trash/facets body."
+      },
       "TrashItemResponse": {
         "properties": {
           "id": {
@@ -3606,6 +3706,79 @@
         ],
         "title": "TrashPreviewResponse",
         "description": "Dry-run counts before manual empty-trash (total vs 30d-eligible)."
+      },
+      "TrashSearchRequest": {
+        "properties": {
+          "query": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "deleted_desc",
+              "deleted_asc",
+              "title_asc",
+              "title_desc"
+            ],
+            "title": "Sort",
+            "default": "deleted_desc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "TrashSearchRequest",
+        "description": "POST /trash/search body: canonical AST + trash sort + offset page."
+      },
+      "TrashSearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrashItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "TrashSearchResponse",
+        "description": "POST /trash/search page: trashed Items + filtered total."
       },
       "UrlImportRequest": {
         "properties": {

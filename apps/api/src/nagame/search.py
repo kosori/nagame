@@ -93,6 +93,7 @@ CURRENT_SCHEMA_VERSION = 1
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
 SORTS = ("created_desc", "created_asc", "title_desc", "title_asc")
+TRASH_SORTS = ("deleted_desc", "deleted_asc", "title_asc", "title_desc")
 
 RESERVED_FIELDS = frozenset({"color", "semantic", "ocr_text", "has_text", "phash", "similar"})
 NUMERIC_OPS = frozenset({"eq", "gte", "lte", "gt", "lt", "between"})
@@ -227,6 +228,16 @@ class SearchPage:
     items: list[dict[str, Any]]
     total: int
     next_cursor: str | None = None
+
+
+@dataclass(frozen=True)
+class TrashPage:
+    """One offset page of trashed Items plus the filtered total."""
+
+    items: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
 
 
 @dataclass(frozen=True)
@@ -632,10 +643,13 @@ def _host_expr_sql(value_sql: str) -> str:
 class _Compiler:
     """AST -> SQLAlchemy clause list. One instance per query (param counter)."""
 
-    def __init__(self, conn: Connection, *, now: datetime | None = None) -> None:
+    def __init__(
+        self, conn: Connection, *, now: datetime | None = None, trash: bool = False
+    ) -> None:
         """Bind the compiler to a connection for alias/subtree resolution."""
         self._conn = conn
         self._now = _resolve_now(now)
+        self._trash = trash
         self._n = 0
 
     def _param(self, value: Any) -> tuple[str, Any]:
@@ -644,8 +658,10 @@ class _Compiler:
         return f"p{self._n}", value
 
     def compile(self, ast: QueryAST) -> Any:
-        """Compile the whole AST: trash exclusion + scope + all/any/none."""
-        clauses: list[Any] = [items.c.deleted_at.is_(None)]
+        """Compile the whole AST: trash flag + scope + all/any/none."""
+        clauses: list[Any] = [
+            items.c.deleted_at.is_not(None) if self._trash else items.c.deleted_at.is_(None)
+        ]
         scope_clause = self._scope_clause(ast.scope)
         if scope_clause is not None:
             clauses.append(scope_clause)
@@ -949,10 +965,12 @@ class _Compiler:
         return clause.bindparams(BindParameter(kname, kval), BindParameter(vname, vval))
 
 
-def _compile(conn: Connection, ast: QueryAST, *, now: datetime | None = None) -> Any:
+def _compile(
+    conn: Connection, ast: QueryAST, *, now: datetime | None = None, trash: bool = False
+) -> Any:
     """Compile a validated AST to one WHERE clause (the single search path)."""
     _assert_supported(ast)
-    return _Compiler(conn, now=now).compile(ast)
+    return _Compiler(conn, now=now, trash=trash).compile(ast)
 
 
 # --- Search execution + keyset pagination ---------------------------------------
@@ -1012,9 +1030,20 @@ def _order_by(sort: str) -> list[Any]:
     return [desc(items.c.title), desc(items.c.id)]
 
 
-def _page_stmt(clause: Any, *, sort: str, limit: int, cursor: str | None) -> Select[Any]:
-    """Page select: items + aggregated tag names, keyset-filtered, limit+1."""
-    tag_names = (
+def _trash_order_by(sort: str) -> list[Any]:
+    """ORDER BY for a trash sort name (deleted_at/title, id breaks ties)."""
+    if sort == "deleted_desc":
+        return [desc(items.c.deleted_at), desc(items.c.id)]
+    if sort == "deleted_asc":
+        return [asc(items.c.deleted_at), asc(items.c.id)]
+    if sort == "title_asc":
+        return [asc(items.c.title), asc(items.c.id)]
+    return [desc(items.c.title), desc(items.c.id)]
+
+
+def _tag_names_subquery() -> Any:
+    """Correlated array of canonical tag names for one Item row."""
+    return (
         select(func.array_agg(tags.c.name))
         .select_from(item_tags_table.join(tags, item_tags_table.c.tag_id == tags.c.id))
         .where(item_tags_table.c.item_id == items.c.id)
@@ -1022,7 +1051,16 @@ def _page_stmt(clause: Any, *, sort: str, limit: int, cursor: str | None) -> Sel
         .scalar_subquery()
         .label("tag_names")
     )
-    stmt = select(items, tag_names).where(clause).order_by(*_order_by(sort)).limit(limit + 1)
+
+
+def _page_stmt(clause: Any, *, sort: str, limit: int, cursor: str | None) -> Select[Any]:
+    """Page select: items + aggregated tag names, keyset-filtered, limit+1."""
+    stmt = (
+        select(items, _tag_names_subquery())
+        .where(clause)
+        .order_by(*_order_by(sort))
+        .limit(limit + 1)
+    )
     if cursor:
         key, last_id = _decode_cursor(cursor, sort)
         stmt = stmt.where(_keyset_clause(sort, key, last_id))
@@ -1071,6 +1109,47 @@ def search_items(
     return SearchPage(items=page_rows, total=total, next_cursor=next_cursor)
 
 
+def search_trash(
+    engine: Engine,
+    query: Mapping[str, Any] | QueryAST,
+    *,
+    limit: int = DEFAULT_LIMIT,
+    offset: int = 0,
+    sort: str = "deleted_desc",
+    now: datetime | None = None,
+) -> TrashPage:
+    """Execute a Query AST over trashed Items only: offset page + filtered total.
+
+    Trash-ness is a compiler flag, never an AST scope. Sorts are their own
+    enum (`TRASH_SORTS`) and never touch the live cursor/keyset path.
+    """
+    if sort not in TRASH_SORTS:
+        raise SearchValidationError(f"sort must be one of {TRASH_SORTS}")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > MAX_LIMIT:
+        raise SearchValidationError(f"limit must be an integer in 1..{MAX_LIMIT}")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise SearchValidationError("offset must be a non-negative integer")
+    ast = parse_query(query)
+    with engine.connect() as conn:
+        clause = _compile(conn, ast, now=now, trash=True)
+        total = int(
+            conn.execute(select(func.count()).select_from(items).where(clause)).scalar_one()
+        )
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                select(items, _tag_names_subquery())
+                .where(clause)
+                .order_by(*_trash_order_by(sort))
+                .limit(limit)
+                .offset(offset)
+            ).mappings()
+        ]
+    for row in rows:
+        row["tags"] = sorted(row.pop("tag_names") or [])
+    return TrashPage(items=rows, total=total, limit=limit, offset=offset)
+
+
 # --- Facets -----------------------------------------------------------------------
 
 
@@ -1083,9 +1162,15 @@ def _facet_rows(conn: Connection, sql: str, ids: list[str]) -> list[dict[str, An
 
 
 def facet_counts(
-    engine: Engine, query: Mapping[str, Any] | QueryAST, *, now: datetime | None = None
+    engine: Engine,
+    query: Mapping[str, Any] | QueryAST,
+    *,
+    now: datetime | None = None,
+    trash: bool = False,
 ) -> dict[str, Any]:
-    """Live facet counts over the exact filtered set of `query` (zero counts pruned).
+    """Facet counts over the exact filtered set of `query` (zero counts pruned).
+
+    `trash=True` computes over trashed Items only; the live path is unchanged.
 
     Dimensions: total, tags (canonical names), types (ext-groups), extensions,
     shapes, favorite, folders (direct membership paths), source_domains
@@ -1094,7 +1179,7 @@ def facet_counts(
     """
     ast = parse_query(query)
     with engine.connect() as conn:
-        clause = _compile(conn, ast, now=now)
+        clause = _compile(conn, ast, now=now, trash=trash)
         ids = [str(v) for v in conn.execute(select(items.c.id).where(clause)).scalars()]
         total = len(ids)
 
