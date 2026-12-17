@@ -171,6 +171,46 @@ test.describe('390 px shell (#65)', () => {
 		).toBeFocused();
 	});
 
+	test('trash sidebar is the same off-canvas drawer below 768', async ({
+		page,
+	}) => {
+		await page.goto('/trash');
+		await expect(
+			page.getByRole('heading', { name: 'Trash', level: 1 })
+		).toBeVisible();
+		expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+		// Below 768 the sidebar is closed until asked, not docked.
+		await expect(
+			page.getByRole('complementary', { name: 'Library navigation' })
+		).toHaveCount(0);
+
+		await page.getByRole('button', { name: 'Open navigation' }).click();
+		const drawer = page.getByRole('dialog', { name: 'Library navigation' });
+		await expect(drawer).toBeVisible();
+		await expect(
+			drawer.getByRole('button', { name: 'Close navigation' })
+		).toBeFocused();
+		// Trash stays current while the library rows navigate away.
+		await expect(drawer.getByRole('link', { name: 'Trash' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+		expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+		for (let press = 0; press < 12; press += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: key presses are sequential by design
+			await page.keyboard.press('Tab');
+			expect(await focusInsideDialog(page)).toBe(true);
+		}
+
+		await page.keyboard.press('Escape');
+		await expect(drawer).toBeHidden();
+		await expect(
+			page.getByRole('button', { name: 'Open navigation' })
+		).toBeFocused();
+	});
+
 	test('404 and the offline strip stay themed', async ({ page }) => {
 		await page.goto('/no-such-page');
 		await expect(
