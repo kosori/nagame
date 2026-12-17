@@ -7,12 +7,11 @@ import {
 	IconLayoutSidebarRight,
 	IconUpload,
 } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import type * as React from 'react';
 import { useCallback, useState } from 'react';
 import type { FacetChipsProps } from '@/components/gallery/facet-chips';
 import { FacetChips } from '@/components/gallery/facet-chips';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import {
 	Popover,
 	PopoverContent,
@@ -25,7 +24,6 @@ import type { InspectorMode } from '@/lib/inspector';
 import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
 import { LIBRARY_SORTS } from '@/lib/search-params';
 import { activeConstraintCount } from '@/lib/shell';
-import { cn } from '@/lib/utils';
 import { SIDEBAR_ID } from './sidebar';
 
 type FilterControls = Omit<FacetChipsProps, 'facets'> & {
@@ -41,6 +39,7 @@ type LibraryTopbarProps = {
 	onQChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 	search: LibrarySearch;
 	onSortSelect: (sort: LibrarySort) => void;
+	onImport: () => void;
 	filters: FilterControls;
 	onClearFilters: () => void;
 	inspectorMode: InspectorMode;
@@ -68,6 +67,7 @@ export function LibraryTopbar({
 	onQChange,
 	search,
 	onSortSelect,
+	onImport,
 	filters,
 	onClearFilters,
 	inspectorMode,
@@ -203,16 +203,17 @@ export function LibraryTopbar({
 				</PopoverContent>
 			</Popover>
 
-			<Link
-				className={cn(
-					buttonVariants({ size: 'sm', variant: 'outline' }),
-					'gap-1.5'
-				)}
-				to='/import'
+			<Button
+				aria-haspopup='dialog'
+				className='gap-1.5'
+				onClick={onImport}
+				size='sm'
+				type='button'
+				variant='outline'
 			>
 				<IconUpload aria-hidden='true' className='size-4' />
 				{en.nav.import}
-			</Link>
+			</Button>
 
 			<Button
 				aria-label={inspectorLabel}
