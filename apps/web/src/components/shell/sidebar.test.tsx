@@ -205,6 +205,37 @@ describe('LibrarySidebar navigation rows (#56)', () => {
 		);
 	});
 
+	it('never stretches a nav row to fill the leftover height', async () => {
+		const { container, rerender } = await mountSidebar({
+			folders: [{ id: 'f1', name: 'Trips', path: 'Trips', parent_id: null }],
+			tags: [{ id: 't1', name: 'sun', aliases: [] }],
+		});
+		for (const name of [
+			'All items',
+			'Uncategorized',
+			'Untagged',
+			'Trash',
+			'Jobs',
+		]) {
+			const row = byName(container, name);
+			expect(row?.className).not.toContain('flex-1');
+			// Nor shrink: an overflowing nav scrolls instead of squashing rows.
+			expect(row?.className).toContain('shrink-0');
+		}
+		// The Folder row keeps its grow factor beside the disclosure button.
+		const folderLink = [
+			...container.querySelectorAll<HTMLAnchorElement>('a'),
+		].find((anchor) => anchor.getAttribute('href')?.includes('folder=f1'));
+		expect(folderLink?.className).toContain('flex-1');
+		// The footer block itself does not grow either.
+		const footer = byName(container, 'Jobs')?.parentElement;
+		expect(footer?.className).not.toContain('flex-1');
+		// Drawer rows keep their explicit 36 px touch height.
+		rerender({ mode: 'drawer', open: true });
+		expect(byName(container, 'Trash')?.className).toContain('h-9');
+		expect(byName(container, 'Trash')?.className).not.toContain('flex-1');
+	});
+
 	it('renders the Folders and Tags section scaffolding', async () => {
 		const { container } = await mountSidebar();
 		const text = container.textContent ?? '';

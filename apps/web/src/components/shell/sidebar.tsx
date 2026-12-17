@@ -108,15 +108,15 @@ function SidebarRowBody({
 
 /**
  * Nav row classes: current page takes the accent fill, never
- * muted-on-muted. Panel rows fill their line with `flex-1`; drawer rows
- * drop it so they keep the explicit 36 px touch height instead of
- * letting the column's grow factor stretch one row over the leftover
- * space (the Folder row opts back in beside its disclosure button).
+ * muted-on-muted. Rows keep their line height: never growing (a lone
+ * direct child like Trash would absorb the sidebar's leftover height)
+ * and never shrinking (an overflowing nav scrolls instead of squashing
+ * rows down to their icon). Only the Folder row opts into `flex-1`
+ * beside its disclosure button.
  */
-function rowClass(collapsed: boolean, active = false, drawer = false): string {
+function rowClass(collapsed: boolean, active = false): string {
 	return cn(
-		'rounded-control flex h-9 min-w-0 items-center gap-2 px-2 text-sm md:h-8',
-		!drawer && 'flex-1',
+		'rounded-control flex h-9 min-w-0 shrink-0 items-center gap-2 px-2 text-sm md:h-8',
 		active
 			? 'bg-accent text-accent-foreground'
 			: 'text-muted-foreground hover:bg-muted-strong hover:text-foreground',
@@ -223,7 +223,7 @@ function FolderRow({
 					activeOptions={{ exact: true }}
 					aria-current={active ? 'page' : undefined}
 					aria-label={collapsed ? folder.name : undefined}
-					className={cn(rowClass(collapsed, active, drawer), 'flex-1')}
+					className={cn(rowClass(collapsed, active), 'flex-1')}
 					search={rowSearch(
 						search,
 						{ folder: folder.id, view: 'gallery' },
@@ -514,8 +514,7 @@ export function LibrarySidebar({
 							collapsed,
 							current === 'library' &&
 								search.view === 'gallery' &&
-								!search.folder,
-							drawer
+								!search.folder
 						)}
 						search={rowSearch(
 							search,
@@ -542,8 +541,7 @@ export function LibrarySidebar({
 						aria-label={collapsed ? en.shell.uncategorized : undefined}
 						className={rowClass(
 							collapsed,
-							current === 'library' && search.view === 'uncategorized',
-							drawer
+							current === 'library' && search.view === 'uncategorized'
 						)}
 						search={rowSearch(
 							search,
@@ -569,8 +567,7 @@ export function LibrarySidebar({
 						aria-label={collapsed ? en.shell.untagged : undefined}
 						className={rowClass(
 							collapsed,
-							current === 'library' && search.view === 'untagged',
-							drawer
+							current === 'library' && search.view === 'untagged'
 						)}
 						search={rowSearch(
 							search,
@@ -592,7 +589,7 @@ export function LibrarySidebar({
 					activeOptions={{ exact: true }}
 					aria-current={current === 'trash' ? 'page' : undefined}
 					aria-label={collapsed ? en.nav.trash : undefined}
-					className={rowClass(collapsed, current === 'trash', drawer)}
+					className={rowClass(collapsed, current === 'trash')}
 					title={collapsed ? en.nav.trash : undefined}
 					to='/trash'
 				>
@@ -637,7 +634,7 @@ export function LibrarySidebar({
 								activeOptions={{ exact: true }}
 								aria-current={active ? 'page' : undefined}
 								aria-label={collapsed ? tag.name : undefined}
-								className={rowClass(collapsed, active, drawer)}
+								className={rowClass(collapsed, active)}
 								key={tag.id}
 								search={rowSearch(
 									search,
@@ -705,7 +702,7 @@ export function LibrarySidebar({
 				<Link
 					activeOptions={{ exact: true }}
 					aria-label={collapsed ? en.nav.jobs : undefined}
-					className={rowClass(collapsed, false, drawer)}
+					className={rowClass(collapsed)}
 					title={collapsed ? en.nav.jobs : undefined}
 					to='/jobs'
 				>
