@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
 	createRootRoute,
 	createRoute,
@@ -8,7 +9,8 @@ import {
 import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseLibrarySearch } from '@/lib/search-params';
+import { parseLibrarySearch, toSearchParams } from '@/lib/search-params';
+import type { SidebarCounts } from '@/lib/shell';
 import { LibrarySidebar } from './sidebar';
 
 (
@@ -81,9 +83,19 @@ async function mountSidebar(
 	const container = document.createElement('div');
 	document.body.appendChild(container);
 	const root = createRoot(container);
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	await act(async () => {
-		root.render(<RouterProvider router={router} />);
-		await router.navigate({ to: '/' });
+		root.render(
+			<QueryClientProvider client={queryClient}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>
+		);
+		await router.navigate({
+			to: '/',
+			search: initialProps.search ? toSearchParams(initialProps.search) : {},
+		});
 	});
 	const mounted: Harness = {
 		container,
@@ -166,6 +178,203 @@ describe('LibrarySidebar navigation rows (#56)', () => {
 		expect(text).toContain('Smart views');
 		expect(text).toContain('Folders');
 		expect(text).toContain('Tags');
+	});
+});
+
+describe('LibrarySidebar smart views, folders and tags (#57)', () => {
+	const folders = [
+		{
+			id: 'f1',
+			name: 'Trips',
+			path: 'Trips',
+			parent_id: null,
+		},
+		{
+			id: 'f2',
+			name: '2026',
+			path: 'Trips/2026',
+			parent_id: 'f1',
+		},
+		{
+			id: 'f3',
+			name: 'Shoots',
+			path: 'Shoots',
+			parent_id: null,
+		},
+	];
+	const tags = [
+		{ id: 't1', name: 'sun', aliases: [] },
+		{ id: 't2', name: 'winter', aliases: [] },
+	];
+	const counts: SidebarCounts = {
+		all: 12,
+		untagged: 3,
+		folderById: new Map([
+			['f1', 5],
+			['f2', 2],
+			['f3', 0],
+		]),
+		tagByName: new Map([
+			['sun', 7],
+			['winter', 1],
+		]),
+	};
+
+	/** Find the anchor whose href contains the given query fragment. */
+	function linkByHref(
+		container: HTMLElement,
+		fragment: string
+	): HTMLElement | null {
+		return (
+			[...container.querySelectorAll<HTMLAnchorElement>('a')].find((anchor) =>
+				(anchor.getAttribute('href') ?? '').includes(fragment)
+			) ?? null
+		);
+	}
+
+	/** Find the anchor with an exact href. */
+	function linkByExactHref(
+		container: HTMLElement,
+		href: string
+	): HTMLElement | null {
+		return (
+			[...container.querySelectorAll<HTMLAnchorElement>('a')].find(
+				(anchor) => anchor.getAttribute('href') === href
+			) ?? null
+		);
+	}
+
+	it('renders All, Uncategorized and Untagged with honest counts', async () => {
+		const { container } = await mountSidebar({ counts, folders, tags });
+		expect(container.textContent).toContain('Uncategorized');
+		expect(container.textContent).toContain('Untagged');
+		expect(linkByExactHref(container, '/')?.textContent).toContain('12');
+		expect(linkByHref(container, 'view=untagged')?.textContent).toContain('3');
+		// Uncategorized has no count.
+		expect(byName(container, 'Uncategorized')?.textContent).toBe(
+			'Uncategorized'
+		);
+	});
+
+	it('carries explicit search objects for each Smart view', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ q: 'lake', folder: 'f1' }),
+		});
+		expect(
+			linkByHref(container, 'view=uncategorized')?.getAttribute('href')
+		).toBe('/?q=lake&view=uncategorized');
+		expect(linkByHref(container, 'view=untagged')?.getAttribute('href')).toBe(
+			'/?q=lake&view=untagged'
+		);
+	});
+
+	it('marks the current Smart view and clears the Folder on a view change', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ view: 'untagged' }),
+		});
+		expect(
+			linkByHref(container, 'view=untagged')?.getAttribute('aria-current')
+		).toBe('page');
+		expect(
+			linkByExactHref(container, '/')?.getAttribute('aria-current')
+		).toBeNull();
+		expect(linkByExactHref(container, '/')?.getAttribute('href')).toBe('/');
+	});
+
+	it('Folder rows set the Folder and reset the Smart view', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ view: 'uncategorized' }),
+			folders,
+			counts,
+		});
+		expect(linkByHref(container, 'folder=f1')?.getAttribute('href')).toBe(
+			'/?folder=f1'
+		);
+		expect(
+			linkByHref(container, 'folder=f1')?.getAttribute('aria-current')
+		).toBeNull();
+	});
+
+	it('marks the active Folder row and renders its scope control', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ folder: 'f1' }),
+			folders,
+			counts,
+		});
+		const active = linkByHref(container, 'folder=f1');
+		expect(active?.getAttribute('aria-current')).toBe('page');
+		expect(
+			byName(container, 'Whole subtree')?.getAttribute('aria-pressed')
+		).toBe('true');
+		expect(
+			byName(container, 'This folder only')?.getAttribute('aria-pressed')
+		).toBe('false');
+	});
+
+	it('folder disclosure is a sibling button, never nested in the link', async () => {
+		const { container } = await mountSidebar({ folders });
+		const disclosure = container.querySelector<HTMLButtonElement>(
+			'button[aria-expanded]'
+		);
+		expect(disclosure?.getAttribute('aria-expanded')).toBe('false');
+		expect(disclosure?.closest('a')).toBeNull();
+		expect(disclosure?.parentElement?.querySelector('a')).not.toBeNull();
+		act(() => {
+			disclosure?.click();
+		});
+		expect(
+			container
+				.querySelector('button[aria-expanded]')
+				?.getAttribute('aria-expanded')
+		).toBe('true');
+		expect(container.textContent).toContain('2026');
+	});
+
+	it('Tag rows filter the library and mark the active tag', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ tags: 'sun' }),
+			tags,
+			counts,
+		});
+		const sun =
+			[...container.querySelectorAll<HTMLAnchorElement>('a')].find((anchor) =>
+				anchor.textContent?.startsWith('sun')
+			) ?? null;
+		expect(sun?.getAttribute('href')).toBe('/?tags=sun');
+		expect(sun?.getAttribute('aria-current')).toBe('page');
+		expect(sun?.textContent).toContain('7');
+	});
+
+	it('creates a Folder under the active Folder (root otherwise)', async () => {
+		const onCreateFolder = vi.fn(() => Promise.resolve(undefined));
+		const { container } = await mountSidebar({
+			onCreateFolder,
+			search: parseLibrarySearch({ folder: 'f1' }),
+			folders,
+		});
+		const input = container.querySelector<HTMLInputElement>(
+			'input[aria-label="Folder name"]'
+		);
+		expect(input).not.toBeNull();
+		act(() => {
+			if (input) {
+				const setValue = Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					'value'
+				)?.set;
+				setValue?.call(input, 'New set');
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+			}
+		});
+		await act(async () => {
+			container
+				.querySelector('form')
+				?.dispatchEvent(
+					new Event('submit', { bubbles: true, cancelable: true })
+				);
+			await Promise.resolve();
+		});
+		expect(onCreateFolder).toHaveBeenCalledWith('New set', 'f1');
 	});
 });
 
