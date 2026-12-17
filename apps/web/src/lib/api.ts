@@ -35,6 +35,7 @@ import {
 	searchItemsEndpointSearchPost,
 	searchTrashEndpointTrashSearchPost,
 	setupStatusAuthSetupStatusGet,
+	trashFacetsEndpointTrashFacetsPost,
 	trashItemEndpointItemsItemIdTrashPost,
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
@@ -55,6 +56,8 @@ import {
 	itemsQueryKey,
 	parseLibrarySearch,
 } from './search-params';
+import type { TrashSearch } from './trash-search';
+import { trashQueryAST } from './trash-search';
 
 /**
  * Typed API layer over the generated client (packages/api-client).
@@ -382,25 +385,59 @@ export async function bulkUpdateItems(
 }
 
 /**
- * One offset page of trashed Items through POST /trash/search (#62). The
- * query is the bare library AST (no filters yet) and the sort is the trash
- * default; the key stays under the trash-list prefix so restore/empty
- * invalidations refresh it. #63 adds the query schema.
+ * One offset page of trashed Items through POST /trash/search (#63). The
+ * query is the shared AST over the trash-scoped fields and the sort is a
+ * trash sort; the key stays under the trash-list prefix so restore/empty
+ * invalidations refresh it. Selection never enters the key.
  */
-export function trashSearchQueryOptions(limit: number, offset: number) {
-	const query = buildQueryAST(parseLibrarySearch({})) as Record<
-		string,
-		unknown
-	>;
+export function trashSearchQueryOptions(
+	search: TrashSearch,
+	limit: number,
+	offset: number
+) {
+	const query = trashQueryAST(search) as Record<string, unknown>;
 	return queryOptions({
-		queryKey: ['trash.list', 'page', query, limit, offset] as const,
+		// Keep the last page mounted across a filter/sort/page change so the
+		// grid does not collapse to a skeleton between two loaded pages.
+		placeholderData: keepPreviousData,
+		queryKey: [
+			'trash.list',
+			'page',
+			query,
+			search.sort,
+			limit,
+			offset,
+		] as const,
 		queryFn: async (): Promise<TrashSearchResponse> => {
 			const { data } = await searchTrashEndpointTrashSearchPost({
-				body: { limit, offset, query, sort: 'deleted_desc' },
+				body: { limit, offset, query, sort: search.sort },
 				throwOnError: true,
 			});
 			if (!data) {
 				throw new Error('trash failed');
+			}
+			return data;
+		},
+	});
+}
+
+/**
+ * Facet counts over trashed Items only (#63), honouring the active trash
+ * query. Keyed under the trash-list prefix like the page, so the existing
+ * restore/empty invalidations refresh the Filter tab too.
+ */
+export function trashFacetsQueryOptions(search: TrashSearch) {
+	const query = trashQueryAST(search) as Record<string, unknown>;
+	return queryOptions({
+		placeholderData: keepPreviousData,
+		queryKey: ['trash.list', 'facets', query] as const,
+		queryFn: async (): Promise<FacetsResponse> => {
+			const { data } = await trashFacetsEndpointTrashFacetsPost({
+				body: { query },
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('trash facets failed');
 			}
 			return data;
 		},

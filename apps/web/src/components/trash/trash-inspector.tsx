@@ -2,7 +2,8 @@ import type {
 	TrashItemResponse,
 	TrashPreviewResponse,
 } from '@nagame/api-client';
-import { useId } from 'react';
+import type * as React from 'react';
+import { InspectorTabs } from '@/components/item/inspector';
 import { Button } from '@/components/ui/button';
 import { en } from '@/lib/en';
 import { formatBytes, technicalRows } from '@/lib/inspector';
@@ -20,6 +21,8 @@ type TrashInspectorProps = {
 	onClearSelection?: () => void;
 	restoring: boolean;
 	restoreError: boolean;
+	/** Filter tab content: the trash-scoped facet chips (#63). */
+	filter?: React.ReactNode;
 };
 
 /** One read-only label/value row. */
@@ -152,9 +155,10 @@ function TrashItemPanel({
 }
 
 /**
- * Trash inspector (#62): one Properties tab over either the empty-trash
- * preview summary or a selected Item's read-only metadata and Restore.
- * The editable Item form is never rendered — PATCH rejects trashed Items.
+ * Trash inspector (#62, #63): Properties | Filter over a selected Item's
+ * read-only metadata or the empty-trash preview summary. Filter reuses the
+ * trash-scoped facet chips. The editable Item form is never rendered —
+ * PATCH rejects trashed Items.
  */
 export function TrashInspector({
 	selected,
@@ -165,27 +169,13 @@ export function TrashInspector({
 	onClearSelection,
 	restoring,
 	restoreError,
+	filter,
 }: TrashInspectorProps) {
-	const baseId = useId().replace(/:/gu, '');
-	const tabId = `${baseId}-trash-properties-tab`;
-	const panelId = `${baseId}-trash-properties-panel`;
 	return (
-		<div className='flex flex-col gap-3'>
-			<div className='flex gap-1' role='tablist'>
-				<button
-					aria-controls={panelId}
-					aria-selected={true}
-					className='rounded-control text-meta bg-primary text-primary-foreground px-2 py-1'
-					id={tabId}
-					role='tab'
-					tabIndex={0}
-					type='button'
-				>
-					{en.inspector.properties}
-				</button>
-			</div>
-			<div aria-labelledby={tabId} id={panelId} role='tabpanel'>
-				{selected ? (
+		<InspectorTabs
+			filter={filter ?? null}
+			properties={
+				selected ? (
 					<TrashItemPanel
 						item={selected}
 						onClearSelection={onClearSelection}
@@ -199,8 +189,8 @@ export function TrashInspector({
 						previewError={previewError}
 						previewPending={previewPending}
 					/>
-				)}
-			</div>
-		</div>
+				)
+			}
+		/>
 	);
 }

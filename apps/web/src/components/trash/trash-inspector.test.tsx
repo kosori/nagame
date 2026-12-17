@@ -129,6 +129,20 @@ describe('TrashInspector empty state (#62)', () => {
 		expect(tab?.textContent).toBe('Properties');
 		expect(container.querySelector('[role="tabpanel"]')).not.toBeNull();
 	});
+
+	it('adds a Filter tab over the trash facets, Properties still first', () => {
+		const { container } = mount({ filter: <p>Facet chips</p> });
+		const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+		expect(tabs.map((tab) => tab.textContent)).toEqual([
+			'Properties',
+			'Filter',
+		]);
+		click(tabs[1]);
+		expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+		expect(container.textContent).toContain('Facet chips');
+		// Read-only: the Filter panel is the only new surface, no form.
+		expect(container.querySelector('form')).toBeNull();
+	});
 });
 
 describe('TrashInspector selected state (#62)', () => {

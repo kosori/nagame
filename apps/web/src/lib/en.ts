@@ -232,6 +232,12 @@ export const en = {
 	},
 	trash: {
 		title: 'Trash',
+		sort: {
+			deleted_desc: 'Newest trashed',
+			deleted_asc: 'Oldest trashed',
+			title_asc: 'Title A–Z',
+			title_desc: 'Title Z–A',
+		},
 		back: 'Back to library',
 		emptyTitle: 'Trash is empty',
 		emptyBody:

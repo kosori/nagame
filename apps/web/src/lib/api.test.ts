@@ -6,10 +6,13 @@ import {
 	jobsStatusQueryOptions,
 	libraryCountQueryOptions,
 	thumbTierForSize,
+	trashFacetsQueryOptions,
+	trashSearchQueryOptions,
 	untaggedCountQueryOptions,
 } from './api';
 import type { QueryAST } from './search-params';
 import { parseLibrarySearch } from './search-params';
+import { parseTrashSearch, trashQueryAST } from './trash-search';
 
 type FakeQuery = {
 	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
@@ -145,6 +148,39 @@ describe('empty-inspector stats counts (#59)', () => {
 			{ field: 'favorite', op: 'is', value: true },
 		]);
 		expect(favorites.queryKey).not.toEqual(items.queryKey);
+	});
+});
+
+describe('trash query options (#63)', () => {
+	it('keys pages under the trash-list prefix with AST, sort, limit and offset', () => {
+		const search = parseTrashSearch({ q: 'lake', sort: 'title_asc' });
+		const options = trashSearchQueryOptions(search, 50, 100);
+		expect(options.queryKey).toEqual([
+			'trash.list',
+			'page',
+			trashQueryAST(search),
+			'title_asc',
+			50,
+			100,
+		]);
+		expect(
+			trashSearchQueryOptions(parseTrashSearch({ q: 'lake' }), 50, 100).queryKey
+		).not.toEqual(
+			trashSearchQueryOptions(parseTrashSearch({}), 50, 100).queryKey
+		);
+	});
+
+	it('keys facets under the trash-list prefix so empty/restore refresh them', () => {
+		const search = parseTrashSearch({ type: 'image' });
+		const options = trashFacetsQueryOptions(search);
+		expect(options.queryKey).toEqual([
+			'trash.list',
+			'facets',
+			trashQueryAST(search),
+		]);
+		expect(options.queryKey).not.toEqual(
+			trashSearchQueryOptions(search, 50, 0).queryKey
+		);
 	});
 });
 
