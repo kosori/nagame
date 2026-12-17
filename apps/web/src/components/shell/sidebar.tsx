@@ -47,6 +47,8 @@ type LibrarySidebarProps = {
 	folders?: readonly FolderResponse[];
 	tags?: readonly TagResponse[];
 	counts?: SidebarCounts;
+	/** Unfiltered library total shown beside the brand; unknown stays blank. */
+	libraryTotal?: number;
 	/** Create-Folder seam (defaults to the API, injectable in tests). */
 	onCreateFolder?: (name: string, parentId: string | null) => Promise<unknown>;
 	/** Drawer below 768, panel above it (#65). Defaults to the panel. */
@@ -388,6 +390,7 @@ export function LibrarySidebar({
 	folders = [],
 	tags = [],
 	counts,
+	libraryTotal,
 	onCreateFolder = createFolder,
 	mode = 'panel',
 	open = false,
@@ -473,6 +476,14 @@ export function LibrarySidebar({
 				)}
 			>
 				{collapsed ? <BrandMark /> : <BrandLockup />}
+				{collapsed || libraryTotal === undefined ? null : (
+					<span
+						className='text-meta text-muted-foreground min-w-0 flex-1 truncate tabular-nums'
+						data-library-total=''
+					>
+						{en.search.results(libraryTotal)}
+					</span>
+				)}
 				{drawer ? (
 					<Button
 						aria-label={en.shell.closeSidebar}

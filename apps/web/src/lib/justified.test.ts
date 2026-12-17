@@ -238,3 +238,45 @@ describe('moveFocus (roving)', () => {
 		expect(moveFocus(5, 'End', rows)).toBe(5);
 	});
 });
+
+describe('justified packing total height (#58)', () => {
+	// 23 mixed-aspect Items: several rows plus a partial last row.
+	const items = Array.from({ length: 23 }, (_, i) => ({
+		id: `item-${i}`,
+		aspectRatio: [1.5, 0.8, 1, 2][i % 4] ?? 1,
+	}));
+	const gap = 8;
+
+	for (const rowExtra of [0, 38]) {
+		it(`total height equals the summed bands plus gaps (extra ${rowExtra})`, () => {
+			const rows = packRows(items, {
+				containerWidth: 1200,
+				targetRowHeight: 180,
+				gap,
+				rowExtra,
+			});
+			expect(rows.length).toBeGreaterThan(1);
+			const summed =
+				rows.reduce((sum, row) => sum + row.height + row.extra, 0) +
+				gap * (rows.length - 1);
+			const last = rows.at(-1);
+			expect(last).toBeDefined();
+			// The last row's bottom is the total the virtualizer reports.
+			expect((last?.y ?? 0) + (last ? last.height + last.extra : 0)).toBe(
+				summed
+			);
+			// Every row advances by its band plus one gap, with no drift.
+			for (const [index, row] of rows.entries()) {
+				if (index === 0) {
+					continue;
+				}
+				const previous = rows[index - 1];
+				expect(row.y).toBe(
+					(previous?.y ?? 0) +
+						(previous ? previous.height + previous.extra : 0) +
+						gap
+				);
+			}
+		});
+	}
+});

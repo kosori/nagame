@@ -191,6 +191,13 @@ export const DEFAULT_LIBRARY_SEARCH: LibrarySearch = {
 	view: 'gallery',
 };
 
+/**
+ * Unfiltered library search: the shared base for library-scoped reads
+ * (sidebar counts, the empty-inspector Items stat) and for the sidebar's
+ * library links while on Trash.
+ */
+export const UNFILTERED_LIBRARY_SEARCH: LibrarySearch = DEFAULT_LIBRARY_SEARCH;
+
 /** Split a comma-separated tags param into trimmed, deduped tag names. */
 function splitTags(raw: string | undefined): string[] {
 	if (!raw) {
@@ -324,9 +331,31 @@ export function smartViewConditions(
 	return [];
 }
 
+/**
+ * The query fields shared by the library and Trash: the one input the AST
+ * builder compiles. `LibrarySearch` and `TrashSearch` both satisfy it, so
+ * the AST stays single-sourced without either schema fabricating the other.
+ */
+export type QueryFieldValues = {
+	q: string;
+	tags: readonly string[];
+	type?: LibraryType;
+	shape?: LibraryShape;
+	favorite?: boolean;
+	ext?: string;
+	folder?: string;
+};
+
+/** Library-only extras the AST understands: Folder scope, date, Smart view. */
+export type QueryASTInput = QueryFieldValues & {
+	folderScope?: LibraryFolderScope;
+	after?: string;
+	view?: LibraryView;
+};
+
 /** Build the canonical Query AST (#9) for a normalized library search. */
 export function buildQueryAST(
-	search: LibrarySearch,
+	search: QueryASTInput,
 	smart?: SmartViewContext
 ): QueryAST {
 	const all: QueryCond[] = [];
@@ -357,7 +386,7 @@ export function buildQueryAST(
 	if (search.folder && search.folderScope === 'direct') {
 		all.push({ field: 'folder', op: 'in', value: [search.folder] });
 	}
-	all.push(...smartViewConditions(search.view, smart));
+	all.push(...smartViewConditions(search.view ?? 'gallery', smart));
 	return {
 		schema_version: 1,
 		scope:

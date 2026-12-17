@@ -16,11 +16,16 @@ import {
 import { Button } from '@/components/ui/button';
 import { en } from '@/lib/en';
 import type { InspectorMode } from '@/lib/inspector';
+import type { SidebarMode } from '@/lib/shell';
 import type { TrashSearch, TrashSort } from '@/lib/trash-search';
 import { activeTrashConstraintCount, TRASH_SORTS } from '@/lib/trash-search';
 
 type TrashTopbarProps = {
 	collapsedSidebar: boolean;
+	/** Drawer below 768 (#65); the panel above it. */
+	sidebarMode?: SidebarMode;
+	/** Drawer visibility; ignored by the panel. */
+	sidebarOpen?: boolean;
 	onToggleSidebar: () => void;
 	searchInputRef: React.RefObject<HTMLInputElement | null>;
 	qInput: string;
@@ -46,6 +51,8 @@ type TrashTopbarProps = {
  */
 export function TrashTopbar({
 	collapsedSidebar,
+	sidebarMode = 'panel',
+	sidebarOpen = false,
 	onToggleSidebar,
 	searchInputRef,
 	qInput,
@@ -76,6 +83,8 @@ export function TrashTopbar({
 			<SidebarToggle
 				collapsedSidebar={collapsedSidebar}
 				onToggleSidebar={onToggleSidebar}
+				sidebarMode={sidebarMode}
+				sidebarOpen={sidebarOpen}
 			/>
 			<h1 className='min-w-0 shrink-0 truncate text-sm font-medium'>
 				{en.trash.title}

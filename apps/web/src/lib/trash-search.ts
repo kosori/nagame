@@ -1,10 +1,5 @@
 import { z } from 'zod';
-import type {
-	LibrarySearch,
-	LibraryShape,
-	LibraryType,
-	QueryAST,
-} from './search-params';
+import type { LibraryShape, LibraryType, QueryAST } from './search-params';
 import { buildQueryAST, parseLibrarySearch } from './search-params';
 
 /**
@@ -116,17 +111,7 @@ export function rawTrashSearch(raw: Record<string, unknown>): RawTrashSearch {
 
 /** The one canonical AST for a trash query: shared fields, shared builder. */
 export function trashQueryAST(search: TrashSearch): QueryAST {
-	const library: LibrarySearch = {
-		...parseLibrarySearch({}),
-		q: search.q,
-		tags: search.tags,
-		type: search.type,
-		ext: search.ext,
-		shape: search.shape,
-		favorite: search.favorite,
-		folder: search.folder,
-	};
-	return buildQueryAST(library);
+	return buildQueryAST(search);
 }
 
 /** True when any facet/keyword constraint narrows the trashed set. */

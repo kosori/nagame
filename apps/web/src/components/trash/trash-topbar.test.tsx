@@ -233,4 +233,23 @@ describe('TrashTopbar (#63)', () => {
 		rerender({ inspectorMode: 'sheet' });
 		expect(byName(container, 'Open inspector')).not.toBeNull();
 	});
+
+	it('below 768 the toggle opens the navigation drawer (#65)', () => {
+		const onToggleSidebar = vi.fn();
+		const closed = mount({ onToggleSidebar, sidebarMode: 'drawer' });
+		const open = byName(closed.container, 'Open navigation');
+		expect(open?.getAttribute('aria-expanded')).toBe('false');
+		click(open);
+		expect(onToggleSidebar).toHaveBeenCalledOnce();
+		closed.unmount();
+
+		const opened = mount({
+			onToggleSidebar,
+			sidebarMode: 'drawer',
+			sidebarOpen: true,
+		});
+		const close = byName(opened.container, 'Close navigation');
+		expect(close?.getAttribute('aria-expanded')).toBe('true');
+		expect(close?.getAttribute('aria-controls')).toBe('library-sidebar');
+	});
 });

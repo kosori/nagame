@@ -9,12 +9,8 @@ import {
 	tagsQueryOptions,
 	untaggedCountQueryOptions,
 } from '@/lib/api';
-import type { LibrarySearch } from '@/lib/search-params';
-import { parseLibrarySearch } from '@/lib/search-params';
+import { UNFILTERED_LIBRARY_SEARCH } from '@/lib/search-params';
 import { librarySidebarCounts } from '@/lib/shell';
-
-/** Library-scoped count query: the unfiltered library facets (#57). */
-const LIBRARY_COUNTS_SEARCH: LibrarySearch = parseLibrarySearch({});
 
 /**
  * Shared library chrome data (#57/#62): the principal, Folder tree, tag
@@ -27,7 +23,7 @@ export function useLibrarySidebarData() {
 	const me = useQuery(meQueryOptions());
 	const folders = useQuery(foldersQueryOptions());
 	const tags = useQuery(tagsQueryOptions());
-	const libraryFacets = useQuery(facetsQueryOptions(LIBRARY_COUNTS_SEARCH));
+	const libraryFacets = useQuery(facetsQueryOptions(UNFILTERED_LIBRARY_SEARCH));
 	const untaggedCount = useQuery(
 		untaggedCountQueryOptions(tags.data?.map((tag) => tag.name) ?? [])
 	);

@@ -31,13 +31,12 @@ import type { LibraryInspectorTab } from '@/lib/search-params';
 import {
 	LIBRARY_INSPECTOR_TABS,
 	parseLibrarySearch,
+	UNFILTERED_LIBRARY_SEARCH,
 } from '@/lib/search-params';
 import { cn } from '@/lib/utils';
 
 const LIBRARY_TABS = LIBRARY_INSPECTOR_TABS;
 
-/** Unfiltered library AST for the empty-inspector Items stat (#59). */
-const LIBRARY_COUNTS_SEARCH = parseLibrarySearch({});
 /** Favorite-is-true AST for the empty-inspector Favorites stat (#59). */
 const FAVORITE_COUNTS_SEARCH = parseLibrarySearch({ favorite: 'yes' });
 
@@ -876,7 +875,7 @@ function InspectorEmptyPanel({
 	tagNames,
 }: EmptyPanelProps) {
 	const itemsCount = useQuery({
-		...libraryCountQueryOptions(LIBRARY_COUNTS_SEARCH),
+		...libraryCountQueryOptions(UNFILTERED_LIBRARY_SEARCH),
 		enabled: statsEnabled,
 	});
 	const favoritesCount = useQuery({

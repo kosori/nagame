@@ -143,6 +143,24 @@ describe('TrashInspector empty state (#62)', () => {
 		// Read-only: the Filter panel is the only new surface, no form.
 		expect(container.querySelector('form')).toBeNull();
 	});
+
+	it('lists only the shortcuts that actually work on Trash', () => {
+		const { container } = mount();
+		const section = container.querySelector('section[aria-label="Shortcuts"]');
+		expect(section).not.toBeNull();
+		expect(section?.querySelectorAll('dt')).toHaveLength(6);
+		const text = section?.textContent ?? '';
+		expect(text).toContain('Select item');
+		expect(text).toContain('Enter / Space');
+		expect(text).toContain('Search');
+		expect(text).toContain('Move focus');
+		expect(text).toContain('Row start / end');
+		expect(text).toContain('Jump rows');
+		expect(text).toContain('Close / back');
+		// No dead keys: QuickLook/Space and the X toggle do not exist here.
+		expect(text).not.toContain('QuickLook');
+		expect(text).not.toContain('Toggle select');
+	});
 });
 
 describe('TrashInspector selected state (#62)', () => {

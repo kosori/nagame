@@ -22,8 +22,9 @@ import { AppShell } from '@/components/shell/app-shell';
 import { LibrarySidebar } from '@/components/shell/sidebar';
 import { LibraryTopbar } from '@/components/shell/topbar';
 import { useLibrarySidebarData } from '@/components/shell/use-library-sidebar-data';
+import { useQuerySearch } from '@/components/shell/use-query-search';
 import { useSearchShortcut } from '@/components/shell/use-search-shortcut';
-import { useSidebarMode } from '@/components/shell/use-sidebar-mode';
+import { useSidebarDrawer } from '@/components/shell/use-sidebar-drawer';
 import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -69,8 +70,6 @@ import {
 } from '@/lib/shell';
 import { classifySurfaceState } from '@/lib/surface-state';
 
-const DEBOUNCE_MS = 250;
-
 /** Library gallery route: search state lives in URL params (Zod-validated). */
 export const Route = createFileRoute('/')({
 	validateSearch: (raw: Record<string, unknown>) => rawLibrarySearch(raw),
@@ -93,7 +92,6 @@ function LibraryPage() {
 	const focusState = location.state as { focusItemId?: unknown } | null;
 	const focusItemIdFromState =
 		typeof focusState?.focusItemId === 'string' ? focusState.focusItemId : null;
-	const [qInput, setQInput] = useState(search.q);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
 		new Set()
@@ -106,12 +104,8 @@ function LibraryPage() {
 	);
 	const [captions, setCaptions] = useStoredFlag(GALLERY_CAPTIONS_KEY, true);
 	const inspectorMode = useInspectorMode();
-	const sidebarMode = useSidebarMode();
-	// A drawer belongs to one layout and one location: a resize into the
-	// panel or any navigation closes it, so it cannot reappear stale.
-	const drawerScope = `${sidebarMode}:${location.href}`;
-	const [drawer, setDrawer] = useState({ open: false, scope: drawerScope });
-	const drawerOpen = drawer.open;
+	const { drawerOpen, onCloseDrawer, onToggleSidebar, sidebarMode } =
+		useSidebarDrawer(setSidebarCollapsed);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const [importOpen, setImportOpen] = useState(false);
 
@@ -225,60 +219,31 @@ function LibraryPage() {
 	const isLoadingResults: boolean = results.isPending;
 	const isErrorResults: boolean = results.isError;
 
-	// Keep the input in sync when the URL changes elsewhere (chips, reload).
-	useEffect(() => {
-		setQInput(search.q);
-	}, [search.q]);
-
-	// Typing: replace history, debounced 250ms.
-	useEffect(() => {
-		if (qInput === search.q) {
-			return;
-		}
-		const timer = setTimeout(() => {
-			void navigate({
-				to: '/',
-				replace: true,
-				search: toSearchParams({ ...search, q: qInput }, smartFolder),
-			});
-		}, DEBOUNCE_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [navigate, qInput, search, smartFolder]);
-
-	// `/` focuses search, unless the user is already typing somewhere.
-	useSearchShortcut(searchInputRef);
-
-	/**
-	 * Apply a search patch via URL params; filter/select/open changes push
-	 * history, tab switches pass `replace` (no history spam). The raw
-	 * smartFolder param rides along untouched (#34 pass-through).
-	 */
-	const applySearch = useCallback(
-		(patch: Partial<LibrarySearch>, replace = false) => {
+	const onNavigateSearch = useCallback(
+		(next: LibrarySearch, replace: boolean) => {
 			void navigate({
 				to: '/',
 				replace,
-				search: toSearchParams({ ...search, ...patch }, smartFolder),
+				search: toSearchParams(next, smartFolder),
 			});
 		},
-		[navigate, search, smartFolder]
+		[navigate, smartFolder]
 	);
 
-	/** Drop every filter (and the typed query) back to the bare library. */
-	const clearFilters = useCallback(() => {
-		setQInput('');
-		// Selection/tab deliberately retained: selection is not a filter.
-		applySearch(clearFiltersPatch());
-	}, [applySearch]);
+	/**
+	 * Shared query input: typing debounces and replaces history, patches
+	 * push history, and the raw smartFolder param rides along untouched
+	 * (#34 pass-through). Selection/tab are retained on clear: they are
+	 * not filters.
+	 */
+	const { applySearch, clearFilters, onQChange, qInput } = useQuerySearch({
+		clearPatch: clearFiltersPatch,
+		onNavigate: onNavigateSearch,
+		search,
+	});
 
-	const onQChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			setQInput(event.target.value);
-		},
-		[]
-	);
+	// `/` focuses search, unless the user is already typing somewhere.
+	useSearchShortcut(searchInputRef);
 
 	const onSortSelect = useCallback(
 		(sort: LibrarySort) => {
@@ -582,33 +547,6 @@ function LibraryPage() {
 		) : null;
 
 	/**
-	 * Sidebar toggle: below 768 it opens/closes the navigation drawer;
-	 * from 768 up it flips the 260 px panel ↔ 64 px rail, persisted
-	 * locally.
-	 */
-	const onToggleSidebar = useCallback(() => {
-		if (sidebarMode === 'drawer') {
-			setDrawer((current) => ({ ...current, open: !current.open }));
-			return;
-		}
-		setSidebarCollapsed((current) => !current);
-	}, [setSidebarCollapsed, sidebarMode]);
-
-	/** Close the drawer: Esc, backdrop, its close control, navigation. */
-	const onCloseDrawer = useCallback(() => {
-		setDrawer((current) => ({ ...current, open: false }));
-	}, []);
-
-	useEffect(() => {
-		// Bail out (same state object) so a closed drawer costs no re-render.
-		setDrawer((current) =>
-			current.scope === drawerScope && !current.open
-				? current
-				: { open: false, scope: drawerScope }
-		);
-	}, [drawerScope]);
-
-	/**
 	 * Inspector toggle: docked collapse at ≥1280; below it the URL-backed
 	 * sheet opens explicitly (clearing collapse) and closes again.
 	 */
@@ -638,6 +576,7 @@ function LibraryPage() {
 					counts={counts}
 					density={density}
 					folders={folders.data ?? []}
+					libraryTotal={libraryTotal}
 					mode={sidebarMode}
 					onClose={onCloseDrawer}
 					onDensityChange={onDensityChange}

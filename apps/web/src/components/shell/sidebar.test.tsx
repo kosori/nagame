@@ -212,6 +212,17 @@ describe('LibrarySidebar navigation rows (#56)', () => {
 		expect(text).toContain('Folders');
 		expect(text).toContain('Tags');
 	});
+
+	it('shows the unfiltered library total beside the brand, blank when unknown', async () => {
+		const { container, rerender } = await mountSidebar({ libraryTotal: 12 });
+		expect(container.querySelector('[data-library-total]')?.textContent).toBe(
+			'12 items'
+		);
+		rerender({ libraryTotal: undefined });
+		expect(container.querySelector('[data-library-total]')).toBeNull();
+		rerender({ collapsed: true, libraryTotal: 12 });
+		expect(container.querySelector('[data-library-total]')).toBeNull();
+	});
 });
 
 describe('LibrarySidebar smart views, folders and tags (#57)', () => {
@@ -500,6 +511,23 @@ describe('LibrarySidebar mobile drawer (#65)', () => {
 		rerender({ open: false });
 		expect(document.activeElement).toBe(origin);
 		origin.remove();
+	});
+
+	it('is the same drawer on Trash, with Trash current and library links bare (#63)', async () => {
+		const { container } = await mountSidebar(
+			{ current: 'trash', mode: 'drawer', open: true },
+			'/trash'
+		);
+		const drawer = container.querySelector('[role="dialog"]');
+		expect(drawer?.getAttribute('aria-label')).toBe('Library navigation');
+		expect(byName(container, 'Trash')?.getAttribute('aria-current')).toBe(
+			'page'
+		);
+		// Library rows keep library semantics on Trash: no Trash query leaks.
+		expect(byName(container, 'All items')?.getAttribute('href')).toBe('/');
+		expect(
+			byName(container, 'All items')?.getAttribute('aria-current')
+		).toBeNull();
 	});
 });
 

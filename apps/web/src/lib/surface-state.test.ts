@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { SurfaceState, SurfaceStateInput } from './surface-state';
-import { classifySurfaceState } from './surface-state';
+import type {
+	SurfaceState,
+	SurfaceStateInput,
+	TrashSurfaceState,
+	TrashSurfaceStateInput,
+} from './surface-state';
+import {
+	classifySurfaceState,
+	classifyTrashSurfaceState,
+} from './surface-state';
 
 type Case = {
 	name: string;
@@ -153,6 +161,161 @@ describe('classifySurfaceState (library surface precedence)', () => {
 	for (const testCase of CASES) {
 		it(testCase.name, () => {
 			expect(classifySurfaceState(testCase.input)).toBe(testCase.expected);
+		});
+	}
+});
+
+type TrashCase = {
+	name: string;
+	input: TrashSurfaceStateInput;
+	expected: TrashSurfaceState;
+};
+
+/**
+ * Trash precedence: loading > error > empty trash > no matches > populated.
+ * Empty trash is the preview total (the real unfiltered trashed count);
+ * no matches is a filter with a zero filtered total. A failed or pending
+ * preview never claims the trash is empty.
+ */
+const TRASH_CASES: readonly TrashCase[] = [
+	{
+		name: 'trash loading wins over every total',
+		input: {
+			status: 'pending',
+			total: 0,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 0,
+		},
+		expected: 'loading',
+	},
+	{
+		name: 'trash error wins over every total',
+		input: {
+			status: 'error',
+			total: 3,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 3,
+		},
+		expected: 'error',
+	},
+	{
+		name: 'a settled preview total of zero is empty trash',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 0,
+		},
+		expected: 'empty-trash',
+	},
+	{
+		name: 'an empty trash is still empty trash under a filter',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: true,
+			previewStatus: 'success',
+			previewTotal: 0,
+		},
+		expected: 'empty-trash',
+	},
+	{
+		name: 'filters with zero items and a non-empty trash are no matches',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: true,
+			previewStatus: 'success',
+			previewTotal: 4,
+		},
+		expected: 'no-matches',
+	},
+	{
+		name: 'a failed preview with an empty filtered view is an error, never empty',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: true,
+			previewStatus: 'error',
+			previewTotal: undefined,
+		},
+		expected: 'error',
+	},
+	{
+		name: 'a failed preview with no filters is an error, never empty',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: false,
+			previewStatus: 'error',
+			previewTotal: undefined,
+		},
+		expected: 'error',
+	},
+	{
+		name: 'a pending preview with zero items waits instead of claiming empty',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: false,
+			previewStatus: 'pending',
+			previewTotal: undefined,
+		},
+		expected: 'loading',
+	},
+	{
+		name: 'an unknown filtered total is loading',
+		input: {
+			status: 'success',
+			total: undefined,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 2,
+		},
+		expected: 'loading',
+	},
+	{
+		name: 'a non-empty page is populated',
+		input: {
+			status: 'success',
+			total: 2,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 4,
+		},
+		expected: 'populated',
+	},
+	{
+		name: 'a filtered page is populated, even with a pending preview',
+		input: {
+			status: 'success',
+			total: 1,
+			filtered: true,
+			previewStatus: 'pending',
+			previewTotal: undefined,
+		},
+		expected: 'populated',
+	},
+	{
+		name: 'an unfiltered zero with a non-empty preview waits for the refresh',
+		input: {
+			status: 'success',
+			total: 0,
+			filtered: false,
+			previewStatus: 'success',
+			previewTotal: 4,
+		},
+		expected: 'loading',
+	},
+];
+
+describe('classifyTrashSurfaceState (trash surface precedence)', () => {
+	for (const testCase of TRASH_CASES) {
+		it(testCase.name, () => {
+			expect(classifyTrashSurfaceState(testCase.input)).toBe(testCase.expected);
 		});
 	}
 });

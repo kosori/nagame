@@ -12,6 +12,37 @@ import { trashDate, trashDaysLabel, trashPreviewCounts } from '@/lib/trash';
 /** Dash shown for a preview field that is pending or failed. */
 const DASH = '—';
 
+/**
+ * The honest Trash shortcut list: only keys that work on Trash. No
+ * QuickLook (Space) and no X toggle — trashed tiles select, never open.
+ */
+const TRASH_SHORTCUTS = [
+	{
+		label: en.trash.shortcuts.selectItem,
+		keys: en.trash.shortcuts.selectItemKey,
+	},
+	{
+		label: en.inspector.shortcuts.search,
+		keys: en.inspector.shortcuts.searchKey,
+	},
+	{
+		label: en.inspector.shortcuts.moveFocus,
+		keys: en.inspector.shortcuts.moveFocusKey,
+	},
+	{
+		label: en.inspector.shortcuts.rowStartEnd,
+		keys: en.inspector.shortcuts.rowStartEndKey,
+	},
+	{
+		label: en.inspector.shortcuts.jumpRows,
+		keys: en.inspector.shortcuts.jumpRowsKey,
+	},
+	{
+		label: en.inspector.shortcuts.close,
+		keys: en.inspector.shortcuts.closeKey,
+	},
+] as const;
+
 type TrashInspectorProps = {
 	selected: TrashItemResponse | null;
 	preview?: TrashPreviewResponse;
@@ -66,6 +97,31 @@ function TrashSummary({
 					/>
 				</dl>
 				<p className='text-muted-foreground text-sm'>{en.trash.retention}</p>
+			</section>
+			<section
+				aria-label={en.inspector.shortcuts.title}
+				className='flex flex-col gap-1'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.shortcuts.title}
+				</h3>
+				<dl className='flex flex-col gap-1'>
+					{TRASH_SHORTCUTS.map((shortcut) => (
+						<div
+							className='flex items-center justify-between gap-2'
+							key={shortcut.label}
+						>
+							<dt className='text-meta text-muted-foreground'>
+								{shortcut.label}
+							</dt>
+							<dd>
+								<kbd className='rounded-chip border-border text-meta border px-1.5 py-0.5'>
+									{shortcut.keys}
+								</kbd>
+							</dd>
+						</div>
+					))}
+				</dl>
 			</section>
 			{previewError ? (
 				<p className='text-destructive text-sm' role='alert'>

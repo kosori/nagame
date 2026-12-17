@@ -254,6 +254,10 @@ export const en = {
 		purgeAfter: 'Purge after',
 		retention: 'Items stay in trash for 30 days, then are permanently deleted.',
 		retentionLabel: 'Retention',
+		shortcuts: {
+			selectItem: 'Select item',
+			selectItemKey: 'Enter / Space',
+		},
 		summaryTitle: 'Trash summary',
 		trashedItems: 'Trashed items',
 		trashedSize: 'Trashed size',

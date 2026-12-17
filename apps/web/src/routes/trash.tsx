@@ -9,7 +9,9 @@ import { InspectorHost, useInspectorMode } from '@/components/item/inspector';
 import { AppShell } from '@/components/shell/app-shell';
 import { LibrarySidebar } from '@/components/shell/sidebar';
 import { useLibrarySidebarData } from '@/components/shell/use-library-sidebar-data';
+import { useQuerySearch } from '@/components/shell/use-query-search';
 import { useSearchShortcut } from '@/components/shell/use-search-shortcut';
+import { useSidebarDrawer } from '@/components/shell/use-sidebar-drawer';
 import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { EmptyTrashDialog } from '@/components/trash/empty-trash-dialog';
 import { TrashInspector } from '@/components/trash/trash-inspector';
@@ -26,14 +28,14 @@ import {
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
 import { CAPTION_BAND } from '@/lib/justified';
-import type { LibrarySearch } from '@/lib/search-params';
-import { parseLibrarySearch, toggleTag } from '@/lib/search-params';
+import { toggleTag, UNFILTERED_LIBRARY_SEARCH } from '@/lib/search-params';
 import {
 	DEFAULT_DENSITY,
 	GALLERY_CAPTIONS_KEY,
 	INSPECTOR_COLLAPSED_KEY,
 	SIDEBAR_COLLAPSED_KEY,
 } from '@/lib/shell';
+import { classifyTrashSurfaceState } from '@/lib/surface-state';
 import {
 	clampTrashOffset,
 	TRASH_PAGE_LIMIT,
@@ -48,12 +50,6 @@ import {
 	rawTrashSearch,
 	toTrashSearchParams,
 } from '@/lib/trash-search';
-
-/** Search typing debounce: replace history, never one entry per keystroke. */
-const DEBOUNCE_MS = 250;
-
-/** The sidebar keeps library semantics on Trash, so links start bare. */
-const LIBRARY_LINKS_SEARCH: LibrarySearch = parseLibrarySearch({});
 
 /** Trash view route (#13, #62, #63): the shell over a queryable gallery. */
 export const Route = createFileRoute('/trash')({
@@ -84,14 +80,16 @@ function TrashPage() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const inspectorMode = useInspectorMode();
-	const { counts, folders, onLogout, tags, username } = useLibrarySidebarData();
+	const { counts, folders, libraryTotal, onLogout, tags, username } =
+		useLibrarySidebarData();
 	const [offset, setOffset] = useState(0);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
-	const [qInput, setQInput] = useState(search.q);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [sidebarCollapsed, setSidebarCollapsed] = useStoredFlag(
 		SIDEBAR_COLLAPSED_KEY
 	);
+	const { drawerOpen, onCloseDrawer, onToggleSidebar, sidebarMode } =
+		useSidebarDrawer(setSidebarCollapsed);
 	const [inspectorCollapsed, setInspectorCollapsed] = useStoredFlag(
 		INSPECTOR_COLLAPSED_KEY
 	);
@@ -119,17 +117,23 @@ function TrashPage() {
 	const items = trash.data?.items ?? [];
 	const total = trash.data?.total ?? 0;
 	const bounds = trashPageBounds(offset, total, TRASH_PAGE_LIMIT);
-	const isEmptyView = !(isLoadingTrash || isTrashError) && total === 0;
 	const filtered = hasActiveTrashFilters(search);
 	const previewCounts = trashPreviewCounts(preview.data);
-	// An empty trash is the real total, never the filtered page: a filter
-	// can narrow the page to zero without the trash being empty (and must
-	// not disable Empty trash).
-	const trashIsEmpty = preview.isSuccess
-		? previewCounts.trashedCount === 0
-		: null;
-	const showNoMatches = isEmptyView && filtered && trashIsEmpty !== true;
-	const showEmptyTrash = isEmptyView && !showNoMatches;
+	// The surface state comes from the shared classifier: empty trash is the
+	// real preview total, no matches needs a filter, and a failed preview is
+	// no verdict — never "Trash is empty".
+	const surface = classifyTrashSurfaceState({
+		status: isLoadingTrash ? 'pending' : isTrashError ? 'error' : 'success',
+		total: trash.isSuccess ? total : undefined,
+		filtered,
+		previewStatus: isPreviewPending
+			? 'pending'
+			: isPreviewError
+				? 'error'
+				: 'success',
+		previewTotal: preview.isSuccess ? previewCounts.trashedCount : undefined,
+	});
+	const isEmptyView = surface === 'empty-trash' || surface === 'no-matches';
 	const selectedItem = useMemo<TrashItemResponse | null>(
 		() => items.find((item) => item.id === selectedId) ?? null,
 		[items, selectedId]
@@ -139,54 +143,36 @@ function TrashPage() {
 		[selectedId]
 	);
 
-	// Keep the field in sync when the URL changes elsewhere (chips, reload).
-	useEffect(() => {
-		setQInput(search.q);
-	}, [search.q]);
+	const onResetPage = useCallback(() => {
+		setOffset(0);
+		setSelectedId(null);
+	}, []);
 
-	// Typing: replace history, debounced 250 ms; a new query starts at page 1.
-	useEffect(() => {
-		if (qInput === search.q) {
-			return;
-		}
-		const timer = setTimeout(() => {
-			setOffset(0);
-			setSelectedId(null);
+	const onNavigateSearch = useCallback(
+		(next: TrashSearch, replace: boolean) => {
 			void navigate({
 				to: '/trash',
-				replace: true,
-				search: toTrashSearchParams({ ...search, q: qInput }),
+				replace,
+				search: toTrashSearchParams(next),
 			});
-		}, DEBOUNCE_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [navigate, qInput, search]);
+		},
+		[navigate]
+	);
+
+	/**
+	 * Shared query input: facets and sort push history and reset the offset
+	 * (a page-3 offset under a narrower query may not exist), and the typing
+	 * debounce replaces history. Selection is dropped with its page.
+	 */
+	const { applySearch, clearFilters, onQChange, qInput } = useQuerySearch({
+		clearPatch: clearTrashFiltersPatch,
+		onChange: onResetPage,
+		onNavigate: onNavigateSearch,
+		search,
+	});
 
 	// `/` focuses search, unless the user is already typing somewhere.
 	useSearchShortcut(searchInputRef);
-
-	/**
-	 * Apply a query patch via URL params: facets and sort push history and
-	 * reset the offset, because a page-3 offset under a narrower query may
-	 * not exist. Selection is dropped with the page it belonged to.
-	 */
-	const applySearch = useCallback(
-		(patch: Partial<TrashSearch>) => {
-			setOffset(0);
-			setSelectedId(null);
-			void navigate({
-				to: '/trash',
-				search: toTrashSearchParams({ ...search, ...patch }),
-			});
-		},
-		[navigate, search]
-	);
-
-	const clearFilters = useCallback(() => {
-		setQInput('');
-		applySearch(clearTrashFiltersPatch());
-	}, [applySearch]);
 
 	// A bookmarked Folder that has since been deleted cannot match any
 	// trashed Item: clear it and refetch instead of erroring forever.
@@ -344,7 +330,8 @@ function TrashPage() {
 	}, []);
 	const onRetry = useCallback(() => {
 		void trash.refetch();
-	}, [trash]);
+		void preview.refetch();
+	}, [preview, trash]);
 
 	const onEmptyTrash = useCallback(() => {
 		setEmptyDialogOpen(true);
@@ -353,10 +340,6 @@ function TrashPage() {
 	const onCloseInspector = useCallback(() => {
 		setInspectorSheetOpen(false);
 	}, []);
-
-	const onToggleSidebar = useCallback(() => {
-		setSidebarCollapsed((current) => !current);
-	}, [setSidebarCollapsed]);
 
 	const onToggleInspector = useCallback(() => {
 		if (inspectorMode === 'docked') {
@@ -374,13 +357,6 @@ function TrashPage() {
 	const onDensityChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
 			setDensity(Number(event.target.value));
-		},
-		[]
-	);
-
-	const onQChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			setQInput(event.target.value);
 		},
 		[]
 	);
@@ -464,9 +440,13 @@ function TrashPage() {
 					current='trash'
 					density={density}
 					folders={facetFolders}
+					libraryTotal={libraryTotal}
+					mode={sidebarMode}
+					onClose={onCloseDrawer}
 					onDensityChange={onDensityChange}
 					onLogout={onLogout}
-					search={LIBRARY_LINKS_SEARCH}
+					open={drawerOpen}
+					search={UNFILTERED_LIBRARY_SEARCH}
 					tags={tags.data ?? []}
 					username={username}
 				/>
@@ -488,6 +468,8 @@ function TrashPage() {
 					qInput={qInput}
 					search={search}
 					searchInputRef={searchInputRef}
+					sidebarMode={sidebarMode}
+					sidebarOpen={drawerOpen}
 				/>
 			}
 		>
@@ -502,7 +484,7 @@ function TrashPage() {
 					{isLoadingTrash ? en.gallery.loading : (restoreNotice ?? '')}
 				</p>
 
-				{isLoadingTrash ? (
+				{surface === 'loading' ? (
 					<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
 						{Array.from({ length: 12 }, (_, index) => (
 							<div key={index}>
@@ -516,14 +498,18 @@ function TrashPage() {
 							</div>
 						))}
 					</div>
-				) : isTrashError ? (
+				) : surface === 'error' ? (
 					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-						<p className='text-sm'>{en.trash.loadError}</p>
+						<p className='text-sm'>
+							{isPreviewError && !isTrashError
+								? en.trash.previewError
+								: en.trash.loadError}
+						</p>
 						<Button onClick={onRetry} type='button' variant='outline'>
 							{en.gallery.retry}
 						</Button>
 					</div>
-				) : showNoMatches ? (
+				) : surface === 'no-matches' ? (
 					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
 						<h2
 							className='text-base font-semibold'
@@ -540,7 +526,7 @@ function TrashPage() {
 							{en.gallery.zeroResultsClear}
 						</Button>
 					</div>
-				) : showEmptyTrash ? (
+				) : surface === 'empty-trash' ? (
 					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
 						<h2
 							className='text-base font-semibold'
