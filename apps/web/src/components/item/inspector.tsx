@@ -1101,7 +1101,7 @@ function InspectorHost({
 	}
 	const sheetClass =
 		mode === 'sheet'
-			? 'inset-y-0 right-0 h-full w-80 max-w-[90vw] border-l'
+			? 'inset-y-0 right-0 h-full w-[296px] max-w-[90vw] border-l'
 			: 'inset-x-0 bottom-0 max-h-[80dvh] w-full border-t';
 	return (
 		<div className='fixed inset-0 z-40'>

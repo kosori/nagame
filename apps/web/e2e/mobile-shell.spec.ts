@@ -293,11 +293,10 @@ test.describe('1100 px shell (#65)', () => {
 		await expect(sheet).toBeVisible();
 		const box = await sheet.boundingBox();
 		expect(box).not.toBeNull();
-		// 296 px-class inspector as a full-height sheet pinned right.
+		// Same 296 px inspector width as the docked pane, pinned right.
 		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeGreaterThanOrEqual(1099);
 		expect(box?.y ?? 1).toBeLessThanOrEqual(1);
 		expect(box?.height ?? 0).toBeGreaterThanOrEqual(799);
-		expect(box?.width ?? 0).toBeGreaterThanOrEqual(300);
-		expect(box?.width ?? 0).toBeLessThanOrEqual(340);
+		expect(box?.width ?? 0).toBeCloseTo(296, 0);
 	});
 });

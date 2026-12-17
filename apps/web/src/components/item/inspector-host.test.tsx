@@ -234,6 +234,16 @@ describe('InspectorHost docked collapse (#56)', () => {
 		expect(container.textContent).toContain('child one');
 	});
 
+	it('renders the right sheet at the same 296px width as the docked pane', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		const sheet = container.querySelector('[role="dialog"]');
+		expect(sheet?.className).toContain('w-[296px]');
+		rerender({ mode: 'route' });
+		expect(container.querySelector('[role="dialog"]')?.className).toContain(
+			'w-full'
+		);
+	});
+
 	it('hides only the docked pane when collapsed', () => {
 		const { container, rerender } = mountSheet(vi.fn());
 		rerender({ mode: 'docked', collapsed: true });
