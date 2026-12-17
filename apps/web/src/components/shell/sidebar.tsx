@@ -12,18 +12,20 @@ import {
 	IconTag,
 	IconTagOff,
 	IconTrash,
+	IconX,
 } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandLockup, BrandMark } from '@/components/brand/brand-mark';
 import { Button } from '@/components/ui/button';
 import { createFolder } from '@/lib/api';
 import { en } from '@/lib/en';
+import { wrapTabWithin } from '@/lib/focus-trap';
 import type { LibrarySearch, RawLibrarySearch } from '@/lib/search-params';
 import { toSearchParams } from '@/lib/search-params';
-import type { SidebarCounts } from '@/lib/shell';
+import type { SidebarCounts, SidebarMode } from '@/lib/shell';
 import { cn } from '@/lib/utils';
 
 /** Id the topbar sidebar toggle points at with aria-controls. */
@@ -47,6 +49,12 @@ type LibrarySidebarProps = {
 	counts?: SidebarCounts;
 	/** Create-Folder seam (defaults to the API, injectable in tests). */
 	onCreateFolder?: (name: string, parentId: string | null) => Promise<unknown>;
+	/** Drawer below 768, panel above it (#65). Defaults to the panel. */
+	mode?: SidebarMode;
+	/** Drawer visibility; ignored by the panel. */
+	open?: boolean;
+	/** Drawer close request (Esc, backdrop, close control, navigation). */
+	onClose?: () => void;
 };
 
 /** Section label; hidden in the rail where only icons remain. */
@@ -96,10 +104,17 @@ function SidebarRowBody({
 	);
 }
 
-/** Nav row classes: current page takes the accent fill, never muted-on-muted. */
-function rowClass(collapsed: boolean, active = false): string {
+/**
+ * Nav row classes: current page takes the accent fill, never
+ * muted-on-muted. Panel rows fill their line with `flex-1`; drawer rows
+ * drop it so they keep the explicit 36 px touch height instead of
+ * letting the column's grow factor stretch one row over the leftover
+ * space (the Folder row opts back in beside its disclosure button).
+ */
+function rowClass(collapsed: boolean, active = false, drawer = false): string {
 	return cn(
-		'rounded-control flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-sm',
+		'rounded-control flex h-9 min-w-0 items-center gap-2 px-2 text-sm md:h-8',
+		!drawer && 'flex-1',
 		active
 			? 'bg-accent text-accent-foreground'
 			: 'text-muted-foreground hover:bg-muted-strong hover:text-foreground',
@@ -135,7 +150,7 @@ function ScopeButton({
 		<button
 			aria-pressed={current === scope}
 			className={cn(
-				'rounded-chip text-meta border px-2 py-0.5',
+				'rounded-chip text-meta border px-2 py-1.5 md:py-0.5',
 				current === scope
 					? 'border-primary bg-primary text-primary-foreground'
 					: 'border-border text-muted-foreground hover:bg-muted-strong'
@@ -158,6 +173,7 @@ type FolderRowProps = {
 	smartFolder?: string;
 	counts?: SidebarCounts;
 	expanded: ReadonlySet<string>;
+	drawer: boolean;
 	onToggleExpanded: (folderId: string) => void;
 };
 
@@ -172,6 +188,7 @@ function FolderRow({
 	smartFolder,
 	counts,
 	expanded,
+	drawer,
 	onToggleExpanded,
 }: FolderRowProps) {
 	const children = childrenByParent.get(folder.id) ?? [];
@@ -204,7 +221,7 @@ function FolderRow({
 					activeOptions={{ exact: true }}
 					aria-current={active ? 'page' : undefined}
 					aria-label={collapsed ? folder.name : undefined}
-					className={rowClass(collapsed, active)}
+					className={cn(rowClass(collapsed, active, drawer), 'flex-1')}
 					search={rowSearch(
 						search,
 						{ folder: folder.id, view: 'gallery' },
@@ -225,7 +242,7 @@ function FolderRow({
 					<button
 						aria-expanded={isExpanded}
 						aria-label={`${isExpanded ? en.shell.collapseFolder : en.shell.expandFolder} ${folder.name}`}
-						className='rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground flex size-6 shrink-0 items-center justify-center'
+						className='rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground flex size-9 shrink-0 items-center justify-center md:size-6'
 						onClick={onDisclosure}
 						title={isExpanded ? en.shell.collapseFolder : en.shell.expandFolder}
 						type='button'
@@ -267,6 +284,7 @@ function FolderRow({
 							counts={counts}
 							current={current}
 							depth={depth + 1}
+							drawer={drawer}
 							expanded={expanded}
 							folder={child}
 							key={child.id}
@@ -321,13 +339,13 @@ function NewFolderForm({
 		<form className='flex flex-col gap-1 px-2' onSubmit={onSubmit}>
 			<input
 				aria-label={en.search.folderNamePlaceholder}
-				className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-7 w-full border bg-transparent px-2 text-sm outline-none'
+				className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-9 w-full border bg-transparent px-2 text-sm outline-none md:h-7'
 				onChange={onChange}
 				placeholder={en.search.folderNamePlaceholder}
 				value={name}
 			/>
 			<Button
-				className='justify-start'
+				className='h-9 justify-start md:h-7'
 				disabled={!name.trim() || mutation.isPending}
 				size='sm'
 				type='submit'
@@ -352,9 +370,14 @@ function NewFolderForm({
  * explicit search object so a navigation never drops unrelated filters;
  * the active row sets `aria-current`, and Folder disclosure is a sibling
  * button so the row stays a link.
+ *
+ * Presentation follows the viewport (#65): an off-canvas drawer below
+ * 768 — modal, Tab-trapped, Esc/backdrop close, focus returned to the
+ * opener — and the 260 px panel with its persisted 64 px rail from 768
+ * up. The drawer never collapses to the rail.
  */
 export function LibrarySidebar({
-	collapsed,
+	collapsed: collapsedProp,
 	current = 'library',
 	density,
 	onDensityChange,
@@ -366,8 +389,44 @@ export function LibrarySidebar({
 	tags = [],
 	counts,
 	onCreateFolder = createFolder,
+	mode = 'panel',
+	open = false,
+	onClose,
 }: LibrarySidebarProps) {
+	const drawer = mode === 'drawer';
+	const collapsed = !drawer && collapsedProp;
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+	const drawerRef = useRef<HTMLElement>(null);
+	const closeRef = useRef<HTMLButtonElement>(null);
+	const originRef = useRef<HTMLElement | null>(null);
+	// Latest onClose via ref: callers recreate the callback per render and
+	// the open effect must not re-run (and steal focus) on identity change.
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
+
+	useEffect(() => {
+		if (!(drawer && open)) {
+			return;
+		}
+		originRef.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		closeRef.current?.focus();
+		function onKeyDown(event: KeyboardEvent): void {
+			if (event.key === 'Escape') {
+				onCloseRef.current?.();
+				return;
+			}
+			wrapTabWithin(event, drawerRef.current);
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => {
+			window.removeEventListener('keydown', onKeyDown);
+			originRef.current?.focus();
+		};
+	}, [drawer, open]);
+
 	const onToggleExpanded = useCallback((folderId: string) => {
 		setExpanded((current) => {
 			const next = new Set(current);
@@ -393,14 +452,19 @@ export function LibrarySidebar({
 		return map;
 	}, [folders]);
 	const roots = childrenByParent.get(null) ?? [];
-	return (
+	const sidebar = (
 		<aside
 			aria-label={en.shell.sidebarLabel}
+			{...(drawer ? { 'aria-modal': true, role: 'dialog' } : {})}
 			className={cn(
-				'bg-muted border-border flex h-full shrink-0 flex-col border-r',
-				collapsed ? 'w-16' : 'w-[260px]'
+				'bg-muted border-border flex flex-col border-r',
+				drawer
+					? 'absolute inset-y-0 left-0 w-[260px] max-w-[85vw] shadow-lg'
+					: 'h-full shrink-0',
+				!drawer && (collapsed ? 'w-16' : 'w-[260px]')
 			)}
 			id={SIDEBAR_ID}
+			ref={drawer ? drawerRef : undefined}
 		>
 			<div
 				className={cn(
@@ -409,6 +473,19 @@ export function LibrarySidebar({
 				)}
 			>
 				{collapsed ? <BrandMark /> : <BrandLockup />}
+				{drawer ? (
+					<Button
+						aria-label={en.shell.closeSidebar}
+						className='ml-auto size-9'
+						onClick={onClose}
+						ref={closeRef}
+						size='icon-sm'
+						type='button'
+						variant='ghost'
+					>
+						<IconX aria-hidden='true' className='size-4' />
+					</Button>
+				) : null}
 			</div>
 			<nav className='flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3'>
 				<SidebarSection collapsed={collapsed} title={en.shell.smartViews}>
@@ -426,7 +503,8 @@ export function LibrarySidebar({
 							collapsed,
 							current === 'library' &&
 								search.view === 'gallery' &&
-								!search.folder
+								!search.folder,
+							drawer
 						)}
 						search={rowSearch(
 							search,
@@ -453,7 +531,8 @@ export function LibrarySidebar({
 						aria-label={collapsed ? en.shell.uncategorized : undefined}
 						className={rowClass(
 							collapsed,
-							current === 'library' && search.view === 'uncategorized'
+							current === 'library' && search.view === 'uncategorized',
+							drawer
 						)}
 						search={rowSearch(
 							search,
@@ -479,7 +558,8 @@ export function LibrarySidebar({
 						aria-label={collapsed ? en.shell.untagged : undefined}
 						className={rowClass(
 							collapsed,
-							current === 'library' && search.view === 'untagged'
+							current === 'library' && search.view === 'untagged',
+							drawer
 						)}
 						search={rowSearch(
 							search,
@@ -501,7 +581,7 @@ export function LibrarySidebar({
 					activeOptions={{ exact: true }}
 					aria-current={current === 'trash' ? 'page' : undefined}
 					aria-label={collapsed ? en.nav.trash : undefined}
-					className={rowClass(collapsed, current === 'trash')}
+					className={rowClass(collapsed, current === 'trash', drawer)}
 					title={collapsed ? en.nav.trash : undefined}
 					to='/trash'
 				>
@@ -519,6 +599,7 @@ export function LibrarySidebar({
 							counts={counts}
 							current={current}
 							depth={0}
+							drawer={drawer}
 							expanded={expanded}
 							folder={folder}
 							key={folder.id}
@@ -545,7 +626,7 @@ export function LibrarySidebar({
 								activeOptions={{ exact: true }}
 								aria-current={active ? 'page' : undefined}
 								aria-label={collapsed ? tag.name : undefined}
-								className={rowClass(collapsed, active)}
+								className={rowClass(collapsed, active, drawer)}
 								key={tag.id}
 								search={rowSearch(
 									search,
@@ -577,7 +658,7 @@ export function LibrarySidebar({
 						<span>{en.search.densityLabel}</span>
 						<input
 							aria-label={en.search.densityLabel}
-							className='accent-primary w-full'
+							className='accent-primary h-9 w-full md:h-4'
 							max={320}
 							min={96}
 							onChange={onDensityChange}
@@ -597,7 +678,10 @@ export function LibrarySidebar({
 				)}
 				<Button
 					aria-label={collapsed ? en.nav.logout : undefined}
-					className={cn('justify-start', collapsed && 'justify-center')}
+					className={cn(
+						'h-9 justify-start md:h-7',
+						collapsed && 'justify-center'
+					)}
 					onClick={onLogout}
 					size='sm'
 					title={collapsed ? en.nav.logout : undefined}
@@ -610,7 +694,7 @@ export function LibrarySidebar({
 				<Link
 					activeOptions={{ exact: true }}
 					aria-label={collapsed ? en.nav.jobs : undefined}
-					className={rowClass(collapsed)}
+					className={rowClass(collapsed, false, drawer)}
 					title={collapsed ? en.nav.jobs : undefined}
 					to='/jobs'
 				>
@@ -622,5 +706,23 @@ export function LibrarySidebar({
 				</Link>
 			</div>
 		</aside>
+	);
+	if (!drawer) {
+		return sidebar;
+	}
+	if (!open) {
+		return null;
+	}
+	return (
+		<div className='fixed inset-0 z-40 md:hidden'>
+			<button
+				aria-label={en.shell.closeSidebar}
+				className='bg-scrim absolute inset-0'
+				onClick={onClose}
+				tabIndex={-1}
+				type='button'
+			/>
+			{sidebar}
+		</div>
 	);
 }

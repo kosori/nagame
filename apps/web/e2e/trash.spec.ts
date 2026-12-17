@@ -79,8 +79,14 @@ test('trash: tiles select, restore focuses, empty dialog types lowercase', async
 	}
 
 	const titles = ['trash-e2e-211', 'trash-e2e-212', 'trash-e2e-213'];
-	const itemIds = await Promise.all(
-		titles.map((title, index) => seedItem(page, csrf, title, 211 + index))
+	// Uploads share one ingest staging directory, so seed sequentially.
+	const itemIds = await titles.reduce<Promise<string[]>>(
+		async (previous, title, index) => {
+			const ids = await previous;
+			ids.push(await seedItem(page, csrf, title, 211 + index));
+			return ids;
+		},
+		Promise.resolve([])
 	);
 	const trashed = await page.request.post('/items/bulk-trash', {
 		headers: { 'X-CSRF-Token': csrf },

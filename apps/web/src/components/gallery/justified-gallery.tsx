@@ -838,7 +838,7 @@ const GalleryTile = memo(function GalleryTile({
 					}
 					aria-pressed={selected}
 					className={cn(
-						'bg-background/90 text-primary focus-visible:ring-ring absolute top-1 left-1 rounded-full p-0.5 focus-visible:ring-2',
+						'bg-background/90 text-primary focus-visible:ring-ring absolute top-1 left-1 rounded-full p-2.5 focus-visible:ring-2 md:p-0.5',
 						selected
 							? 'opacity-100'
 							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'

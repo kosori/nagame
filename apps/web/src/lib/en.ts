@@ -33,6 +33,8 @@ export const en = {
 		collapseFolder: 'Hide subfolders of',
 		collapseSidebar: 'Collapse sidebar',
 		expandSidebar: 'Expand sidebar',
+		closeSidebar: 'Close navigation',
+		openSidebar: 'Open navigation',
 		account: 'Account',
 	},
 	firstRun: {
@@ -118,7 +120,7 @@ export const en = {
 		retry: 'Retry',
 		emptyLibraryTitle: 'Your library is empty',
 		emptyLibraryBody:
-			'Nothing has been imported yet. Add files on the server (inbox or CLI import) and they will appear here.',
+			'Nothing has been imported yet. Import files here, or add them on the server through the inbox or CLI.',
 		emptyFolderTitle: 'This folder is empty',
 		emptyFolderBody:
 			'No items are in this folder yet. Items filed here will show up here.',
@@ -140,6 +142,7 @@ export const en = {
 		dims: (w: number, h: number) => `${w} × ${h}`,
 		downloadOriginal: 'Download original',
 		quickLookHint: 'Press Space for QuickLook',
+		aiState: 'AI state',
 		scrubLabel: 'Scrub video preview',
 		unsupportedPreview:
 			'No preview for this file type — download the original.',
@@ -303,7 +306,6 @@ export const en = {
 	jobsPage: {
 		title: 'Jobs',
 		back: 'Back to library',
-		body: 'Live lane counts from the jobs API. The AI lane (embeddings/OCR) lands in v1.5 — until then its rows stays honest: queued work, counts, and per-Item AI state as they exist.',
 		loading: 'Loading jobs…',
 		loadError: 'Could not load jobs. Check the connection and retry.',
 		retry: 'Retry',

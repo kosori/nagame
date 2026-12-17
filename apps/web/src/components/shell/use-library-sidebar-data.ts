@@ -45,6 +45,7 @@ export function useLibrarySidebarData() {
 	return {
 		counts,
 		folders,
+		libraryTotal: libraryFacets.data?.total,
 		onLogout,
 		tags,
 		username: me.data?.username,

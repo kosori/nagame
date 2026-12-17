@@ -24,6 +24,7 @@ import { en } from '@/lib/en';
 import type { InspectorMode } from '@/lib/inspector';
 import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
 import { LIBRARY_SORTS } from '@/lib/search-params';
+import type { SidebarMode } from '@/lib/shell';
 import { activeConstraintCount } from '@/lib/shell';
 import { SIDEBAR_ID } from './sidebar';
 
@@ -34,6 +35,10 @@ type FilterControls = Omit<FacetChipsProps, 'facets'> & {
 type LibraryTopbarProps = {
 	captions: boolean;
 	collapsedSidebar: boolean;
+	/** Drawer below 768 (#65); the panel above it. */
+	sidebarMode?: SidebarMode;
+	/** Drawer visibility; ignored by the panel. */
+	sidebarOpen?: boolean;
 	onToggleSidebar: () => void;
 	viewLabel: string;
 	searchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -53,9 +58,9 @@ type LibraryTopbarProps = {
 
 const CAPTIONS_ID = 'gallery-captions';
 
-/** Quiet topbar control: 32 px hit area, muted until hover or open. */
+/** Quiet topbar control: 36 px hit area below md, 32 px above; muted until hover or open. */
 export const topbarControlClass =
-	'rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-8 items-center gap-1.5 px-2 text-sm';
+	'rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-9 items-center gap-1.5 px-2 text-sm md:h-8';
 
 /**
  * Library topbar (#56): one 57 px row over the gallery — sidebar toggle,
@@ -66,6 +71,8 @@ export const topbarControlClass =
 export function LibraryTopbar({
 	captions,
 	collapsedSidebar,
+	sidebarMode = 'panel',
+	sidebarOpen = false,
 	onToggleSidebar,
 	viewLabel,
 	searchInputRef,
@@ -91,6 +98,15 @@ export function LibraryTopbar({
 			? en.inspector.toggleShow
 			: en.inspector.toggleHide
 		: en.inspector.toggleOpen;
+	const drawerSidebar = sidebarMode === 'drawer';
+	const sidebarExpanded = drawerSidebar ? sidebarOpen : !collapsedSidebar;
+	const sidebarLabel = drawerSidebar
+		? sidebarExpanded
+			? en.shell.closeSidebar
+			: en.shell.openSidebar
+		: sidebarExpanded
+			? en.shell.collapseSidebar
+			: en.shell.expandSidebar;
 
 	const onSortChange = useCallback(
 		(value: string) => {
@@ -113,19 +129,15 @@ export function LibraryTopbar({
 	}, [onClearFilters]);
 
 	return (
-		<header className='bg-muted border-border flex h-[57px] shrink-0 items-center gap-2 border-b px-4'>
+		<header className='bg-muted border-border flex h-[57px] shrink-0 items-center gap-1 border-b px-2 md:gap-2 md:px-4'>
 			<Button
 				aria-controls={SIDEBAR_ID}
-				aria-expanded={!collapsedSidebar}
-				aria-label={
-					collapsedSidebar ? en.shell.expandSidebar : en.shell.collapseSidebar
-				}
-				className='text-muted-foreground hover:bg-muted-strong hover:text-foreground'
+				aria-expanded={sidebarExpanded}
+				aria-label={sidebarLabel}
+				className='text-muted-foreground hover:bg-muted-strong hover:text-foreground size-9 md:size-7'
 				onClick={onToggleSidebar}
 				size='icon-sm'
-				title={
-					collapsedSidebar ? en.shell.expandSidebar : en.shell.collapseSidebar
-				}
+				title={sidebarLabel}
 				type='button'
 				variant='ghost'
 			>
@@ -140,7 +152,7 @@ export function LibraryTopbar({
 					{en.search.label}
 				</label>
 				<input
-					className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none'
+					className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-9 w-full min-w-0 border bg-transparent px-2.5 text-sm outline-none md:h-8'
 					id='library-search'
 					onChange={onQChange}
 					placeholder={en.search.placeholder}
@@ -160,7 +172,9 @@ export function LibraryTopbar({
 				>
 					<IconArrowsSort aria-hidden='true' className='size-4' />
 					<span className='hidden lg:inline'>{en.search.sortLabel}</span>
-					<span className='truncate'>{en.search.sort[search.sort]}</span>
+					<span className='hidden truncate sm:block'>
+						{en.search.sort[search.sort]}
+					</span>
 					<IconChevronDown aria-hidden='true' className='size-3.5' />
 				</PopoverTrigger>
 				<PopoverContent aria-label={en.search.sortLabel} className='w-56'>
@@ -214,7 +228,7 @@ export function LibraryTopbar({
 				</PopoverTrigger>
 				<PopoverContent
 					aria-label={en.inspector.filter}
-					className='max-h-[70vh] w-[420px] overflow-y-auto'
+					className='max-h-[70vh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto'
 				>
 					{filters.facets ? (
 						<FacetChips {...filters} facets={filters.facets} />
@@ -237,20 +251,21 @@ export function LibraryTopbar({
 
 			<Button
 				aria-haspopup='dialog'
-				className='gap-1.5'
+				aria-label={en.nav.import}
+				className='h-9 gap-1.5 md:h-7'
 				onClick={onImport}
 				size='sm'
 				type='button'
 				variant='outline'
 			>
 				<IconUpload aria-hidden='true' className='size-4' />
-				{en.nav.import}
+				<span className='hidden sm:inline'>{en.nav.import}</span>
 			</Button>
 
 			<Button
 				aria-label={inspectorLabel}
 				aria-pressed={docked ? !inspectorCollapsed : inspectorOpen}
-				className='text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground'
+				className='text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground size-9 md:size-7'
 				onClick={onToggleInspector}
 				size='icon-sm'
 				title={inspectorLabel}
