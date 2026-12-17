@@ -76,6 +76,16 @@ in both themes. Focus rings remain the global 2px `--ring` outline
 (`:focus-visible`), and `prefers-reduced-motion` disables transitions and
 animations globally.
 
+Drift is enforced too: `styles/theme-literals.test.ts` fails on raw
+hex/rgb/hsl literals and hardcoded Tailwind palette utilities (`bg-white`,
+`text-black`, `slate-*`, `neutral-*`, `zinc-*`, `shadow-black`, …) in UI
+source. `tokens.css` is the palette source of truth and is excluded; the
+only allow-listed file is `lib/thumbhash.ts`, whose `rgb()` is the decoded
+average colour of an artifact rather than a design choice. Browser proof
+of the dual theme (palette flips, reload persistence, no inline theme
+script, every state at 1440/1100/390) lives in `e2e/theme.spec.ts` and is
+recorded in `docs/evidence-v1.1-theme-audit.md`.
+
 ## Justified gallery + anchor strategy
 
 `src/lib/justified.ts` is a pure row-packing function: aspect ratios →

@@ -24,6 +24,10 @@
  * `--success` / `--warning` are status fills and dots, not body text on
  * light. Use `--body` or `--foreground` on `--muted-strong` fills.
  * Vendored button/input focus rings stay `focus-visible:ring-2` (2px).
+ *
+ * `styles/theme-literals.test.ts` fails on raw colour literals and
+ * hardcoded palette utilities in UI source; this file is the palette
+ * source of truth and is the one CSS file the guard skips.
  */
 
 :root {
