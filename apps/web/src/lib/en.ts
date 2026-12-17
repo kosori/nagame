@@ -130,6 +130,9 @@ export const en = {
 		itemTitleFallback: 'Untitled item',
 		videoBadge: 'Video',
 		favoriteBadge: 'Favorite',
+		captionsLabel: 'Show names & info',
+		selectItem: (title: string) => `Select ${title}`,
+		deselectItem: (title: string) => `Deselect ${title}`,
 	},
 	detail: {
 		back: 'Back to library',

@@ -9,13 +9,15 @@ import type { LibrarySearch } from './search-params';
 
 /**
  * Shell view state (three-pane app chrome): the pure pieces behind the
- * sidebar/topbar/inspector frame. Sidebar and inspector collapse are local
- * view state persisted in local storage — never URL search and never a
- * query key (spec #53), so a layout choice cannot change a request.
+ * sidebar/topbar/inspector frame. Sidebar collapse, inspector collapse and
+ * gallery captions are local view state persisted in local storage — never
+ * URL search and never a query key (spec #53), so a layout choice cannot
+ * change a request.
  */
 
 export const SIDEBAR_COLLAPSED_KEY = 'nagame.sidebar-collapsed';
 export const INSPECTOR_COLLAPSED_KEY = 'nagame.inspector-collapsed';
+export const GALLERY_CAPTIONS_KEY = 'nagame.gallery-captions';
 
 /** Stored boolean flag; a missing, unreadable or malformed value reads the fallback. */
 export function readStoredFlag(key: string, fallback = false): boolean {
