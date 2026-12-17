@@ -22,6 +22,7 @@ import { AppShell } from '@/components/shell/app-shell';
 import { LibrarySidebar } from '@/components/shell/sidebar';
 import { LibraryTopbar } from '@/components/shell/topbar';
 import { useLibrarySidebarData } from '@/components/shell/use-library-sidebar-data';
+import { useSearchShortcut } from '@/components/shell/use-search-shortcut';
 import { useSidebarMode } from '@/components/shell/use-sidebar-mode';
 import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { Button } from '@/components/ui/button';
@@ -78,14 +79,6 @@ export const Route = createFileRoute('/')({
 	},
 	component: LibraryPage,
 });
-
-/** Is the keyboard target a form field where `/` should type, not focus search? */
-function isFormTarget(target: EventTarget | null): boolean {
-	return (
-		target instanceof HTMLElement &&
-		Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
-	);
-}
 
 /** Gallery home: toolbar (search/facets/density), justified virtualized grid. */
 function LibraryPage() {
@@ -255,23 +248,7 @@ function LibraryPage() {
 	}, [navigate, qInput, search, smartFolder]);
 
 	// `/` focuses search, unless the user is already typing somewhere.
-	useEffect(() => {
-		function onKeyDown(event: KeyboardEvent): void {
-			if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
-				return;
-			}
-			if (isFormTarget(event.target)) {
-				return;
-			}
-			event.preventDefault();
-			searchInputRef.current?.focus();
-			searchInputRef.current?.select();
-		}
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			window.removeEventListener('keydown', onKeyDown);
-		};
-	}, []);
+	useSearchShortcut(searchInputRef);
 
 	/**
 	 * Apply a search patch via URL params; filter/select/open changes push

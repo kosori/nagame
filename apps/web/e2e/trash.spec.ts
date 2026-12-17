@@ -67,6 +67,128 @@ async function seedItem(
 	return itemId;
 }
 
+type ZipEntry = { name: string; data: Buffer };
+
+/** Minimal stored (uncompressed) zip: enough to seed a full trash page. */
+function zipStored(entries: ZipEntry[]): Buffer {
+	const local: Buffer[] = [];
+	const central: Buffer[] = [];
+	let offset = 0;
+	for (const entry of entries) {
+		const name = Buffer.from(entry.name, 'utf8');
+		const crc = crc32(entry.data);
+		const header = Buffer.alloc(30);
+		header.writeUInt32LE(0x04_03_4b_50, 0);
+		header.writeUInt16LE(20, 4);
+		header.writeUInt32LE(crc, 14);
+		header.writeUInt32LE(entry.data.length, 18);
+		header.writeUInt32LE(entry.data.length, 22);
+		header.writeUInt16LE(name.length, 26);
+		local.push(header, name, entry.data);
+		const directory = Buffer.alloc(46);
+		directory.writeUInt32LE(0x02_01_4b_50, 0);
+		directory.writeUInt16LE(20, 4);
+		directory.writeUInt16LE(20, 6);
+		directory.writeUInt32LE(crc, 16);
+		directory.writeUInt32LE(entry.data.length, 20);
+		directory.writeUInt32LE(entry.data.length, 24);
+		directory.writeUInt16LE(name.length, 28);
+		directory.writeUInt32LE(offset, 42);
+		central.push(directory, name);
+		offset += header.length + name.length + entry.data.length;
+	}
+	const directory = Buffer.concat(central);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06_05_4b_50, 0);
+	eocd.writeUInt16LE(entries.length, 8);
+	eocd.writeUInt16LE(entries.length, 10);
+	eocd.writeUInt32LE(directory.length, 12);
+	eocd.writeUInt32LE(offset, 16);
+	return Buffer.concat([...local, directory, eocd]);
+}
+
+/** Import a whole zip of uniquely named PNGs and return the new Item ids. */
+async function seedZip(
+	page: import('@playwright/test').Page,
+	csrf: string,
+	prefix: string,
+	count: number
+): Promise<string[]> {
+	const entries: ZipEntry[] = Array.from({ length: count }, (_, index) => ({
+		name: `${prefix}-${String(index + 1).padStart(2, '0')}.png`,
+		// Red 120–174 avoids the other specs' PNG seeds (0–100, 201, 211–213)
+		// so content-hash dedupe cannot swallow a member.
+		data: solidPng(120 + index),
+	}));
+	const upload = await page.request.post('/imports/zip', {
+		headers: { 'X-CSRF-Token': csrf },
+		multipart: {
+			file: {
+				name: `${prefix}.zip`,
+				mimeType: 'application/zip',
+				buffer: zipStored(entries),
+			},
+		},
+	});
+	if (!upload.ok()) {
+		throw new Error(
+			`trash zip seed failed (${upload.status()}): ${await upload.text()}`
+		);
+	}
+	const body = (await upload.json()) as {
+		items: { item_id?: string }[];
+		new_items: number;
+	};
+	const ids = body.items
+		.map((item) => item.item_id)
+		.filter((id): id is string => Boolean(id));
+	if (body.new_items !== count || ids.length !== count) {
+		throw new Error(
+			`trash zip seeded ${body.new_items} new / ${ids.length} of ${count} Items`
+		);
+	}
+	return ids;
+}
+
+/** Bulk-trash a set of Item ids through the real API. */
+async function bulkTrash(
+	page: import('@playwright/test').Page,
+	csrf: string,
+	itemIds: string[]
+): Promise<void> {
+	const trashed = await page.request.post('/items/bulk-trash', {
+		headers: { 'X-CSRF-Token': csrf },
+		data: { item_ids: itemIds },
+	});
+	if (!trashed.ok()) {
+		throw new Error(
+			`trash seed failed (${trashed.status()}): ${await trashed.text()}`
+		);
+	}
+}
+
+/** CSRF token from the logged-in browser context. */
+async function csrfFor(page: import('@playwright/test').Page): Promise<string> {
+	await page.goto('/');
+	const cookies = await page.context().cookies();
+	const csrf = cookies.find((cookie) => cookie.name === 'nagame_csrf')?.value;
+	if (!csrf) {
+		throw new Error('trash seed: no CSRF cookie');
+	}
+	return csrf;
+}
+
+/** Select the first trash tile and restore it from the read-only inspector. */
+async function restoreFirstTile(
+	page: import('@playwright/test').Page
+): Promise<void> {
+	await page.locator('[data-gallery-scroller] [data-item-id]').first().click();
+	await page
+		.getByRole('complementary', { name: 'Properties' })
+		.getByRole('button', { name: 'Restore' })
+		.click();
+}
+
 test('trash: tiles select, restore focuses, empty dialog types lowercase', async ({
 	page,
 }) => {
@@ -171,4 +293,166 @@ test('trash: tiles select, restore focuses, empty dialog types lowercase', async
 	await expect(
 		page.getByRole('button', { name: 'Empty trash' })
 	).toBeDisabled();
+});
+
+test('trash query: filter, reload, sort and pagination (#63)', async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const csrf = await csrfFor(page);
+
+	// 55 Items: one full trash page plus a five-Item last page.
+	const prefix = 'trash-page';
+	const ids = await seedZip(page, csrf, prefix, 55);
+	await bulkTrash(page, csrf, ids);
+
+	await page.goto('/trash');
+	await expect(page.getByText('Showing 1–50 of 55')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+
+	// Pagination: page 2 keeps offset local, the page falls back at the end.
+	await page.getByRole('button', { name: 'Next' }).click();
+	await expect(page.getByText('Showing 51–55 of 55')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+	// Sort: a trash sort pushes history and resets the offset to page 1.
+	await page.getByRole('button', { name: 'Sort, Newest trashed' }).click();
+	await page.getByRole('radio', { name: 'Title Z–A' }).click();
+	await expect(page).toHaveURL(/sort=title_desc/u);
+	await expect(page.getByText('Showing 1–50 of 55')).toBeVisible();
+
+	// Search: debounced and URL-backed, surviving a full reload.
+	await page.getByLabel('Search items').fill(`${prefix}-01`);
+	await expect(page).toHaveURL(/q=trash-page-01/u);
+	await expect(page.getByText('Showing 1–1 of 1')).toBeVisible();
+	await page.reload();
+	await expect(page).toHaveURL(/q=trash-page-01/u);
+	await expect(page.getByText('Showing 1–1 of 1')).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: `${prefix}-01` })
+	).toBeVisible();
+
+	// Filter: trash-scoped facets join the URL, and the whole query survives a
+	// reload (q + sort + type all still active).
+	await page.getByRole('button', { name: /^Filter/u }).click();
+	await page.getByRole('button', { name: 'Images 1' }).click();
+	await expect(page).toHaveURL(/type=image/u);
+	await page.reload();
+	await expect(page).toHaveURL(/q=trash-page-01/u);
+	await expect(page).toHaveURL(/sort=title_desc/u);
+	await expect(page).toHaveURL(/type=image/u);
+	await expect(
+		page.getByRole('button', { name: 'Filter, 2 active' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: `${prefix}-01` })
+	).toBeVisible();
+
+	// Zero matches is its own state, not an empty trash.
+	await page.getByLabel('Search items').fill('no-such-trash-item');
+	await expect(page.getByRole('heading', { name: 'No matches' })).toBeVisible();
+	await expect(
+		page.getByText(/Nothing matches all of these filters/u)
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Empty trash' })).toBeEnabled();
+	await page.getByRole('button', { name: 'Drop all filters' }).click();
+	await expect(page.getByText('Showing 1–50 of 55')).toBeVisible();
+
+	// Restore the whole last page: every restore shrinks the total, and the
+	// final one clamps the offset back to the last real page.
+	await page.getByRole('button', { name: 'Next' }).click();
+	await expect(page.getByText('Showing 51–55 of 55')).toBeVisible();
+	await restoreFirstTile(page);
+	await expect(page.getByText('Showing 51–54 of 54')).toBeVisible();
+	await restoreFirstTile(page);
+	await expect(page.getByText('Showing 51–53 of 53')).toBeVisible();
+	await restoreFirstTile(page);
+	await expect(page.getByText('Showing 51–52 of 52')).toBeVisible();
+	await restoreFirstTile(page);
+	await expect(page.getByText('Showing 51–51 of 51')).toBeVisible();
+	// The fifth restore leaves exactly 50: offset 50 no longer exists and
+	// falls back to page 1.
+	await restoreFirstTile(page);
+	await expect(page.getByText('Showing 1–50 of 50')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+
+	// Leave an empty trash for the next spec: it asserts exact totals.
+	const emptied = await page.request.post('/trash/empty', {
+		headers: { 'X-CSRF-Token': csrf },
+		data: { confirm: 'empty' },
+	});
+	expect(emptied.ok()).toBe(true);
+});
+
+test('trash query: restore under a filter and a deleted Folder bookmark (#63)', async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const csrf = await csrfFor(page);
+
+	const folderResponse = await page.request.post('/folders', {
+		headers: { 'X-CSRF-Token': csrf },
+		data: { name: 'trash-bookmark', parent_id: null },
+	});
+	if (!folderResponse.ok()) {
+		throw new Error(
+			`trash folder seed failed (${folderResponse.status()}): ${await folderResponse.text()}`
+		);
+	}
+	const folder = (await folderResponse.json()) as { id: string };
+
+	const ids = [
+		await seedItem(page, csrf, 'trash-filter-a', 230),
+		await seedItem(page, csrf, 'trash-filter-b', 231),
+		await seedItem(page, csrf, 'trash-filter-c', 232),
+	];
+	// File one Item, then delete the Folder: the bookmark below points at an
+	// id that no longer exists.
+	await page.request.patch(`/items/${ids[0]}`, {
+		headers: { 'X-CSRF-Token': csrf },
+		data: { folder_ids: [folder.id] },
+	});
+	const deleted = await page.request.delete(`/folders/${folder.id}`, {
+		headers: { 'X-CSRF-Token': csrf },
+	});
+	if (!deleted.ok()) {
+		throw new Error(
+			`trash folder delete failed (${deleted.status()}): ${await deleted.text()}`
+		);
+	}
+	await bulkTrash(page, csrf, ids);
+
+	// A Folder parameter for a deleted Folder is cleared, not fatal.
+	await page.goto(`/trash?folder=${folder.id}`);
+	await expect(page).not.toHaveURL(/folder=/u);
+	await expect(page.getByText('Showing 1–3 of 3')).toBeVisible();
+
+	// Restore under an active filter: the row and its page go, the filtered
+	// total drops to zero, and the state is no-matches (trash is not empty).
+	await page.getByLabel('Search items').fill('trash-filter-b');
+	await expect(page.getByText('Showing 1–1 of 1')).toBeVisible();
+	await page.getByRole('button', { name: 'trash-filter-b' }).click();
+	const pane = page.getByRole('complementary', { name: 'Properties' });
+	await pane.getByRole('button', { name: 'Restore' }).click();
+	await expect(page.getByRole('heading', { name: 'No matches' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'Trash is empty' })
+	).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Empty trash' })).toBeEnabled();
+
+	// Dropping filters returns the rest of the trash (the restored Item is
+	// back in the library, not in trash).
+	await page.getByRole('button', { name: 'Drop all filters' }).click();
+	await expect(page.getByText('Showing 1–2 of 2')).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'trash-filter-a' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'trash-filter-c' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'trash-filter-b' })
+	).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { FacetsResponse } from '@nagame/api-client';
+import type { FacetsResponse, FolderResponse } from '@nagame/api-client';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -34,12 +34,13 @@ function render(
 		favorite: 'yes',
 		ext: 'jpg',
 	}),
-	data: FacetsResponse = facets()
+	data: FacetsResponse = facets(),
+	folders: FolderResponse[] = []
 ): string {
 	return renderToStaticMarkup(
 		<FacetChips
 			facets={data}
-			folders={[]}
+			folders={folders}
 			onSelectExt={NOOP}
 			onSelectFavorite={NOOP}
 			onSelectFolder={NOOP}
@@ -73,6 +74,44 @@ describe('FacetChips shape/favorite/ext surfacing', () => {
 		expect(html).not.toContain('Extension');
 		expect(html).not.toContain('Shape');
 		expect(html).not.toContain('Favorite');
+	});
+});
+
+describe('FacetChips keeps selected constraints removable (#63)', () => {
+	it('renders selected URL values even when their facet count dropped to zero', () => {
+		const html = render(
+			parseLibrarySearch({
+				tags: 'rare',
+				type: 'audio',
+				ext: 'heic',
+				shape: 'portrait',
+				favorite: 'no',
+			}),
+			facets({
+				tags: [],
+				types: [],
+				extensions: [],
+				shapes: [],
+				favorite: [],
+			})
+		);
+		expect(html).toContain('data-facet-key="tag:rare"');
+		expect(html).toContain('data-facet-key="type:audio"');
+		expect(html).toContain('data-facet-key="ext:heic"');
+		expect(html).toContain('data-facet-key="shape:portrait"');
+		expect(html).toContain('data-facet-key="favorite:false"');
+		expect(html.match(/aria-pressed="true"/gu)).toHaveLength(5);
+	});
+
+	it('renders the selected folder chip even when its facet entry vanished', () => {
+		const html = render(
+			parseLibrarySearch({ folder: 'f1' }),
+			facets({ folders: [] }),
+			[{ id: 'f1', name: 'Trips', path: 'Trips' }]
+		);
+		expect(html).toContain('data-facet-key="folder:Trips"');
+		expect(html).toContain('aria-pressed="true"');
+		expect(html).toContain('>0<');
 	});
 });
 
@@ -133,7 +172,7 @@ function mountChips(
 }
 
 describe('FacetChips focus restore after activation remount', () => {
-	it('keeps focus on the activated chip when the list remounts it', () => {
+	it('keeps the activated chip mounted and pressed when its count drops', () => {
 		const onToggleTag = vi.fn();
 		const withTag = facets({ tags: [{ value: 'red', count: 2 }] });
 		const withoutTag = facets();
@@ -151,16 +190,18 @@ describe('FacetChips focus restore after activation remount', () => {
 		});
 		expect(onToggleTag).toHaveBeenCalledWith('red');
 
-		// Activation flips aria-pressed and the facet list remounts the
-		// chip node (transient empty list, then the tag returns as a NEW
-		// DOM node); focus must land back on the same facet key.
+		// The selected tag survives the pruned facet list (#63) as the
+		// same node, pressed, with focus untouched.
 		rerender(withoutTag, parseLibrarySearch({ tags: 'red' }));
-		rerender(withTag, parseLibrarySearch({ tags: 'red' }));
 		const restored = mountedContainer?.querySelector<HTMLButtonElement>(
 			'[data-facet-key="tag:red"]'
 		);
-		expect(restored).not.toBeNull();
-		expect(restored).not.toBe(chip);
+		expect(restored).toBe(chip);
+		expect(restored?.getAttribute('aria-pressed')).toBe('true');
+		expect(restored?.textContent).toContain('0');
+
+		// The row returns; focus is still there.
+		rerender(withTag, parseLibrarySearch({ tags: 'red' }));
 		expect(document.activeElement).toBe(restored);
 		expect(restored?.getAttribute('aria-pressed')).toBe('true');
 
