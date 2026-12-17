@@ -13,6 +13,7 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { LibrarySurfaceState } from '@/components/gallery/library-surface-state';
 import { ImportDialog } from '@/components/import/import-dialog';
 import {
 	InspectorEmptyPanel,
@@ -46,7 +47,6 @@ import {
 	pageUntilJumpTarget,
 	resolveJumpTarget,
 } from '@/lib/jump-to-date';
-import { CAPTION_BAND } from '@/lib/justified';
 import type {
 	LibraryInspectorTab,
 	LibrarySearch,
@@ -73,6 +73,7 @@ import {
 	libraryViewLabel,
 	SIDEBAR_COLLAPSED_KEY,
 } from '@/lib/shell';
+import { classifySurfaceState } from '@/lib/surface-state';
 
 const DEBOUNCE_MS = 250;
 const DEFAULT_DENSITY = 180;
@@ -243,6 +244,7 @@ function LibraryPage() {
 	);
 	const total = loadedPages?.[0]?.total;
 	const isLoadingResults: boolean = results.isPending;
+	const isErrorResults: boolean = results.isError;
 
 	// Keep the input in sync when the URL changes elsewhere (chips, reload).
 	useEffect(() => {
@@ -580,6 +582,16 @@ function LibraryPage() {
 		!search.shape &&
 		search.favorite === undefined &&
 		!search.ext;
+	// The surface state is classified from the unfiltered library total
+	// (libraryFacets), never the inspector stats: stats are gated off below
+	// 1280 and whenever a selection exists (#61).
+	const surface = classifySurfaceState({
+		status: isLoadingResults ? 'pending' : isErrorResults ? 'error' : 'success',
+		total,
+		unfilteredTotal: libraryFacets.data?.total,
+		filtered,
+		folderOnly: Boolean(folderOnly),
+	});
 
 	const filterControls = {
 		facets: facets.data,
@@ -708,75 +720,7 @@ function LibraryPage() {
 					) : null}
 				</div>
 
-				{isLoadingResults ? (
-					<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
-						{Array.from({ length: 12 }, (_, index) => (
-							<div key={index}>
-								<Skeleton
-									className='rounded-tile'
-									style={{ height: density }}
-								/>
-								{captions ? (
-									<Skeleton style={{ height: CAPTION_BAND }} />
-								) : null}
-							</div>
-						))}
-					</div>
-				) : results.isError ? (
-					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-						<p className='text-sm'>{en.gallery.loadError}</p>
-						<Button onClick={onRetry} type='button' variant='outline'>
-							{en.gallery.retry}
-						</Button>
-					</div>
-				) : items.length === 0 ? (
-					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-						{filtered ? (
-							folderOnly ? (
-								<>
-									<h1 className='text-base font-semibold'>
-										{en.gallery.emptyFolderTitle}
-									</h1>
-									<p className='text-muted-foreground max-w-prose text-sm'>
-										{en.gallery.emptyFolderBody}
-									</p>
-									<Button
-										onClick={onClearFolder}
-										type='button'
-										variant='outline'
-									>
-										{en.gallery.emptyFolderShowAll}
-									</Button>
-								</>
-							) : (
-								<>
-									<h1 className='text-base font-semibold'>
-										{en.gallery.zeroResultsTitle}
-									</h1>
-									<p className='text-muted-foreground max-w-prose text-sm'>
-										{en.gallery.zeroResultsBody}
-									</p>
-									<Button
-										onClick={clearFilters}
-										type='button'
-										variant='outline'
-									>
-										{en.gallery.zeroResultsClear}
-									</Button>
-								</>
-							)
-						) : (
-							<>
-								<h1 className='text-base font-semibold'>
-									{en.gallery.emptyLibraryTitle}
-								</h1>
-								<p className='text-muted-foreground max-w-prose text-sm'>
-									{en.gallery.emptyLibraryBody}
-								</p>
-							</>
-						)}
-					</div>
-				) : (
+				{surface === 'gallery' ? (
 					<JustifiedGallery
 						captions={captions}
 						focusItemId={focusItemIdFromState}
@@ -790,6 +734,16 @@ function LibraryPage() {
 						scrollToItemId={jumpTargetId}
 						selectedIds={effectiveSelectedIds}
 						targetRowHeight={density}
+					/>
+				) : (
+					<LibrarySurfaceState
+						captions={captions}
+						density={density}
+						onClearFilters={clearFilters}
+						onClearFolder={onClearFolder}
+						onImport={onImport}
+						onRetry={onRetry}
+						state={surface}
 					/>
 				)}
 				{filtered && items.length > 0 ? (
