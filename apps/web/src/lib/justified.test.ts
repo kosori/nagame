@@ -153,6 +153,66 @@ describe('anchor compensation', () => {
 	});
 });
 
+describe('packRows caption band (#58)', () => {
+	it('advances y by the media height plus the caption band and gap', () => {
+		// 5 squares at target 200 + 4 gaps of 10 fill a 1000px row at 192;
+		// the band adds a fixed 38 to every row, so f starts at 192+38+10=240.
+		const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+			rowExtra: 38,
+		});
+		expect(rows[0]?.extra).toBe(38);
+		expect(rows[1]?.y).toBe(240);
+	});
+
+	it('defaults the band to zero, so an absent band packs as v1 rows', () => {
+		const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+		});
+		expect(rows[0]?.extra).toBe(0);
+		expect(rows[1]?.y).toBe(202);
+	});
+});
+
+describe('anchor compensation across the caption band (#58)', () => {
+	const items = ['a', 'b', 'c', 'd', 'e', 'f'].map(square);
+	const withBand = (extra: number) =>
+		packRows(items, {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+			rowExtra: extra,
+		});
+
+	it('anchors on a scroll offset inside the caption, not the next row', () => {
+		const rows = withBand(38);
+		// Row 0 band = 192 + 38 = 230; row 1 starts at 240.
+		expect(anchorAt(rows, 229)).toEqual({ itemId: 'a', offsetWithinRow: 229 });
+		expect(anchorAt(rows, 240)).toEqual({ itemId: 'f', offsetWithinRow: 0 });
+		expect(anchorAt(rows, 9999)).toEqual({ itemId: 'f', offsetWithinRow: 238 });
+	});
+
+	it('restores the same Item at the top when captions toggle', () => {
+		const anchor = anchorAt(withBand(38), 250);
+		expect(anchor?.itemId).toBe('f');
+		expect(anchor?.offsetWithinRow).toBe(10);
+		// Captions off: f's row starts at 202, and the 10px offset survives.
+		expect(scrollTopForAnchor(withBand(0), anchor ?? null)).toBe(212);
+	});
+
+	it('clamps a caption-deep offset to the shorter band', () => {
+		// 210px into row 0 sits inside its 38px caption; without a caption
+		// the row is only 192 tall, so the restore clamps to its bottom.
+		expect(
+			scrollTopForAnchor(withBand(0), { itemId: 'a', offsetWithinRow: 210 })
+		).toBe(192);
+	});
+});
+
 describe('moveFocus (roving)', () => {
 	const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
 		containerWidth: 1000,
