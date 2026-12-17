@@ -13,6 +13,7 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { ImportDialog } from '@/components/import/import-dialog';
 import {
 	InspectorEmptyPanel,
 	InspectorHost,
@@ -45,6 +46,7 @@ import {
 	pageUntilJumpTarget,
 	resolveJumpTarget,
 } from '@/lib/jump-to-date';
+import { CAPTION_BAND } from '@/lib/justified';
 import type {
 	LibraryInspectorTab,
 	LibrarySearch,
@@ -63,6 +65,7 @@ import {
 	toSearchParams,
 } from '@/lib/search-params';
 import {
+	GALLERY_CAPTIONS_KEY,
 	INSPECTOR_COLLAPSED_KEY,
 	inspectorOpen,
 	inspectorStatsEnabled,
@@ -118,8 +121,10 @@ function LibraryPage() {
 	const [inspectorCollapsed, setInspectorCollapsed] = useStoredFlag(
 		INSPECTOR_COLLAPSED_KEY
 	);
+	const [captions, setCaptions] = useStoredFlag(GALLERY_CAPTIONS_KEY, true);
 	const inspectorMode = useInspectorMode();
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const [importOpen, setImportOpen] = useState(false);
 
 	const me = useQuery(meQueryOptions());
 	const folders = useQuery(foldersQueryOptions());
@@ -322,6 +327,11 @@ function LibraryPage() {
 		},
 		[applySearch]
 	);
+
+	/** Import in place (#60): the dialog owns the shared form, not a page trip. */
+	const onImport = useCallback(() => {
+		setImportOpen(true);
+	}, []);
 
 	const onDateChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -647,14 +657,17 @@ function LibraryPage() {
 			}
 			topbar={
 				<LibraryTopbar
+					captions={captions}
 					collapsedSidebar={sidebarCollapsed}
 					filters={filterControls}
 					inspectorCollapsed={inspectorCollapsed}
 					inspectorMode={inspectorMode}
 					inspectorOpen={inspectorPaneOpen}
 					onClearFilters={clearFilters}
+					onImport={onImport}
 					onQChange={onQChange}
 					onSortSelect={onSortSelect}
+					onToggleCaptions={setCaptions}
 					onToggleInspector={onToggleInspector}
 					onToggleSidebar={onToggleSidebar}
 					qInput={qInput}
@@ -665,6 +678,11 @@ function LibraryPage() {
 			}
 		>
 			<div className='flex min-w-0 flex-1 flex-col'>
+				<ImportDialog
+					folders={folders.data ?? []}
+					onOpenChange={setImportOpen}
+					open={importOpen}
+				/>
 				<div className='flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2'>
 					<span aria-live='polite' className='text-meta text-muted-foreground'>
 						{isLoadingResults
@@ -693,7 +711,15 @@ function LibraryPage() {
 				{isLoadingResults ? (
 					<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
 						{Array.from({ length: 12 }, (_, index) => (
-							<Skeleton className='rounded-tile h-40' key={index} />
+							<div key={index}>
+								<Skeleton
+									className='rounded-tile'
+									style={{ height: density }}
+								/>
+								{captions ? (
+									<Skeleton style={{ height: CAPTION_BAND }} />
+								) : null}
+							</div>
 						))}
 					</div>
 				) : results.isError ? (
@@ -752,6 +778,7 @@ function LibraryPage() {
 					</div>
 				) : (
 					<JustifiedGallery
+						captions={captions}
 						focusItemId={focusItemIdFromState}
 						gallerySearch={rawSearch}
 						hasNextPage={results.hasNextPage}
