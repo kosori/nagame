@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, insert, text
+from sqlalchemy import Engine, delete, insert, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from nagame import auth_service, trash
@@ -22,7 +22,9 @@ from nagame.config import Settings
 from nagame.ingest import execute_import
 from nagame.main import create_app
 from nagame.search import (
+    SearchNotFoundError,
     SearchValidationError,
+    UnsupportedFieldError,
     facet_counts,
     parse_query,
     search_items,
@@ -429,6 +431,52 @@ def test_trash_facets_only_trashed_and_honour_query(
     assert s
 
 
+def test_trash_reserved_fields_reject_at_the_service_seam(
+    migrated_engine: Engine, seeded_trash: dict[str, Any]
+) -> None:
+    """Reserved v1.5 fields parse-validate but refuse to execute on Trash."""
+    _ = seeded_trash
+    for field, value in [
+        ("color", {"lab": [0.5, 0.1, 0.2]}),
+        ("semantic", "blue mountain"),
+    ]:
+        reserved = query([{"field": field, "op": "is", "value": value}])
+        parse_query(reserved)  # parse-validates
+        with pytest.raises(UnsupportedFieldError):
+            search_trash(migrated_engine, reserved)
+        with pytest.raises(UnsupportedFieldError):
+            facet_counts(migrated_engine, reserved, trash=True)
+    # Reserved even inside a none group, and the live path stays unchanged.
+    none_reserved = query()
+    none_reserved["none"] = [{"field": "semantic", "op": "is", "value": "sky"}]
+    with pytest.raises(UnsupportedFieldError):
+        search_trash(migrated_engine, none_reserved)
+
+
+def test_trash_missing_folder_errors(migrated_engine: Engine, seeded_trash: dict[str, Any]) -> None:
+    """A subtree scope on an unknown or deleted Folder is a not-found error."""
+    e = migrated_engine
+    unknown = {"kind": "subtree", "folder_id": new_ulid()}
+    with pytest.raises(SearchNotFoundError):
+        search_trash(e, query(scope=unknown))
+    with pytest.raises(SearchNotFoundError):
+        facet_counts(e, query(scope=unknown), trash=True)
+
+    # A Folder that was deleted since the query was saved behaves the same.
+    deleted_id = new_ulid()
+    with e.begin() as conn:
+        conn.execute(
+            insert(folders).values(id=deleted_id, parent_id=None, name="Gone", path="Gone")
+        )
+        conn.execute(delete(folders).where(folders.c.id == deleted_id))
+    with pytest.raises(SearchNotFoundError):
+        search_trash(e, query(scope={"kind": "subtree", "folder_id": deleted_id}))
+
+    # A folder cond on an unknown id is not an error: it just matches nothing.
+    assert search_trash(e, query([cond("folder", "in", [seeded_trash["f_q1"]])])).total == 2
+    assert search_trash(e, query([cond("folder", "in", [new_ulid()])])).total == 0
+
+
 def test_restore_removes_item_from_trash_query(
     migrated_engine: Engine, library_path: Path, tmp_path: Path
 ) -> None:
@@ -539,3 +587,15 @@ def test_trash_query_http_rejections(
     assert client.post("/trash/facets", json={"query": query(), "limit": 5}).status_code == 422
     bad_scope = client.post("/trash/facets", json={"query": {"scope": {"kind": "trash"}}})
     assert bad_scope.status_code == 422
+
+    # Reserved v1.5 fields are a 422 on both trash endpoints.
+    reserved = query([cond("color", "is", {"lab": [0.5, 0.1, 0.2]})])
+    for path in ("/trash/search", "/trash/facets"):
+        response = client.post(path, json={"query": reserved})
+        assert response.status_code == 422, (path, response.text)
+        assert response.json()["detail"]["code"] == "unsupported_field"
+
+    # An unknown Folder subtree scope is a 404, not an empty page.
+    missing_scope = query(scope={"kind": "subtree", "folder_id": new_ulid()})
+    assert client.post("/trash/search", json={"query": missing_scope}).status_code == 404
+    assert client.post("/trash/facets", json={"query": missing_scope}).status_code == 404
