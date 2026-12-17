@@ -118,7 +118,7 @@ export const en = {
 		retry: 'Retry',
 		emptyLibraryTitle: 'Your library is empty',
 		emptyLibraryBody:
-			'Nothing has been imported yet. Add files on the server (inbox or CLI import) and they will appear here.',
+			'Nothing has been imported yet. Import files here, or add them on the server through the inbox or CLI.',
 		emptyFolderTitle: 'This folder is empty',
 		emptyFolderBody:
 			'No items are in this folder yet. Items filed here will show up here.',
