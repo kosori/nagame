@@ -113,6 +113,28 @@ export function formatBytes(bytes: number): string {
 	return `${(safe / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+/**
+ * Detail/preview meta line: dimensions when known, extension and size
+ * (`1920 × 1080 · JPG · 2.0 KB`); malformed fields drop out instead of
+ * printing `undefined` (detail and QuickLook share it so both stay equal).
+ */
+export function itemMetaLine(item: ItemResponse): string {
+	const parts: string[] = [];
+	if (
+		typeof item.width === 'number' &&
+		typeof item.height === 'number' &&
+		item.width > 0 &&
+		item.height > 0
+	) {
+		parts.push(`${item.width} × ${item.height}`);
+	}
+	if (typeof item.ext === 'string' && item.ext.length > 0) {
+		parts.push(item.ext.toUpperCase());
+	}
+	parts.push(formatBytes(item.size_bytes));
+	return parts.join(' · ');
+}
+
 /** Format milliseconds as h:mm:ss (or m:ss under an hour); malformed reads 0:00. */
 export function formatDuration(durationMs: number): string {
 	const safe = Number.isFinite(durationMs) ? durationMs : 0;
