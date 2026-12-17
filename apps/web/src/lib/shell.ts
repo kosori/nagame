@@ -1,16 +1,23 @@
-import type { FolderResponse } from '@nagame/api-client';
+import type {
+	FacetEntry,
+	FacetsResponse,
+	FolderResponse,
+	TagResponse,
+} from '@nagame/api-client';
 import { en } from './en';
 import type { LibrarySearch } from './search-params';
 
 /**
  * Shell view state (three-pane app chrome): the pure pieces behind the
- * sidebar/topbar/inspector frame. Sidebar and inspector collapse are local
- * view state persisted in local storage — never URL search and never a
- * query key (spec #53), so a layout choice cannot change a request.
+ * sidebar/topbar/inspector frame. Sidebar collapse, inspector collapse and
+ * gallery captions are local view state persisted in local storage — never
+ * URL search and never a query key (spec #53), so a layout choice cannot
+ * change a request.
  */
 
 export const SIDEBAR_COLLAPSED_KEY = 'nagame.sidebar-collapsed';
 export const INSPECTOR_COLLAPSED_KEY = 'nagame.inspector-collapsed';
+export const GALLERY_CAPTIONS_KEY = 'nagame.gallery-captions';
 
 /** Stored boolean flag; a missing, unreadable or malformed value reads the fallback. */
 export function readStoredFlag(key: string, fallback = false): boolean {
@@ -63,13 +70,69 @@ export function activeConstraintCount(search: LibrarySearch): number {
 	);
 }
 
-/** Topbar current-view label: the scoped Folder path, else All items. */
+/** Topbar current-view label: Smart view name, else scoped Folder path, else All. */
 export function libraryViewLabel(
 	search: LibrarySearch,
 	folders: readonly FolderResponse[]
 ): string {
+	if (search.view === 'uncategorized') {
+		return en.shell.uncategorized;
+	}
+	if (search.view === 'untagged') {
+		return en.shell.untagged;
+	}
 	const scoped = search.folder
 		? folders.find((candidate) => candidate.id === search.folder)
 		: undefined;
 	return scoped?.path ?? en.shell.allItems;
+}
+
+/** Library-scoped sidebar counts (#57): All, Untagged, per-Folder, per-tag. */
+export type SidebarCounts = {
+	all?: number;
+	untagged?: number;
+	folderById: ReadonlyMap<string, number>;
+	tagByName: ReadonlyMap<string, number>;
+};
+
+type SidebarCountFacets = Pick<FacetsResponse, 'total' | 'folders' | 'tags'>;
+
+/** String facet value for display/lookup purposes. */
+function facetLabel(entry: FacetEntry): string {
+	return typeof entry.value === 'string' ? entry.value : String(entry.value);
+}
+
+/**
+ * Map the unfiltered library facets onto the sidebar (#57): Folder facet
+ * values are paths, so they resolve to Folder ids through the folders
+ * list; tag values are canonical names. `tags === undefined` means the
+ * tag list has not succeeded, so the Untagged count stays unknown rather
+ * than guessed; an empty tag registry means every Item is untagged.
+ */
+export function librarySidebarCounts(args: {
+	facets?: SidebarCountFacets;
+	folders: readonly FolderResponse[];
+	tags: readonly TagResponse[] | undefined;
+	untaggedCount?: number;
+}): SidebarCounts {
+	const folderByPath = new Map(
+		args.folders.map((folder) => [folder.path, folder.id])
+	);
+	const folderById = new Map<string, number>();
+	for (const entry of args.facets?.folders ?? []) {
+		const id = folderByPath.get(facetLabel(entry));
+		if (id) {
+			folderById.set(id, entry.count);
+		}
+	}
+	const tagByName = new Map<string, number>();
+	for (const entry of args.facets?.tags ?? []) {
+		tagByName.set(facetLabel(entry), entry.count);
+	}
+	const all = args.facets?.total;
+	let untagged: number | undefined;
+	if (args.tags !== undefined) {
+		untagged = args.tags.length === 0 ? args.facets?.total : args.untaggedCount;
+	}
+	return { all, untagged, folderById, tagByName };
 }

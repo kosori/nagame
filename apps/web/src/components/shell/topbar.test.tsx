@@ -36,6 +36,7 @@ const EMPTY_FACETS = {
 
 function baseProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
 	return {
+		captions: true,
 		collapsedSidebar: false,
 		inspectorCollapsed: false,
 		inspectorMode: 'docked',
@@ -44,6 +45,7 @@ function baseProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
 		onImport: () => undefined,
 		onQChange: () => undefined,
 		onSortSelect: () => undefined,
+		onToggleCaptions: () => undefined,
 		onToggleInspector: () => undefined,
 		onToggleSidebar: () => undefined,
 		filters: {
@@ -197,6 +199,32 @@ describe('LibraryTopbar sort popover (#56)', () => {
 		click(radios.at(2));
 		expect(onSortSelect).toHaveBeenCalledWith('title_asc');
 		expect(popover()).toBeNull();
+	});
+});
+
+describe('LibraryTopbar captions toggle (#58)', () => {
+	it('toggles captions from the Sort popover without applying a sort', async () => {
+		const onSortSelect = vi.fn();
+		const onToggleCaptions = vi.fn();
+		const { container } = await mountTopbar({ onSortSelect, onToggleCaptions });
+		click(byName(container, 'Sort, Newest first'));
+		const checkbox = document.querySelector<HTMLElement>('[role="checkbox"]');
+		expect(checkbox).not.toBeNull();
+		expect(checkbox?.getAttribute('aria-checked')).toBe('true');
+		expect(checkbox?.getAttribute('aria-label')).toBe('Show names & info');
+		click(checkbox);
+		expect(onToggleCaptions).toHaveBeenCalledWith(false);
+		expect(onSortSelect).not.toHaveBeenCalled();
+		expect(popover()).not.toBeNull();
+	});
+
+	it('keeps the checkbox a sibling of the radio list, never inside it', async () => {
+		const { container } = await mountTopbar();
+		click(byName(container, 'Sort, Newest first'));
+		const checkbox = document.querySelector<HTMLElement>('[role="checkbox"]');
+		expect(checkbox?.closest('[role="radiogroup"]')).toBeNull();
+		expect(document.querySelector('[role="radiogroup"]')).not.toBeNull();
+		expect(checkbox?.closest('[role="dialog"]')).not.toBeNull();
 	});
 });
 

@@ -12,10 +12,11 @@ function initialFlag(key: string, fallback: boolean): boolean {
 }
 
 /**
- * Local view state persisted in local storage: the sidebar rail and the
- * docked inspector collapse survive a reload without entering the URL or
- * a query key (spec #53). Writes are best-effort, so a storage failure
- * degrades to a session-only layout instead of breaking the shell.
+ * Local view state persisted in local storage: the sidebar rail, the
+ * docked inspector collapse and the gallery captions survive a reload
+ * without entering the URL or a query key (spec #53). Writes are
+ * best-effort, so a storage failure degrades to a session-only layout
+ * instead of breaking the shell.
  */
 export function useStoredFlag(
 	key: string,

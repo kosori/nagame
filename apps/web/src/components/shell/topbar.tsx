@@ -12,6 +12,7 @@ import { useCallback, useState } from 'react';
 import type { FacetChipsProps } from '@/components/gallery/facet-chips';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
 	Popover,
 	PopoverContent,
@@ -31,6 +32,7 @@ type FilterControls = Omit<FacetChipsProps, 'facets'> & {
 };
 
 type LibraryTopbarProps = {
+	captions: boolean;
 	collapsedSidebar: boolean;
 	onToggleSidebar: () => void;
 	viewLabel: string;
@@ -40,6 +42,7 @@ type LibraryTopbarProps = {
 	search: LibrarySearch;
 	onSortSelect: (sort: LibrarySort) => void;
 	onImport: () => void;
+	onToggleCaptions: (captions: boolean) => void;
 	filters: FilterControls;
 	onClearFilters: () => void;
 	inspectorMode: InspectorMode;
@@ -47,6 +50,8 @@ type LibraryTopbarProps = {
 	inspectorCollapsed: boolean;
 	onToggleInspector: () => void;
 };
+
+const CAPTIONS_ID = 'gallery-captions';
 
 /** Quiet topbar control: 32 px hit area, muted until hover or open. */
 const controlClass =
@@ -59,6 +64,7 @@ const controlClass =
  * popovers write them through the route's `applySearch`.
  */
 export function LibraryTopbar({
+	captions,
 	collapsedSidebar,
 	onToggleSidebar,
 	viewLabel,
@@ -68,6 +74,7 @@ export function LibraryTopbar({
 	search,
 	onSortSelect,
 	onImport,
+	onToggleCaptions,
 	filters,
 	onClearFilters,
 	inspectorMode,
@@ -91,6 +98,14 @@ export function LibraryTopbar({
 			setSortOpen(false);
 		},
 		[onSortSelect]
+	);
+	// Captions are view state, not a sort: they take their own callback
+	// (dropping the Base UI event details) and never close the popover.
+	const onCaptionsChange = useCallback(
+		(checked: boolean) => {
+			onToggleCaptions(checked);
+		},
+		[onToggleCaptions]
 	);
 	const onFilterClear = useCallback(() => {
 		onClearFilters();
@@ -160,6 +175,23 @@ export function LibraryTopbar({
 							</RadioGroupItem>
 						))}
 					</RadioGroup>
+					{/* View state, not a sort: a sibling of the radiogroup so
+					    arrow keys stay inside the sort list, and it writes its
+					    own callback so picking captions leaves the popover open. */}
+					<div className='border-border mt-1 border-t pt-1'>
+						<label
+							className='rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground flex h-8 cursor-default items-center gap-2 px-2 text-sm'
+							htmlFor={CAPTIONS_ID}
+						>
+							<Checkbox
+								aria-label={en.gallery.captionsLabel}
+								checked={captions}
+								id={CAPTIONS_ID}
+								onCheckedChange={onCaptionsChange}
+							/>
+							{en.gallery.captionsLabel}
+						</label>
+					</div>
 				</PopoverContent>
 			</Popover>
 
