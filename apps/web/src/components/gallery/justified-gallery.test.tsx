@@ -227,8 +227,10 @@ type GalleryOptions = {
 	items?: ItemResponse[];
 	onToggleSelect?: (item: ItemResponse) => void;
 	onUserScroll?: () => void;
+	resetKey?: number;
 	selectedIds?: ReadonlySet<string>;
 	targetRowHeight?: number;
+	variant?: 'library' | 'trash';
 };
 
 /** Re-render hook for the gallery probe (caption toggle test). */
@@ -245,8 +247,10 @@ function GalleryProbe({ initial }: { initial: GalleryOptions }) {
 			items={options.items ?? ITEMS}
 			onToggleSelect={options.onToggleSelect}
 			onUserScroll={options.onUserScroll}
+			resetKey={options.resetKey}
 			selectedIds={options.selectedIds}
 			targetRowHeight={options.targetRowHeight ?? 200}
+			variant={options.variant}
 		/>
 	);
 }
@@ -690,5 +694,55 @@ describe('JustifiedGallery hover video scrub (#39)', () => {
 		expect(() => mounted.unmount()).not.toThrow();
 		expect(scrubLayer(mounted.container)).toBeNull();
 		harness = null;
+	});
+});
+
+describe('JustifiedGallery trash variant (#62)', () => {
+	it('renders selecting buttons, never links or images', async () => {
+		const onToggleSelect = vi.fn();
+		const mounted = await mountGallery({
+			variant: 'trash',
+			onToggleSelect,
+		});
+		expect(mounted.container.querySelector('a')).toBeNull();
+		expect(mounted.container.querySelector('img')).toBeNull();
+		const tiles = mounted.tileLinks();
+		expect(tiles).toHaveLength(ITEMS.length);
+		expect(tiles[0]?.tagName).toBe('BUTTON');
+		expect(tiles[0]?.getAttribute('aria-label')).toBe('a');
+		act(() => {
+			tiles[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		expect(onToggleSelect).toHaveBeenCalledOnce();
+		expect(onToggleSelect).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'a' })
+		);
+	});
+
+	it('does not open QuickLook on Space', async () => {
+		const mounted = await mountGallery({ variant: 'trash' });
+		const tile = mounted.tileLinks()[0] as HTMLElement;
+		await focusElement(tile);
+		keydown(tile, ' ');
+		await flushFrames();
+		expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+		expect(mounted.container.textContent).not.toContain('QuickLook preview');
+	});
+
+	it('resets scroll and active index when the reset key changes', async () => {
+		const mounted = await mountGallery({ captions: true, resetKey: 0 });
+		const scroller = mounted.scroller();
+		scroller.scrollTop = 500;
+		expect(mounted.activeIndex()).toBe(0);
+		act(() => {
+			const tile = mounted.tileLinks()[3] as HTMLElement;
+			tile.focus();
+		});
+		await flushFrames();
+		expect(mounted.activeIndex()).toBe(3);
+		scroller.scrollTop = 500;
+		await mounted.rerender({ resetKey: 1 });
+		expect(scroller.scrollTop).toBe(0);
+		expect(mounted.activeIndex()).toBe(0);
 	});
 });

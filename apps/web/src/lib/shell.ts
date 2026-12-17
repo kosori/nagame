@@ -20,6 +20,9 @@ export const SIDEBAR_COLLAPSED_KEY = 'nagame.sidebar-collapsed';
 export const INSPECTOR_COLLAPSED_KEY = 'nagame.inspector-collapsed';
 export const GALLERY_CAPTIONS_KEY = 'nagame.gallery-captions';
 
+/** Initial gallery density (target row height in px). */
+export const DEFAULT_DENSITY = 180;
+
 /** Stored boolean flag; a missing, unreadable or malformed value reads the fallback. */
 export function readStoredFlag(key: string, fallback = false): boolean {
 	if (typeof window === 'undefined') {
