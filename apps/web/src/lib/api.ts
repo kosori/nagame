@@ -44,8 +44,17 @@ import {
 	queryOptions,
 } from '@tanstack/react-query';
 import { countsSignature, hasActiveLanes, nextPollMs } from './jobs';
-import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
-import { buildQueryAST, itemsQueryKey } from './search-params';
+import type {
+	LibrarySearch,
+	LibrarySort,
+	QueryAST,
+	SmartViewContext,
+} from './search-params';
+import {
+	buildQueryAST,
+	itemsQueryKey,
+	parseLibrarySearch,
+} from './search-params';
 
 /**
  * Typed API layer over the generated client (packages/api-client).
@@ -111,11 +120,12 @@ export async function logout(): Promise<void> {
 /** One cursor page of POST /search for a normalized library search. */
 async function fetchSearchPage(
 	search: LibrarySearch,
-	cursor: string | null | undefined
+	cursor: string | null | undefined,
+	smart?: SmartViewContext
 ): Promise<SearchResponse> {
 	const { data } = await searchItemsEndpointSearchPost({
 		body: {
-			query: buildQueryAST(search) as Record<string, unknown>,
+			query: buildQueryAST(search, smart) as Record<string, unknown>,
 			limit: SEARCH_PAGE_LIMIT,
 			cursor: cursor ?? null,
 			sort: search.sort,
@@ -155,22 +165,33 @@ export async function searchFirstItemId(
 
 /**
  * Cursor-paginated infinite search. The key is the normalized query-key
- * factory (AST + sort); density/view never enter it.
+ * factory (AST + sort); density never enters it, while the Smart view
+ * joins the AST. `enabled` lets the caller hold an Untagged query until
+ * the tag list succeeds (#57).
  */
-export function searchInfiniteOptions(search: LibrarySearch) {
+export function searchInfiniteOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
 	return infiniteQueryOptions({
-		queryKey: itemsQueryKey(search),
+		queryKey: itemsQueryKey(search, smart),
 		queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-			fetchSearchPage(search, pageParam),
+			fetchSearchPage(search, pageParam, smart),
 		initialPageParam: undefined as string | undefined,
 		getNextPageParam: (lastPage: SearchResponse) =>
 			lastPage.next_cursor ?? undefined,
+		enabled,
 	});
 }
 
 /** Live facet counts over the exact filtered set (POST /search/facets). */
-export function facetsQueryOptions(search: LibrarySearch) {
-	const query = buildQueryAST(search) as Record<string, unknown>;
+export function facetsQueryOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
+	const query = buildQueryAST(search, smart) as Record<string, unknown>;
 	return queryOptions({
 		// Keep the mounted chip list during refetch: unmounting to a
 		// Skeleton on activation would drop keyboard focus to <body>.
@@ -185,6 +206,37 @@ export function facetsQueryOptions(search: LibrarySearch) {
 				throw new Error('facets failed');
 			}
 			return data;
+		},
+		enabled,
+	});
+}
+
+/**
+ * Library-scoped Untagged count (#57): Items that carry no tag, i.e. a
+ * search with `tags lacks` over every known tag name. Disabled when the
+ * registry is empty (every Item is untagged, so the caller reuses the
+ * unfiltered total).
+ */
+export function untaggedCountQueryOptions(tagNames: readonly string[]) {
+	const search = parseLibrarySearch({ view: 'untagged' });
+	const query = buildQueryAST(search, { tagNames }) as Record<string, unknown>;
+	return queryOptions({
+		queryKey: ['items.count.untagged', query] as const,
+		enabled: tagNames.length > 0,
+		queryFn: async (): Promise<number> => {
+			const { data } = await searchItemsEndpointSearchPost({
+				body: {
+					query,
+					limit: 1,
+					cursor: null,
+					sort: search.sort,
+				},
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('untagged count failed');
+			}
+			return data.total;
 		},
 	});
 }

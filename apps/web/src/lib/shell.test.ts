@@ -5,6 +5,7 @@ import { DEFAULT_LIBRARY_SEARCH, parseLibrarySearch } from './search-params';
 import {
 	activeConstraintCount,
 	INSPECTOR_COLLAPSED_KEY,
+	librarySidebarCounts,
 	libraryViewLabel,
 	readStoredFlag,
 	SIDEBAR_COLLAPSED_KEY,
@@ -65,6 +66,88 @@ describe('libraryViewLabel (topbar current view)', () => {
 	it('falls back to All items when the Folder is unknown', () => {
 		const search = parseLibrarySearch({ folder: 'gone' });
 		expect(libraryViewLabel(search, folders)).toBe('All items');
+	});
+
+	it('names the active Smart view', () => {
+		expect(
+			libraryViewLabel(parseLibrarySearch({ view: 'uncategorized' }), folders)
+		).toBe('Uncategorized');
+		expect(
+			libraryViewLabel(parseLibrarySearch({ view: 'untagged' }), folders)
+		).toBe('Untagged');
+	});
+});
+
+describe('librarySidebarCounts (#57)', () => {
+	const folders = [
+		folder('f1', 'Trips'),
+		folder('f2', 'Trips/2026'),
+		folder('gone', 'Elsewhere'),
+	];
+	const facets = {
+		total: 42,
+		folders: [
+			{ value: 'Trips', count: 10 },
+			{ value: 'Trips/2026', count: 4 },
+		],
+		tags: [
+			{ value: 'sun', count: 7 },
+			{ value: 'winter', count: 3 },
+		],
+	};
+
+	it('maps library-scoped facet counts onto Folder ids and tag names', () => {
+		const counts = librarySidebarCounts({
+			facets,
+			folders,
+			tags: [{ id: 't1', name: 'sun', aliases: [] }],
+			untaggedCount: 5,
+		});
+		expect(counts.all).toBe(42);
+		expect(counts.folderById).toEqual(
+			new Map([
+				['f1', 10],
+				['f2', 4],
+			])
+		);
+		expect(counts.tagByName).toEqual(
+			new Map([
+				['sun', 7],
+				['winter', 3],
+			])
+		);
+		expect(counts.untagged).toBe(5);
+	});
+
+	it('Untagged falls back to the library total when no tags exist', () => {
+		const counts = librarySidebarCounts({
+			facets: { ...facets, tags: [] },
+			folders,
+			tags: [],
+		});
+		expect(counts.untagged).toBe(42);
+	});
+
+	it('leaves Untagged unknown until the tag list has loaded', () => {
+		const counts = librarySidebarCounts({
+			facets,
+			folders,
+			tags: undefined,
+			untaggedCount: 5,
+		});
+		expect(counts.untagged).toBeUndefined();
+	});
+
+	it('renders nothing (undefined) before the library facets arrive', () => {
+		const counts = librarySidebarCounts({
+			facets: undefined,
+			folders,
+			tags: [],
+		});
+		expect(counts.all).toBeUndefined();
+		expect(counts.untagged).toBeUndefined();
+		expect(counts.folderById.size).toBe(0);
+		expect(counts.tagByName.size).toBe(0);
 	});
 });
 

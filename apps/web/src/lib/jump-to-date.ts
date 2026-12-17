@@ -1,4 +1,9 @@
-import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
+import type {
+	LibrarySearch,
+	LibrarySort,
+	QueryAST,
+	SmartViewContext,
+} from './search-params';
 import { buildQueryAST } from './search-params';
 
 /** Hard cap on sequential fetchNextPage calls for one jump (#36). */
@@ -76,11 +81,11 @@ export type JumpResolveResult =
 
 /**
  * Plan the one-off resolve query for a jump: the CURRENT search AST
- * (active filters and folder scope, EXCLUDING the `after` filter) plus
- * a `date_added gte <UTC start of the picked local date>` cond, sorted
- * `created_asc` limit 1 — so the server itself returns the first Item
- * at/after the picked date under the active filters, no paging needed
- * to resolve. The `after` filter is excluded correct-by-construction:
+ * (active filters, Smart view conditions and folder scope, EXCLUDING the
+ * `after` filter) plus a `date_added gte <UTC start of the picked local
+ * date>` cond, sorted `created_asc` limit 1 — so the server itself returns
+ * the first Item at/after the picked date under the active filters, no
+ * paging needed to resolve. The `after` filter is excluded correct-by-construction:
  * its date-only value is interpreted server-side as 00:00Z, which east
  * of UTC is AFTER local midnight and would filter out Items that fall
  * on the picked local date; the local-midnight bound alone is the
@@ -101,7 +106,8 @@ export type JumpResolveResult =
 export function planJumpResolve(
 	search: LibrarySearch,
 	localDate: string,
-	timezoneOffsetMinutes?: TimezoneOffsetMinutes
+	timezoneOffsetMinutes?: TimezoneOffsetMinutes,
+	smart?: SmartViewContext
 ): JumpPlanResult {
 	if (!isCreatedSort(search.sort)) {
 		return { ok: false, reason: 'title-sort' };
@@ -110,7 +116,7 @@ export function planJumpResolve(
 	if (!bounds) {
 		return { ok: false, reason: 'invalid-date' };
 	}
-	const ast = buildQueryAST({ ...search, after: undefined });
+	const ast = buildQueryAST({ ...search, after: undefined }, smart);
 	return {
 		ok: true,
 		plan: {
@@ -135,6 +141,7 @@ export async function resolveJumpTarget(args: {
 	search: LibrarySearch;
 	localDate: string;
 	timezoneOffsetMinutes?: TimezoneOffsetMinutes;
+	smart?: SmartViewContext;
 	fetchFirstItemId: (
 		query: QueryAST,
 		sort: LibrarySort
@@ -143,7 +150,8 @@ export async function resolveJumpTarget(args: {
 	const planned = planJumpResolve(
 		args.search,
 		args.localDate,
-		args.timezoneOffsetMinutes
+		args.timezoneOffsetMinutes,
+		args.smart
 	);
 	if (!planned.ok) {
 		return { kind: planned.reason };

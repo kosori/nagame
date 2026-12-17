@@ -34,6 +34,8 @@ import {
 	meQueryOptions,
 	searchFirstItemId,
 	searchInfiniteOptions,
+	tagsQueryOptions,
+	untaggedCountQueryOptions,
 } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
@@ -48,6 +50,7 @@ import type {
 	LibraryInspectorTab,
 	LibrarySearch,
 	LibrarySort,
+	SmartViewContext,
 } from '@/lib/search-params';
 import {
 	clearFiltersPatch,
@@ -63,12 +66,15 @@ import {
 import {
 	GALLERY_CAPTIONS_KEY,
 	INSPECTOR_COLLAPSED_KEY,
+	librarySidebarCounts,
 	libraryViewLabel,
 	SIDEBAR_COLLAPSED_KEY,
 } from '@/lib/shell';
 
 const DEBOUNCE_MS = 250;
 const DEFAULT_DENSITY = 180;
+/** Library-scoped count query: the unfiltered library facets (#57). */
+const LIBRARY_COUNTS_SEARCH: LibrarySearch = parseLibrarySearch({});
 
 /** Library gallery route: search state lives in URL params (Zod-validated). */
 export const Route = createFileRoute('/')({
@@ -118,8 +124,40 @@ function LibraryPage() {
 
 	const me = useQuery(meQueryOptions());
 	const folders = useQuery(foldersQueryOptions());
-	const facets = useQuery(facetsQueryOptions(search));
-	const results = useInfiniteQuery(searchInfiniteOptions(search));
+	const tags = useQuery(tagsQueryOptions());
+	const tagNames = useMemo(
+		() => tags.data?.map((tag) => tag.name),
+		[tags.data]
+	);
+	// Smart-view data joins the AST for both the items and facets queries;
+	// an undefined list means its registry query has not succeeded yet.
+	const smartView: SmartViewContext = useMemo(
+		() => ({
+			folderIds: folders.data?.map((folder) => folder.id),
+			tagNames,
+		}),
+		[folders.data, tagNames]
+	);
+	// Untagged must not run before the tag registry succeeds (#57), and
+	// Uncategorized waits for the Folder list to know the ids to exclude.
+	const smartReady =
+		search.view === 'uncategorized'
+			? folders.isSuccess
+			: search.view === 'untagged'
+				? tags.isSuccess
+				: true;
+	const facets = useQuery(facetsQueryOptions(search, smartView, smartReady));
+	const results = useInfiniteQuery(
+		searchInfiniteOptions(search, smartView, smartReady)
+	);
+	const libraryFacets = useQuery(facetsQueryOptions(LIBRARY_COUNTS_SEARCH));
+	const untaggedCount = useQuery(untaggedCountQueryOptions(tagNames ?? []));
+	const counts = librarySidebarCounts({
+		facets: libraryFacets.data,
+		folders: folders.data ?? [],
+		tags: tags.data,
+		untaggedCount: untaggedCount.data,
+	});
 
 	// TanStack types `data` as present while it is still undefined during
 	// the first load at runtime; the cast keeps the guard type-honest.
@@ -293,7 +331,12 @@ function LibraryPage() {
 
 	// Any filter/sort/search change supersedes an in-flight jump (#36):
 	// the generation bump stops the loop, and stale notice/target clear.
-	const queryKeyId = JSON.stringify(itemsQueryKey(search));
+	// The view is in the cancellation id even when its registry is empty
+	// and its AST matches gallery, so a Smart-view switch always cancels.
+	const queryKeyId = JSON.stringify([
+		itemsQueryKey(search, smartView),
+		search.view,
+	]);
 	const prevQueryKeyIdRef = useRef(queryKeyId);
 	useEffect(() => {
 		if (prevQueryKeyIdRef.current === queryKeyId) {
@@ -314,7 +357,7 @@ function LibraryPage() {
 	 */
 	const onJumpToDate = useCallback(async () => {
 		const pickedDate = search.after;
-		if (!pickedDate || jumpPendingRef.current) {
+		if (!pickedDate || jumpPendingRef.current || !smartReady) {
 			return;
 		}
 		jumpGenerationRef.current += 1;
@@ -333,6 +376,7 @@ function LibraryPage() {
 				search,
 				localDate: pickedDate,
 				fetchFirstItemId: searchFirstItemId,
+				smart: smartView,
 			});
 			if (isCancelled()) {
 				return;
@@ -378,7 +422,7 @@ function LibraryPage() {
 				setJumpPending(false);
 			}
 		}
-	}, [items, search]);
+	}, [items, search, smartReady, smartView]);
 
 	const onJumpClick = useCallback(() => {
 		void onJumpToDate();
@@ -501,6 +545,7 @@ function LibraryPage() {
 
 	const filtered = hasActiveFilters(search);
 	const folderOnly =
+		search.view === 'gallery' &&
 		search.folder &&
 		!search.q &&
 		search.tags.length === 0 &&
@@ -544,11 +589,14 @@ function LibraryPage() {
 			sidebar={
 				<LibrarySidebar
 					collapsed={sidebarCollapsed}
+					counts={counts}
 					density={density}
+					folders={folders.data ?? []}
 					onDensityChange={onDensityChange}
 					onLogout={onLogout}
 					search={search}
 					smartFolder={smartFolder}
+					tags={tags.data ?? []}
 					username={me.data?.username}
 				/>
 			}
