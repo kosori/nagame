@@ -1,9 +1,5 @@
 import type { SearchResponse } from '@nagame/api-client';
-import {
-	useInfiniteQuery,
-	useQuery,
-	useQueryClient,
-} from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
 	createFileRoute,
 	useLocation,
@@ -25,20 +21,16 @@ import {
 import { AppShell } from '@/components/shell/app-shell';
 import { LibrarySidebar } from '@/components/shell/sidebar';
 import { LibraryTopbar } from '@/components/shell/topbar';
+import { useLibrarySidebarData } from '@/components/shell/use-library-sidebar-data';
 import { useSidebarMode } from '@/components/shell/use-sidebar-mode';
 import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
 	facetsQueryOptions,
-	foldersQueryOptions,
 	itemQueryOptions,
-	logout,
-	meQueryOptions,
 	searchFirstItemId,
 	searchInfiniteOptions,
-	tagsQueryOptions,
-	untaggedCountQueryOptions,
 } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
@@ -66,20 +58,17 @@ import {
 	toSearchParams,
 } from '@/lib/search-params';
 import {
+	DEFAULT_DENSITY,
 	GALLERY_CAPTIONS_KEY,
 	INSPECTOR_COLLAPSED_KEY,
 	inspectorOpen,
 	inspectorStatsEnabled,
-	librarySidebarCounts,
 	libraryViewLabel,
 	SIDEBAR_COLLAPSED_KEY,
 } from '@/lib/shell';
 import { classifySurfaceState } from '@/lib/surface-state';
 
 const DEBOUNCE_MS = 250;
-const DEFAULT_DENSITY = 180;
-/** Library-scoped count query: the unfiltered library facets (#57). */
-const LIBRARY_COUNTS_SEARCH: LibrarySearch = parseLibrarySearch({});
 
 /** Library gallery route: search state lives in URL params (Zod-validated). */
 export const Route = createFileRoute('/')({
@@ -111,7 +100,6 @@ function LibraryPage() {
 	const focusState = location.state as { focusItemId?: unknown } | null;
 	const focusItemIdFromState =
 		typeof focusState?.focusItemId === 'string' ? focusState.focusItemId : null;
-	const queryClient = useQueryClient();
 	const [qInput, setQInput] = useState(search.q);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
@@ -134,9 +122,8 @@ function LibraryPage() {
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const [importOpen, setImportOpen] = useState(false);
 
-	const me = useQuery(meQueryOptions());
-	const folders = useQuery(foldersQueryOptions());
-	const tags = useQuery(tagsQueryOptions());
+	const { counts, folders, libraryTotal, onLogout, tags, username } =
+		useLibrarySidebarData();
 	const tagNames = useMemo(
 		() => tags.data?.map((tag) => tag.name),
 		[tags.data]
@@ -162,14 +149,6 @@ function LibraryPage() {
 	const results = useInfiniteQuery(
 		searchInfiniteOptions(search, smartView, smartReady)
 	);
-	const libraryFacets = useQuery(facetsQueryOptions(LIBRARY_COUNTS_SEARCH));
-	const untaggedCount = useQuery(untaggedCountQueryOptions(tagNames ?? []));
-	const counts = librarySidebarCounts({
-		facets: libraryFacets.data,
-		folders: folders.data ?? [],
-		tags: tags.data,
-		untaggedCount: untaggedCount.data,
-	});
 
 	// TanStack types `data` as present while it is still undefined during
 	// the first load at runtime; the cast keeps the guard type-honest.
@@ -316,12 +295,6 @@ function LibraryPage() {
 		// Selection/tab deliberately retained: selection is not a filter.
 		applySearch(clearFiltersPatch());
 	}, [applySearch]);
-
-	const onLogout = useCallback(async () => {
-		await logout().catch(() => undefined);
-		queryClient.clear();
-		await navigate({ to: '/login', search: {} });
-	}, [navigate, queryClient]);
 
 	const onQChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -590,12 +563,12 @@ function LibraryPage() {
 		search.favorite === undefined &&
 		!search.ext;
 	// The surface state is classified from the unfiltered library total
-	// (libraryFacets), never the inspector stats: stats are gated off below
-	// 1280 and whenever a selection exists (#61).
+	// (the sidebar counts query), never the inspector stats: stats are
+	// gated off below 1280 and whenever a selection exists (#61).
 	const surface = classifySurfaceState({
 		status: isLoadingResults ? 'pending' : isErrorResults ? 'error' : 'success',
 		total,
-		unfilteredTotal: libraryFacets.data?.total,
+		unfilteredTotal: libraryTotal,
 		filtered,
 		folderOnly: Boolean(folderOnly),
 	});
@@ -696,7 +669,7 @@ function LibraryPage() {
 					search={search}
 					smartFolder={smartFolder}
 					tags={tags.data ?? []}
-					username={me.data?.username}
+					username={username}
 				/>
 			}
 			topbar={

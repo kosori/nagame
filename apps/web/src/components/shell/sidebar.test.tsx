@@ -69,7 +69,8 @@ function press(key: string, shiftKey = false): KeyboardEvent {
 
 /** Mount the sidebar on a minimal real router so Links resolve. */
 async function mountSidebar(
-	overrides: Partial<SidebarProps> = {}
+	overrides: Partial<SidebarProps> = {},
+	route: '/' | '/trash' = '/'
 ): Promise<Harness> {
 	initialProps = overrides;
 	const rootRoute = createRootRoute();
@@ -85,10 +86,15 @@ async function mountSidebar(
 			path,
 			component: () => <p>{path}</p>,
 		});
+	const trashRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: '/trash',
+		component: SidebarHost,
+	});
 	const router = createRouter({
 		routeTree: rootRoute.addChildren([
 			indexRoute,
-			emptyRoute('/trash'),
+			trashRoute,
 			emptyRoute('/jobs'),
 			emptyRoute('/import'),
 		]),
@@ -107,8 +113,11 @@ async function mountSidebar(
 			</QueryClientProvider>
 		);
 		await router.navigate({
-			to: '/',
-			search: initialProps.search ? toSearchParams(initialProps.search) : {},
+			to: route,
+			search:
+				route === '/' && initialProps.search
+					? toSearchParams(initialProps.search)
+					: {},
 		});
 	});
 	const mounted: Harness = {
@@ -184,6 +193,16 @@ describe('LibrarySidebar navigation rows (#56)', () => {
 	it('links Trash out of the library', async () => {
 		const { container } = await mountSidebar();
 		expect(byName(container, 'Trash')?.getAttribute('href')).toBe('/trash');
+	});
+
+	it('marks Trash current and no library row current on the trash route', async () => {
+		const { container } = await mountSidebar({ current: 'trash' }, '/trash');
+		const trash = byName(container, 'Trash');
+		expect(trash?.getAttribute('aria-current')).toBe('page');
+		expect(trash?.className).toContain('bg-accent');
+		expect(byName(container, 'All items')?.getAttribute('aria-current')).toBe(
+			null
+		);
 	});
 
 	it('renders the Folders and Tags section scaffolding', async () => {

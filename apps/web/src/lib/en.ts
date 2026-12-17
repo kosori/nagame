@@ -245,10 +245,18 @@ export const en = {
 				: `${count} days left before purge`,
 		purgeDue: 'Due for purge',
 		trashedOn: 'Trashed',
+		purgeAfter: 'Purge after',
+		retention: 'Items stay in trash for 30 days, then are permanently deleted.',
+		retentionLabel: 'Retention',
+		summaryTitle: 'Trash summary',
+		trashedItems: 'Trashed items',
+		trashedSize: 'Trashed size',
+		restored: (title: string) => `Restored ${title} to the library`,
 		previousPage: 'Previous',
 		nextPage: 'Next',
-		page: (offset: number, total: number) =>
-			`Showing ${offset + 1}–${Math.min(offset + 50, total)} of ${total}`,
+		page: (start: number, end: number, total: number) =>
+			`Showing ${start}–${end} of ${total}`,
+		emptyAction: 'Empty trash',
 		emptyTrashTitle: 'Empty trash now',
 		emptyTrashBody:
 			'Permanent deletion of every trashed item, files included. First, the preview:',
@@ -260,6 +268,7 @@ export const en = {
 			'Could not load the empty-trash preview. Counts are unavailable — retry before emptying.',
 		confirmLabel: 'Type "empty" to confirm',
 		confirmPlaceholder: 'empty',
+		confirmMismatch: 'Type "empty" exactly — lowercase, no spaces.',
 		emptyTrash: 'Empty trash permanently',
 		emptying: 'Emptying…',
 		emptyFailed: 'Could not empty trash — please retry.',

@@ -23,6 +23,24 @@ export type SizedItem = { id: string; aspectRatio: number };
  */
 export const CAPTION_BAND = 38;
 
+/** Caption meta line: "1920 × 1080 · JPG" when both dimensions exist. */
+export function captionMeta(item: {
+	width?: number | null;
+	height?: number | null;
+	ext?: string | null;
+}): string | null {
+	if (
+		typeof item.width !== 'number' ||
+		typeof item.height !== 'number' ||
+		item.width <= 0 ||
+		item.height <= 0
+	) {
+		return null;
+	}
+	const dims = `${item.width} × ${item.height}`;
+	return item.ext ? `${dims} · ${item.ext.toUpperCase()}` : dims;
+}
+
 export type PackedTile = { id: string; width: number; height: number };
 
 export type PackedRow = {

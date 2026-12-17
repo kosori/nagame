@@ -1,4 +1,4 @@
-import type { ItemResponse } from '@nagame/api-client';
+import type { ItemResponse, TrashItemResponse } from '@nagame/api-client';
 import {
 	IconPlayerPlay,
 	IconSquare,
@@ -28,6 +28,7 @@ import {
 	aspectRatioOf,
 	bandHeight,
 	CAPTION_BAND,
+	captionMeta,
 	moveFocus,
 	packRows,
 	scrollTopForAnchor,
@@ -35,6 +36,7 @@ import {
 import type { RawLibrarySearch } from '@/lib/search-params';
 import { thumbhashAverageColor } from '@/lib/thumbhash';
 import { cn } from '@/lib/utils';
+import { TrashTile } from './trash-tile';
 
 const GAP = 8;
 const H_PADDING = 32;
@@ -60,16 +62,23 @@ const FOCUS_KEYS: ReadonlySet<string> = new Set([
 	'PageDown',
 ]);
 
+/** Stable no-op select for a trash gallery mounted without a handler. */
+const ignoreSelect = (_item: { id: string }): void => undefined;
+
 type GalleryProps = {
 	items: ItemResponse[];
 	targetRowHeight: number;
 	/** Fixed caption band under every tile (local view state, spec #53). */
 	captions: boolean;
+	/** Library tiles link to Detail; trash tiles select in place (#62). */
+	variant?: 'library' | 'trash';
+	/** Changing key resets scroll, anchor snapshot and active index (#62). */
+	resetKey?: number;
 	hasNextPage?: boolean;
 	isFetchingNextPage?: boolean;
 	onLoadMore?: () => void;
 	selectedIds?: ReadonlySet<string>;
-	onToggleSelect?: (item: ItemResponse) => void;
+	onToggleSelect?: (item: ItemResponse | TrashItemResponse) => void;
 	/** Jump-to-date target Item id (#36): scrolls its row into view
 	 * once. The caller pages until the Item is loaded (bounded loop),
 	 * so this only fires after it has entered the loaded items. */
@@ -97,6 +106,8 @@ function JustifiedGallery({
 	items,
 	targetRowHeight,
 	captions,
+	variant = 'library',
+	resetKey,
 	hasNextPage,
 	isFetchingNextPage,
 	onLoadMore,
@@ -174,6 +185,21 @@ function JustifiedGallery({
 		extra: number;
 		rows: PackedRow[];
 	} | null>(null);
+	// Trash pagination (#62): a new page starts at the top with no anchor
+	// and the first tile active. Declared before the anchor effect so the
+	// reset wins the same commit.
+	useLayoutEffect(() => {
+		if (resetKey === undefined) {
+			return;
+		}
+		const scroller = scrollRef.current;
+		if (scroller) {
+			scroller.scrollTop = 0;
+		}
+		scrollTopRef.current = 0;
+		previousLayoutRef.current = null;
+		setActiveIndex(0);
+	}, [resetKey]);
 	useLayoutEffect(() => {
 		const previous = previousLayoutRef.current;
 		const scroller = scrollRef.current;
@@ -351,6 +377,9 @@ function JustifiedGallery({
 			// Space = QuickLook for the focused tile (never on buttons/inputs;
 			// modifier + contenteditable parity with the x branch below).
 			if (event.key === ' ') {
+				if (variant === 'trash') {
+					return;
+				}
 				if (event.metaKey || event.ctrlKey || event.altKey) {
 					return;
 				}
@@ -374,6 +403,9 @@ function JustifiedGallery({
 			// x = toggle selection for the focused tile (never on
 			// buttons/form fields, where keys type or activate).
 			if (event.key.toLowerCase() === 'x') {
+				if (variant === 'trash') {
+					return;
+				}
 				if (event.metaKey || event.ctrlKey || event.altKey) {
 					return;
 				}
@@ -422,12 +454,13 @@ function JustifiedGallery({
 			scroller.removeEventListener('focusin', onFocusIn);
 			scroller.removeEventListener('keydown', onKeyDown);
 		};
-	}, [items, onToggleSelect, onUserScroll, rows, virtualizer]);
+	}, [items, onToggleSelect, onUserScroll, rows, variant, virtualizer]);
 
 	return (
 		<>
 			<div
 				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				data-gallery-scroller=''
 				onPointerDown={onUserScroll}
 				onTouchMove={onUserScroll}
 				onWheel={onUserScroll}
@@ -459,6 +492,21 @@ function JustifiedGallery({
 									const item = items[flatIndex];
 									if (!item) {
 										return null;
+									}
+									if (variant === 'trash') {
+										return (
+											<TrashTile
+												active={flatIndex === activeIndex}
+												captions={captions}
+												height={tile.height}
+												index={flatIndex}
+												item={item as TrashItemResponse}
+												key={tile.id}
+												onSelect={onToggleSelect ?? ignoreSelect}
+												selected={selectedIds?.has(item.id) ?? false}
+												width={tile.width}
+											/>
+										);
 									}
 									return (
 										<GalleryTile
@@ -513,20 +561,6 @@ type TileProps = {
 	gallerySearch?: RawLibrarySearch;
 	onToggleSelect?: (item: ItemResponse) => void;
 };
-
-/** Caption meta line: "1920 × 1080 · JPG" when both dimensions exist. */
-function captionMeta(item: ItemResponse): string | null {
-	if (
-		typeof item.width !== 'number' ||
-		typeof item.height !== 'number' ||
-		item.width <= 0 ||
-		item.height <= 0
-	) {
-		return null;
-	}
-	const dims = en.detail.dims(item.width, item.height);
-	return item.ext ? `${dims} · ${item.ext.toUpperCase()}` : dims;
-}
 
 /**
  * One gallery tile: aspect-ratio box, ThumbHash average-color

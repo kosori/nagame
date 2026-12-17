@@ -59,7 +59,7 @@ type LibraryTopbarProps = {
 const CAPTIONS_ID = 'gallery-captions';
 
 /** Quiet topbar control: 36 px hit area below md, 32 px above; muted until hover or open. */
-const controlClass =
+export const topbarControlClass =
 	'rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-9 items-center gap-1.5 px-2 text-sm md:h-8';
 
 /**
@@ -168,7 +168,7 @@ export function LibraryTopbar({
 			<Popover onOpenChange={setSortOpen} open={sortOpen}>
 				<PopoverTrigger
 					aria-label={`${en.search.sortLabel}, ${en.search.sort[search.sort]}`}
-					className={controlClass}
+					className={topbarControlClass}
 				>
 					<IconArrowsSort aria-hidden='true' className='size-4' />
 					<span className='hidden lg:inline'>{en.search.sortLabel}</span>
@@ -216,7 +216,7 @@ export function LibraryTopbar({
 							? `${en.inspector.filter}, ${constraintCount} active`
 							: en.inspector.filter
 					}
-					className={controlClass}
+					className={topbarControlClass}
 				>
 					<IconFilter aria-hidden='true' className='size-4' />
 					<span className='hidden lg:inline'>{en.inspector.filter}</span>

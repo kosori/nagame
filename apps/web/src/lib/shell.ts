@@ -20,6 +20,9 @@ export const SIDEBAR_COLLAPSED_KEY = 'nagame.sidebar-collapsed';
 export const INSPECTOR_COLLAPSED_KEY = 'nagame.inspector-collapsed';
 export const GALLERY_CAPTIONS_KEY = 'nagame.gallery-captions';
 
+/** Initial gallery density (target row height in px). */
+export const DEFAULT_DENSITY = 180;
+
 /** Sidebar presentation: an off-canvas drawer below 768, a panel above it. */
 export type SidebarMode = 'drawer' | 'panel';
 

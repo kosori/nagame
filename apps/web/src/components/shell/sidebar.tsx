@@ -38,6 +38,8 @@ type LibrarySidebarProps = {
 	onDensityChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 	onLogout: () => void;
 	search: LibrarySearch;
+	/** Which route owns the current marker; library rows keep library links. */
+	current?: 'library' | 'trash';
 	/** Raw SmartFolder pass-through, kept on the All items link. */
 	smartFolder?: string;
 	username?: string;
@@ -166,6 +168,7 @@ type FolderRowProps = {
 	depth: number;
 	childrenByParent: ReadonlyMap<string | null, readonly FolderResponse[]>;
 	collapsed: boolean;
+	current: 'library' | 'trash';
 	search: LibrarySearch;
 	smartFolder?: string;
 	counts?: SidebarCounts;
@@ -180,6 +183,7 @@ function FolderRow({
 	depth,
 	childrenByParent,
 	collapsed,
+	current,
 	search,
 	smartFolder,
 	counts,
@@ -189,7 +193,10 @@ function FolderRow({
 }: FolderRowProps) {
 	const children = childrenByParent.get(folder.id) ?? [];
 	const isExpanded = expanded.has(folder.id);
-	const active = search.view === 'gallery' && search.folder === folder.id;
+	const active =
+		current === 'library' &&
+		search.view === 'gallery' &&
+		search.folder === folder.id;
 	const navigate = useNavigate();
 	const onDisclosure = useCallback(() => {
 		onToggleExpanded(folder.id);
@@ -275,6 +282,7 @@ function FolderRow({
 							childrenByParent={childrenByParent}
 							collapsed={collapsed}
 							counts={counts}
+							current={current}
 							depth={depth + 1}
 							drawer={drawer}
 							expanded={expanded}
@@ -370,6 +378,7 @@ function NewFolderForm({
  */
 export function LibrarySidebar({
 	collapsed: collapsedProp,
+	current = 'library',
 	density,
 	onDensityChange,
 	onLogout,
@@ -483,12 +492,18 @@ export function LibrarySidebar({
 					<Link
 						activeOptions={{ exact: true }}
 						aria-current={
-							search.view === 'gallery' && !search.folder ? 'page' : undefined
+							current === 'library' &&
+							search.view === 'gallery' &&
+							!search.folder
+								? 'page'
+								: undefined
 						}
 						aria-label={collapsed ? en.shell.allItems : undefined}
 						className={rowClass(
 							collapsed,
-							search.view === 'gallery' && !search.folder,
+							current === 'library' &&
+								search.view === 'gallery' &&
+								!search.folder,
 							drawer
 						)}
 						search={rowSearch(
@@ -508,11 +523,15 @@ export function LibrarySidebar({
 					</Link>
 					<Link
 						activeOptions={{ exact: true }}
-						aria-current={search.view === 'uncategorized' ? 'page' : undefined}
+						aria-current={
+							current === 'library' && search.view === 'uncategorized'
+								? 'page'
+								: undefined
+						}
 						aria-label={collapsed ? en.shell.uncategorized : undefined}
 						className={rowClass(
 							collapsed,
-							search.view === 'uncategorized',
+							current === 'library' && search.view === 'uncategorized',
 							drawer
 						)}
 						search={rowSearch(
@@ -531,9 +550,17 @@ export function LibrarySidebar({
 					</Link>
 					<Link
 						activeOptions={{ exact: true }}
-						aria-current={search.view === 'untagged' ? 'page' : undefined}
+						aria-current={
+							current === 'library' && search.view === 'untagged'
+								? 'page'
+								: undefined
+						}
 						aria-label={collapsed ? en.shell.untagged : undefined}
-						className={rowClass(collapsed, search.view === 'untagged', drawer)}
+						className={rowClass(
+							collapsed,
+							current === 'library' && search.view === 'untagged',
+							drawer
+						)}
 						search={rowSearch(
 							search,
 							{ folder: undefined, view: 'untagged' },
@@ -552,8 +579,9 @@ export function LibrarySidebar({
 				</SidebarSection>
 				<Link
 					activeOptions={{ exact: true }}
+					aria-current={current === 'trash' ? 'page' : undefined}
 					aria-label={collapsed ? en.nav.trash : undefined}
-					className={rowClass(collapsed, false, drawer)}
+					className={rowClass(collapsed, current === 'trash', drawer)}
 					title={collapsed ? en.nav.trash : undefined}
 					to='/trash'
 				>
@@ -569,6 +597,7 @@ export function LibrarySidebar({
 							childrenByParent={childrenByParent}
 							collapsed={collapsed}
 							counts={counts}
+							current={current}
 							depth={0}
 							drawer={drawer}
 							expanded={expanded}
@@ -588,6 +617,7 @@ export function LibrarySidebar({
 				<SidebarSection collapsed={collapsed} title={en.shell.tags}>
 					{tags.map((tag) => {
 						const active =
+							current === 'library' &&
 							search.view === 'gallery' &&
 							search.tags.length === 1 &&
 							search.tags[0] === tag.name;

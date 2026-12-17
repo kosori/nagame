@@ -13,8 +13,8 @@ import type {
 	SearchResponse,
 	SetupStatusResponse,
 	TagResponse,
-	TrashListResponse,
 	TrashPreviewResponse,
+	TrashSearchResponse,
 } from '@nagame/api-client';
 import {
 	bulkItemsEndpointItemsBulkPost,
@@ -27,13 +27,13 @@ import {
 	jobsStatusJobsStatusGet,
 	listFoldersEndpointFoldersGet,
 	listTagsEndpointTagsGet,
-	listTrashEndpointTrashGet,
 	loginAuthLoginPost,
 	logoutAuthLogoutPost,
 	meAuthMeGet,
 	patchItemEndpointItemsItemIdPatch,
 	restoreItemEndpointItemsItemIdRestorePost,
 	searchItemsEndpointSearchPost,
+	searchTrashEndpointTrashSearchPost,
 	setupStatusAuthSetupStatusGet,
 	trashItemEndpointItemsItemIdTrashPost,
 	trashPreviewEndpointTrashPreviewGet,
@@ -381,13 +381,22 @@ export async function bulkUpdateItems(
 	return data;
 }
 
-/** One paginated Trash view page (oldest trashed first, with countdowns). */
-export function trashQueryOptions(limit: number, offset: number) {
+/**
+ * One offset page of trashed Items through POST /trash/search (#62). The
+ * query is the bare library AST (no filters yet) and the sort is the trash
+ * default; the key stays under the trash-list prefix so restore/empty
+ * invalidations refresh it. #63 adds the query schema.
+ */
+export function trashSearchQueryOptions(limit: number, offset: number) {
+	const query = buildQueryAST(parseLibrarySearch({})) as Record<
+		string,
+		unknown
+	>;
 	return queryOptions({
-		queryKey: ['trash.list', limit, offset] as const,
-		queryFn: async (): Promise<TrashListResponse> => {
-			const { data } = await listTrashEndpointTrashGet({
-				query: { limit, offset },
+		queryKey: ['trash.list', 'page', query, limit, offset] as const,
+		queryFn: async (): Promise<TrashSearchResponse> => {
+			const { data } = await searchTrashEndpointTrashSearchPost({
+				body: { limit, offset, query, sort: 'deleted_desc' },
 				throwOnError: true,
 			});
 			if (!data) {
