@@ -24,6 +24,7 @@ import {
 import { AppShell } from '@/components/shell/app-shell';
 import { LibrarySidebar } from '@/components/shell/sidebar';
 import { LibraryTopbar } from '@/components/shell/topbar';
+import { useSidebarMode } from '@/components/shell/use-sidebar-mode';
 import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -121,6 +122,12 @@ function LibraryPage() {
 	);
 	const [captions, setCaptions] = useStoredFlag(GALLERY_CAPTIONS_KEY, true);
 	const inspectorMode = useInspectorMode();
+	const sidebarMode = useSidebarMode();
+	// A drawer belongs to one layout and one location: a resize into the
+	// panel or any navigation closes it, so it cannot reappear stale.
+	const drawerScope = `${sidebarMode}:${location.href}`;
+	const [drawer, setDrawer] = useState({ open: false, scope: drawerScope });
+	const drawerOpen = drawer.open;
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const [importOpen, setImportOpen] = useState(false);
 
@@ -574,10 +581,32 @@ function LibraryPage() {
 		search,
 	};
 
-	/** Sidebar toggle: 260 px expanded ↔ 64 px rail, persisted locally. */
+	/**
+	 * Sidebar toggle: below 768 it opens/closes the navigation drawer;
+	 * from 768 up it flips the 260 px panel ↔ 64 px rail, persisted
+	 * locally.
+	 */
 	const onToggleSidebar = useCallback(() => {
+		if (sidebarMode === 'drawer') {
+			setDrawer((current) => ({ ...current, open: !current.open }));
+			return;
+		}
 		setSidebarCollapsed((current) => !current);
-	}, [setSidebarCollapsed]);
+	}, [setSidebarCollapsed, sidebarMode]);
+
+	/** Close the drawer: Esc, backdrop, its close control, navigation. */
+	const onCloseDrawer = useCallback(() => {
+		setDrawer((current) => ({ ...current, open: false }));
+	}, []);
+
+	useEffect(() => {
+		// Bail out (same state object) so a closed drawer costs no re-render.
+		setDrawer((current) =>
+			current.scope === drawerScope && !current.open
+				? current
+				: { open: false, scope: drawerScope }
+		);
+	}, [drawerScope]);
 
 	/**
 	 * Inspector toggle: docked collapse at ≥1280, the URL-backed sheet
@@ -599,8 +628,11 @@ function LibraryPage() {
 					counts={counts}
 					density={density}
 					folders={folders.data ?? []}
+					mode={sidebarMode}
+					onClose={onCloseDrawer}
 					onDensityChange={onDensityChange}
 					onLogout={onLogout}
+					open={drawerOpen}
 					search={search}
 					smartFolder={smartFolder}
 					tags={tags.data ?? []}
@@ -625,6 +657,8 @@ function LibraryPage() {
 					qInput={qInput}
 					search={search}
 					searchInputRef={searchInputRef}
+					sidebarMode={sidebarMode}
+					sidebarOpen={drawerOpen}
 					viewLabel={libraryViewLabel(search, folders.data ?? [])}
 				/>
 			}

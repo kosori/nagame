@@ -19,6 +19,21 @@ export const SIDEBAR_COLLAPSED_KEY = 'nagame.sidebar-collapsed';
 export const INSPECTOR_COLLAPSED_KEY = 'nagame.inspector-collapsed';
 export const GALLERY_CAPTIONS_KEY = 'nagame.gallery-captions';
 
+/** Sidebar presentation: an off-canvas drawer below 768, a panel above it. */
+export type SidebarMode = 'drawer' | 'panel';
+
+/** 768 px is the CSS `md` breakpoint the shell's utilities use. */
+export const SIDEBAR_DRAWER_BREAKPOINT = 768;
+
+/**
+ * Sidebar mode for a viewport width (#65): below 768 the sidebar is an
+ * off-canvas drawer (never a rail), from 768 up it is the panel that the
+ * persisted collapse flag turns into the 64 px rail.
+ */
+export function sidebarModeForWidth(width: number): SidebarMode {
+	return width < SIDEBAR_DRAWER_BREAKPOINT ? 'drawer' : 'panel';
+}
+
 /** Stored boolean flag; a missing, unreadable or malformed value reads the fallback. */
 export function readStoredFlag(key: string, fallback = false): boolean {
 	if (typeof window === 'undefined') {

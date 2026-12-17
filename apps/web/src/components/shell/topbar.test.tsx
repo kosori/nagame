@@ -62,6 +62,8 @@ function baseProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
 		qInput: '',
 		search: parseLibrarySearch({}),
 		searchInputRef: { current: null },
+		sidebarMode: 'panel',
+		sidebarOpen: false,
 		viewLabel: 'All items',
 		...overrides,
 	};
@@ -263,6 +265,27 @@ describe('LibraryTopbar toggles and Import (#56)', () => {
 		expect(toggle?.getAttribute('aria-controls')).toBe('library-sidebar');
 		click(toggle);
 		expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+	});
+
+	it('below 768 the toggle opens the navigation drawer (#65)', async () => {
+		const onToggleSidebar = vi.fn();
+		const closed = await mountTopbar({
+			onToggleSidebar,
+			sidebarMode: 'drawer',
+		});
+		const open = byName(closed.container, 'Open navigation');
+		expect(open?.getAttribute('aria-expanded')).toBe('false');
+		click(open);
+		expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+
+		const opened = await mountTopbar({
+			onToggleSidebar,
+			sidebarMode: 'drawer',
+			sidebarOpen: true,
+		});
+		const close = byName(opened.container, 'Close navigation');
+		expect(close?.getAttribute('aria-expanded')).toBe('true');
+		expect(close?.getAttribute('aria-controls')).toBe('library-sidebar');
 	});
 
 	it('docked inspector toggle hides and shows the 296px pane', async () => {

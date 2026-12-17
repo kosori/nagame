@@ -33,6 +33,8 @@ export const en = {
 		collapseFolder: 'Hide subfolders of',
 		collapseSidebar: 'Collapse sidebar',
 		expandSidebar: 'Expand sidebar',
+		closeSidebar: 'Close navigation',
+		openSidebar: 'Open navigation',
 		account: 'Account',
 	},
 	firstRun: {
