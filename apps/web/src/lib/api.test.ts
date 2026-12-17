@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import type { JobsStatusResponse } from '@nagame/api-client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { jobsStatusQueryOptions, thumbTierForSize } from './api';
+import {
+	facetsQueryOptions,
+	jobsStatusQueryOptions,
+	thumbTierForSize,
+	untaggedCountQueryOptions,
+} from './api';
+import type { QueryAST } from './search-params';
+import { parseLibrarySearch } from './search-params';
 
 type FakeQuery = {
 	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
@@ -84,6 +91,34 @@ describe('jobsStatusQueryOptions polling (#38)', () => {
 		expect(poll(query, fn, payload({ running: 1 }), 1000)).toBe(false);
 		setVisibility('visible');
 		expect(poll(query, fn, payload({ running: 1 }), 2000)).toBe(2000);
+	});
+});
+
+describe('smart-view query options (#57)', () => {
+	it('facets key carries the Smart view conditions and the gate', () => {
+		const options = facetsQueryOptions(
+			parseLibrarySearch({ view: 'untagged' }),
+			{ tagNames: ['sun'] },
+			false
+		);
+		const ast = options.queryKey[1] as QueryAST;
+		expect(ast.all).toEqual([{ field: 'tags', op: 'lacks', value: ['sun'] }]);
+		expect(options.enabled).toBe(false);
+		expect(
+			facetsQueryOptions(parseLibrarySearch({ view: 'untagged' }), {
+				tagNames: ['sun'],
+			}).queryKey
+		).not.toEqual(facetsQueryOptions(parseLibrarySearch({})).queryKey);
+	});
+
+	it('Untagged count is enabled only once tag names exist', () => {
+		expect(untaggedCountQueryOptions([]).enabled).toBe(false);
+		const options = untaggedCountQueryOptions(['sun', 'cabin']);
+		expect(options.enabled).toBe(true);
+		const ast = options.queryKey[1] as QueryAST;
+		expect(ast.all).toEqual([
+			{ field: 'tags', op: 'lacks', value: ['cabin', 'sun'] },
+		]);
 	});
 });
 
