@@ -142,6 +142,7 @@ export const en = {
 		dims: (w: number, h: number) => `${w} × ${h}`,
 		downloadOriginal: 'Download original',
 		quickLookHint: 'Press Space for QuickLook',
+		aiState: 'AI state',
 		scrubLabel: 'Scrub video preview',
 		unsupportedPreview:
 			'No preview for this file type — download the original.',
@@ -296,7 +297,6 @@ export const en = {
 	jobsPage: {
 		title: 'Jobs',
 		back: 'Back to library',
-		body: 'Live lane counts from the jobs API. The AI lane (embeddings/OCR) lands in v1.5 — until then its rows stays honest: queued work, counts, and per-Item AI state as they exist.',
 		loading: 'Loading jobs…',
 		loadError: 'Could not load jobs. Check the connection and retry.',
 		retry: 'Retry',
