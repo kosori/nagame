@@ -5,6 +5,8 @@ import { DEFAULT_LIBRARY_SEARCH, parseLibrarySearch } from './search-params';
 import {
 	activeConstraintCount,
 	INSPECTOR_COLLAPSED_KEY,
+	inspectorOpen,
+	inspectorStatsEnabled,
 	librarySidebarCounts,
 	libraryViewLabel,
 	readStoredFlag,
@@ -148,6 +150,58 @@ describe('librarySidebarCounts (#57)', () => {
 		expect(counts.untagged).toBeUndefined();
 		expect(counts.folderById.size).toBe(0);
 		expect(counts.tagByName.size).toBe(0);
+	});
+});
+
+describe('inspector visibility (#59)', () => {
+	it('opens the docked pane unless collapsed, with or without a URL tab', () => {
+		expect(inspectorOpen({ mode: 'docked', collapsed: false })).toBe(true);
+		expect(
+			inspectorOpen({ mode: 'docked', collapsed: false, tab: 'filter' })
+		).toBe(true);
+		expect(inspectorOpen({ mode: 'docked', collapsed: true })).toBe(false);
+	});
+
+	it('opens a sheet only when the URL tab is present', () => {
+		expect(inspectorOpen({ mode: 'sheet', collapsed: false })).toBe(false);
+		expect(
+			inspectorOpen({ mode: 'sheet', collapsed: false, tab: 'properties' })
+		).toBe(true);
+		expect(
+			inspectorOpen({ mode: 'route', collapsed: false, tab: 'filter' })
+		).toBe(true);
+	});
+
+	it('does not auto-open a sheet when a docked pane was collapsed', () => {
+		// A resize keeps the local collapse flag; it must keep suppressing
+		// the sheet until an explicit open clears it.
+		expect(
+			inspectorOpen({ mode: 'sheet', collapsed: true, tab: 'filter' })
+		).toBe(false);
+		expect(
+			inspectorOpen({ mode: 'route', collapsed: true, tab: 'properties' })
+		).toBe(false);
+	});
+});
+
+describe('inspector stats visibility (#59)', () => {
+	const base = {
+		mode: 'docked' as const,
+		collapsed: false,
+		hasSelection: false,
+		tab: 'properties' as const,
+	};
+
+	it('fetches only for a visible, expanded, empty docked Properties pane', () => {
+		expect(inspectorStatsEnabled(base)).toBe(true);
+	});
+
+	it('is off while collapsed, selected, filtered away or below docked width', () => {
+		expect(inspectorStatsEnabled({ ...base, collapsed: true })).toBe(false);
+		expect(inspectorStatsEnabled({ ...base, hasSelection: true })).toBe(false);
+		expect(inspectorStatsEnabled({ ...base, tab: 'filter' })).toBe(false);
+		expect(inspectorStatsEnabled({ ...base, mode: 'sheet' })).toBe(false);
+		expect(inspectorStatsEnabled({ ...base, mode: 'route' })).toBe(false);
 	});
 });
 
