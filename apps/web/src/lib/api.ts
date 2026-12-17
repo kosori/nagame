@@ -596,26 +596,60 @@ export function itemAiStateQueryOptions(itemId: string) {
 	});
 }
 
+/** Upload-byte progress for one in-flight file (#15, #60). */
+export type UploadProgress = { loaded: number; total: number };
+
+/** A rejected import upload carrying the API's status and error detail. */
+export class ImportUploadError extends Error {
+	readonly status: number;
+	readonly detail: string;
+
+	constructor(status: number, detail: string) {
+		super(detail || `import failed (${status})`);
+		this.name = 'ImportUploadError';
+		this.status = status;
+		this.detail = detail;
+	}
+}
+
+/** API error `detail` from a failed upload body ('' when unreadable). */
+function uploadErrorDetail(responseText: string): string {
+	try {
+		const body = JSON.parse(responseText) as { detail?: unknown };
+		return typeof body.detail === 'string' ? body.detail : '';
+	} catch {
+		return '';
+	}
+}
+
 /**
- * Upload one file with XHR progress (#15 import page): POSTs multipart
- * to /imports/upload (or /imports/zip for archives) with the CSRF
- * double-submit header; progress is upload-byte progress (the API is
- * single-request per file, so server-side progress does not exist).
+ * Upload one file with XHR progress (#15 import page, #60 Import dialog):
+ * POSTs multipart to /imports/upload (or /imports/zip for archives) with
+ * the CSRF double-submit header and the Save-to Folder path as a form
+ * field. Progress is upload-byte progress (the API is single-request per
+ * file, so server-side progress does not exist).
  */
 export function uploadFileWithProgress(
 	file: File,
-	endpoint: '/imports/upload' | '/imports/zip',
-	onProgress: (fraction: number) => void
+	options: {
+		endpoint: '/imports/upload' | '/imports/zip';
+		folder?: string | null;
+		onProgress?: (progress: UploadProgress) => void;
+	}
 ): Promise<ImportResponse> {
+	const { endpoint, folder, onProgress } = options;
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
 		const form = new FormData();
 		form.append('file', file);
+		if (folder) {
+			form.append('folder', folder);
+		}
 		xhr.open('POST', endpoint);
 		xhr.setRequestHeader('X-CSRF-Token', csrfTokenFromCookie());
 		xhr.upload.onprogress = (event) => {
 			if (event.lengthComputable && event.total > 0) {
-				onProgress(event.loaded / event.total);
+				onProgress?.({ loaded: event.loaded, total: event.total });
 			}
 		};
 		xhr.onload = () => {
@@ -623,14 +657,16 @@ export function uploadFileWithProgress(
 				try {
 					resolve(JSON.parse(xhr.responseText) as ImportResponse);
 				} catch {
-					reject(new Error('import failed'));
+					reject(new ImportUploadError(xhr.status, ''));
 				}
 			} else {
-				reject(new Error(`import failed (${xhr.status})`));
+				reject(
+					new ImportUploadError(xhr.status, uploadErrorDetail(xhr.responseText))
+				);
 			}
 		};
 		xhr.onerror = () => {
-			reject(new Error('import failed'));
+			reject(new ImportUploadError(0, ''));
 		};
 		xhr.send(form);
 	});

@@ -42,6 +42,7 @@ function baseProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
 		inspectorMode: 'docked',
 		inspectorOpen: false,
 		onClearFilters: () => undefined,
+		onImport: () => undefined,
 		onQChange: () => undefined,
 		onSortSelect: () => undefined,
 		onToggleCaptions: () => undefined,
@@ -284,8 +285,13 @@ describe('LibraryTopbar toggles and Import (#56)', () => {
 		expect(open?.getAttribute('aria-pressed')).toBe('false');
 	});
 
-	it('links Import to the deep-linkable page', async () => {
-		const { container } = await mountTopbar();
-		expect(byName(container, 'Import')?.getAttribute('href')).toBe('/import');
+	it('opens the import dialog from the topbar', async () => {
+		const onImport = vi.fn();
+		const { container } = await mountTopbar({ onImport });
+		const trigger = byName(container, 'Import');
+		expect(trigger?.tagName).toBe('BUTTON');
+		expect(trigger?.getAttribute('aria-haspopup')).toBe('dialog');
+		click(trigger);
+		expect(onImport).toHaveBeenCalledTimes(1);
 	});
 });

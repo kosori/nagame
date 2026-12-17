@@ -13,6 +13,7 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { ImportDialog } from '@/components/import/import-dialog';
 import {
 	InspectorEmptyPanel,
 	InspectorHost,
@@ -121,6 +122,7 @@ function LibraryPage() {
 	const [captions, setCaptions] = useStoredFlag(GALLERY_CAPTIONS_KEY, true);
 	const inspectorMode = useInspectorMode();
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const [importOpen, setImportOpen] = useState(false);
 
 	const me = useQuery(meQueryOptions());
 	const folders = useQuery(foldersQueryOptions());
@@ -311,6 +313,11 @@ function LibraryPage() {
 		},
 		[applySearch]
 	);
+
+	/** Import in place (#60): the dialog owns the shared form, not a page trip. */
+	const onImport = useCallback(() => {
+		setImportOpen(true);
+	}, []);
 
 	const onDateChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -609,6 +616,7 @@ function LibraryPage() {
 					inspectorMode={inspectorMode}
 					inspectorOpen={inspectorOpen}
 					onClearFilters={clearFilters}
+					onImport={onImport}
 					onQChange={onQChange}
 					onSortSelect={onSortSelect}
 					onToggleCaptions={setCaptions}
@@ -622,6 +630,11 @@ function LibraryPage() {
 			}
 		>
 			<div className='flex min-w-0 flex-1 flex-col'>
+				<ImportDialog
+					folders={folders.data ?? []}
+					onOpenChange={setImportOpen}
+					open={importOpen}
+				/>
 				<div className='flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2'>
 					<span aria-live='polite' className='text-meta text-muted-foreground'>
 						{jumpPending
