@@ -5,7 +5,8 @@ import type {
 	TagResponse,
 } from '@nagame/api-client';
 import { en } from './en';
-import type { LibrarySearch } from './search-params';
+import type { InspectorMode } from './inspector';
+import type { LibraryInspectorTab, LibrarySearch } from './search-params';
 
 /**
  * Shell view state (three-pane app chrome): the pure pieces behind the
@@ -64,6 +65,42 @@ export function writeStoredFlag(key: string, value: boolean): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * One visibility rule (#59): the inspector is open when a tab is present
+ * and it is not collapsed. Docked always has a mounted Properties|Filter
+ * pane, so only the sheet needs the URL tab as its explicit open signal;
+ * a leftover docked collapse keeps a resized sheet shut until the user
+ * opens it (which clears the collapse).
+ */
+export function inspectorOpen(input: {
+	mode: InspectorMode;
+	tab?: LibraryInspectorTab;
+	collapsed: boolean;
+}): boolean {
+	if (input.collapsed) {
+		return false;
+	}
+	return input.mode === 'docked' || Boolean(input.tab);
+}
+
+/**
+ * Empty-Properties stats fetch gate (#59): only the visible docked
+ * Properties pane with nothing selected needs the four cheap counts.
+ */
+export function inspectorStatsEnabled(input: {
+	mode: InspectorMode;
+	tab?: LibraryInspectorTab;
+	collapsed: boolean;
+	hasSelection: boolean;
+}): boolean {
+	return (
+		input.mode === 'docked' &&
+		!input.collapsed &&
+		!input.hasSelection &&
+		input.tab === 'properties'
+	);
 }
 
 /**

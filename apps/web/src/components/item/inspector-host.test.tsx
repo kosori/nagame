@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ type Harness = {
 		open?: boolean;
 		onClose?: () => void;
 		collapsed?: boolean;
+		status?: React.ReactNode;
 	}) => void;
 	unmount: () => void;
 };
@@ -31,7 +33,8 @@ function mountSheet(onClose: () => void): Harness {
 		mode: InspectorMode,
 		open: boolean,
 		close: () => void,
-		collapsed = false
+		collapsed = false,
+		status?: React.ReactNode
 	) =>
 		act(() => {
 			root.render(
@@ -42,6 +45,7 @@ function mountSheet(onClose: () => void): Harness {
 						mode={mode}
 						onClose={close}
 						open={open}
+						status={status}
 					>
 						<button type='button'>child one</button>
 						<button type='button'>child two</button>
@@ -60,8 +64,9 @@ function mountSheet(onClose: () => void): Harness {
 			open = true,
 			onClose: close = onClose,
 			collapsed = false,
+			status,
 		}) => {
-			render(mode, open, close, collapsed);
+			render(mode, open, close, collapsed, status);
 		},
 		unmount: () => {
 			act(() => {
@@ -190,6 +195,32 @@ describe('InspectorHost sheet Tab trap (#25)', () => {
 		const event = press('Tab');
 		expect(event.defaultPrevented).toBe(true);
 		expect(document.activeElement).toBe(buttons.at(0));
+	});
+});
+
+describe('InspectorHost shell status (#59)', () => {
+	it('renders jump status in the docked shell before the panels', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({
+			mode: 'docked',
+			status: <p data-status='jump'>Jumping…</p>,
+		});
+		const aside = container.querySelector('aside');
+		const status = aside?.querySelector('[data-status="jump"]');
+		expect(status).not.toBeNull();
+		expect(status?.nextElementSibling).not.toBeNull();
+	});
+
+	it('renders jump status in the sheet shell so tab switches cannot swallow it', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({
+			mode: 'sheet',
+			status: <p data-status='jump'>No item on or after that date.</p>,
+		});
+		const dialog = container.querySelector('[role="dialog"]');
+		expect(
+			dialog?.querySelector('[data-status="jump"]')?.textContent
+		).toContain('No item on or after that date.');
 	});
 });
 

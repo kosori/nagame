@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
 	facetsQueryOptions,
 	jobsStatusQueryOptions,
+	libraryCountQueryOptions,
 	thumbTierForSize,
 	untaggedCountQueryOptions,
 } from './api';
@@ -115,10 +116,35 @@ describe('smart-view query options (#57)', () => {
 		expect(untaggedCountQueryOptions([]).enabled).toBe(false);
 		const options = untaggedCountQueryOptions(['sun', 'cabin']);
 		expect(options.enabled).toBe(true);
-		const ast = options.queryKey[1] as QueryAST;
+		const ast = options.queryKey[2] as QueryAST;
 		expect(ast.all).toEqual([
 			{ field: 'tags', op: 'lacks', value: ['cabin', 'sun'] },
 		]);
+	});
+});
+
+describe('empty-inspector stats counts (#59)', () => {
+	it('keys every count under the items-list prefix for invalidation', () => {
+		expect(libraryCountQueryOptions(parseLibrarySearch({})).queryKey[0]).toBe(
+			'items.list'
+		);
+		expect(untaggedCountQueryOptions(['sun']).queryKey[0]).toBe('items.list');
+	});
+
+	it('Items counts the unfiltered library with an empty AST', () => {
+		const options = libraryCountQueryOptions(parseLibrarySearch({}));
+		expect((options.queryKey[2] as QueryAST).all).toEqual([]);
+	});
+
+	it('Favorites counts favorite-is-true with its own query', () => {
+		const items = libraryCountQueryOptions(parseLibrarySearch({}));
+		const favorites = libraryCountQueryOptions(
+			parseLibrarySearch({ favorite: 'yes' })
+		);
+		expect((favorites.queryKey[2] as QueryAST).all).toEqual([
+			{ field: 'favorite', op: 'is', value: true },
+		]);
+		expect(favorites.queryKey).not.toEqual(items.queryKey);
 	});
 });
 

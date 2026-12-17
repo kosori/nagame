@@ -13,6 +13,7 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { LibrarySurfaceState } from '@/components/gallery/library-surface-state';
 import { ImportDialog } from '@/components/import/import-dialog';
 import {
 	InspectorEmptyPanel,
@@ -47,7 +48,6 @@ import {
 	pageUntilJumpTarget,
 	resolveJumpTarget,
 } from '@/lib/jump-to-date';
-import { CAPTION_BAND } from '@/lib/justified';
 import type {
 	LibraryInspectorTab,
 	LibrarySearch,
@@ -68,10 +68,13 @@ import {
 import {
 	GALLERY_CAPTIONS_KEY,
 	INSPECTOR_COLLAPSED_KEY,
+	inspectorOpen,
+	inspectorStatsEnabled,
 	librarySidebarCounts,
 	libraryViewLabel,
 	SIDEBAR_COLLAPSED_KEY,
 } from '@/lib/shell';
+import { classifySurfaceState } from '@/lib/surface-state';
 
 const DEBOUNCE_MS = 250;
 const DEFAULT_DENSITY = 180;
@@ -200,9 +203,15 @@ function LibraryPage() {
 		return next;
 	}, [selectedIds, search.selectedItem]);
 	const inspectorTab = search.inspectorTab ?? 'properties';
-	// Presence of inspectorTab is the sheet-open signal below 1280
-	// (docked mode stores the tab and ignores presence). Raw pass-through.
-	const inspectorOpen = Boolean(search.inspectorTab);
+	// One visibility rule (#59): URL tab present AND not collapsed. The
+	// docked pane always carries a mounted tab; below 1280 the URL tab is
+	// the explicit open signal, and a stale docked collapse keeps a
+	// resized sheet shut until the user opens it.
+	const inspectorPaneOpen = inspectorOpen({
+		mode: inspectorMode,
+		tab: search.inspectorTab,
+		collapsed: inspectorCollapsed,
+	});
 	// A selection is never invisible: selecting an Item reopens a collapsed
 	// docked inspector without touching the tab.
 	const hasSelection = effectiveSelectedIds.size > 0;
@@ -211,6 +220,12 @@ function LibraryPage() {
 			setInspectorCollapsed(false);
 		}
 	}, [hasSelection, setInspectorCollapsed]);
+	const statsEnabled = inspectorStatsEnabled({
+		mode: inspectorMode,
+		tab: inspectorTab,
+		collapsed: inspectorCollapsed,
+		hasSelection,
+	});
 	const { smartFolder } = rawSearch;
 	// Deep-link/reload: a selectedItem outside the loaded pages is fetched
 	// by id (existing detail query) so the inspector still populates.
@@ -236,6 +251,7 @@ function LibraryPage() {
 	);
 	const total = loadedPages?.[0]?.total;
 	const isLoadingResults: boolean = results.isPending;
+	const isErrorResults: boolean = results.isError;
 
 	// Keep the input in sync when the URL changes elsewhere (chips, reload).
 	useEffect(() => {
@@ -530,10 +546,14 @@ function LibraryPage() {
 		applySearch(clearSelectionPatch());
 	}, [applySearch]);
 
-	/** Open the inspector sheet (push); tab presence is the open signal. */
+	/**
+	 * Open the inspector sheet (push): write the tab and clear any stale
+	 * docked collapse so the sheet actually mounts.
+	 */
 	const onOpenInspector = useCallback(() => {
+		setInspectorCollapsed(false);
 		applySearch({ inspectorTab: search.inspectorTab ?? 'properties' });
-	}, [applySearch, search.inspectorTab]);
+	}, [applySearch, search.inspectorTab, setInspectorCollapsed]);
 
 	/** Close the inspector (push): drop the tab param, keep selection. */
 	const onCloseInspector = useCallback(() => {
@@ -543,9 +563,10 @@ function LibraryPage() {
 	/** Tab switch: replace, so tabbing never spams history (#34). */
 	const onTabChange = useCallback(
 		(tab: LibraryInspectorTab) => {
+			setInspectorCollapsed(false);
 			applySearch({ inspectorTab: tab }, true);
 		},
-		[applySearch]
+		[applySearch, setInspectorCollapsed]
 	);
 
 	/** Dismiss the SmartFolder notice: replace the raw param away. */
@@ -568,6 +589,16 @@ function LibraryPage() {
 		!search.shape &&
 		search.favorite === undefined &&
 		!search.ext;
+	// The surface state is classified from the unfiltered library total
+	// (libraryFacets), never the inspector stats: stats are gated off below
+	// 1280 and whenever a selection exists (#61).
+	const surface = classifySurfaceState({
+		status: isLoadingResults ? 'pending' : isErrorResults ? 'error' : 'success',
+		total,
+		unfilteredTotal: libraryFacets.data?.total,
+		filtered,
+		folderOnly: Boolean(folderOnly),
+	});
 
 	const filterControls = {
 		facets: facets.data,
@@ -580,6 +611,25 @@ function LibraryPage() {
 		onToggleTag,
 		search,
 	};
+
+	/**
+	 * Jump status and notices live in the inspector shell, outside the tab
+	 * panels (#59), so switching tabs or repacking the grid cannot swallow
+	 * them mid-jump.
+	 */
+	const jumpStatus =
+		jumpPending || jumpNotice ? (
+			<div aria-live='polite' className='flex flex-col gap-1'>
+				{jumpPending ? (
+					<p className='text-meta text-muted-foreground'>{en.search.jumping}</p>
+				) : null}
+				{jumpNotice ? (
+					<p className='rounded-chip border-border text-meta border px-2 py-0.5'>
+						{jumpNotice}
+					</p>
+				) : null}
+			</div>
+		) : null;
 
 	/**
 	 * Sidebar toggle: below 768 it opens/closes the navigation drawer;
@@ -609,16 +659,26 @@ function LibraryPage() {
 	}, [drawerScope]);
 
 	/**
-	 * Inspector toggle: docked collapse at ≥1280, the URL-backed sheet
-	 * open below it (presence of `inspectorTab` stays the open signal).
+	 * Inspector toggle: docked collapse at ≥1280; below it the URL-backed
+	 * sheet opens explicitly (clearing collapse) and closes again.
 	 */
 	const onToggleInspector = useCallback(() => {
 		if (inspectorMode === 'docked') {
 			setInspectorCollapsed((current) => !current);
 			return;
 		}
+		if (inspectorPaneOpen) {
+			onCloseInspector();
+			return;
+		}
 		onOpenInspector();
-	}, [inspectorMode, onOpenInspector, setInspectorCollapsed]);
+	}, [
+		inspectorMode,
+		inspectorPaneOpen,
+		onCloseInspector,
+		onOpenInspector,
+		setInspectorCollapsed,
+	]);
 
 	return (
 		<AppShell
@@ -646,7 +706,7 @@ function LibraryPage() {
 					filters={filterControls}
 					inspectorCollapsed={inspectorCollapsed}
 					inspectorMode={inspectorMode}
-					inspectorOpen={inspectorOpen}
+					inspectorOpen={inspectorPaneOpen}
 					onClearFilters={clearFilters}
 					onImport={onImport}
 					onQChange={onQChange}
@@ -671,19 +731,12 @@ function LibraryPage() {
 				/>
 				<div className='flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2'>
 					<span aria-live='polite' className='text-meta text-muted-foreground'>
-						{jumpPending
-							? en.search.jumping
-							: isLoadingResults
-								? en.gallery.loading
-								: total === undefined
-									? ''
-									: en.search.results(total)}
+						{isLoadingResults
+							? en.gallery.loading
+							: total === undefined
+								? ''
+								: en.search.results(total)}
 					</span>
-					{jumpNotice ? (
-						<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
-							{jumpNotice}
-						</span>
-					) : null}
 					{smartFolder ? (
 						<>
 							<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
@@ -701,75 +754,7 @@ function LibraryPage() {
 					) : null}
 				</div>
 
-				{isLoadingResults ? (
-					<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
-						{Array.from({ length: 12 }, (_, index) => (
-							<div key={index}>
-								<Skeleton
-									className='rounded-tile'
-									style={{ height: density }}
-								/>
-								{captions ? (
-									<Skeleton style={{ height: CAPTION_BAND }} />
-								) : null}
-							</div>
-						))}
-					</div>
-				) : results.isError ? (
-					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-						<p className='text-sm'>{en.gallery.loadError}</p>
-						<Button onClick={onRetry} type='button' variant='outline'>
-							{en.gallery.retry}
-						</Button>
-					</div>
-				) : items.length === 0 ? (
-					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-						{filtered ? (
-							folderOnly ? (
-								<>
-									<h1 className='text-base font-semibold'>
-										{en.gallery.emptyFolderTitle}
-									</h1>
-									<p className='text-muted-foreground max-w-prose text-sm'>
-										{en.gallery.emptyFolderBody}
-									</p>
-									<Button
-										onClick={onClearFolder}
-										type='button'
-										variant='outline'
-									>
-										{en.gallery.emptyFolderShowAll}
-									</Button>
-								</>
-							) : (
-								<>
-									<h1 className='text-base font-semibold'>
-										{en.gallery.zeroResultsTitle}
-									</h1>
-									<p className='text-muted-foreground max-w-prose text-sm'>
-										{en.gallery.zeroResultsBody}
-									</p>
-									<Button
-										onClick={clearFilters}
-										type='button'
-										variant='outline'
-									>
-										{en.gallery.zeroResultsClear}
-									</Button>
-								</>
-							)
-						) : (
-							<>
-								<h1 className='text-base font-semibold'>
-									{en.gallery.emptyLibraryTitle}
-								</h1>
-								<p className='text-muted-foreground max-w-prose text-sm'>
-									{en.gallery.emptyLibraryBody}
-								</p>
-							</>
-						)}
-					</div>
-				) : (
+				{surface === 'gallery' ? (
 					<JustifiedGallery
 						captions={captions}
 						focusItemId={focusItemIdFromState}
@@ -783,6 +768,16 @@ function LibraryPage() {
 						scrollToItemId={jumpTargetId}
 						selectedIds={effectiveSelectedIds}
 						targetRowHeight={density}
+					/>
+				) : (
+					<LibrarySurfaceState
+						captions={captions}
+						density={density}
+						onClearFilters={clearFilters}
+						onClearFolder={onClearFolder}
+						onImport={onImport}
+						onRetry={onRetry}
+						state={surface}
 					/>
 				)}
 				{filtered && items.length > 0 ? (
@@ -807,7 +802,8 @@ function LibraryPage() {
 				collapsed={inspectorCollapsed}
 				mode={inspectorMode}
 				onClose={onCloseInspector}
-				open={inspectorOpen}
+				open={inspectorPaneOpen}
+				status={jumpStatus}
 			>
 				<InspectorTabs
 					filter={
@@ -840,6 +836,8 @@ function LibraryPage() {
 								jumpPending={jumpPending}
 								onDateChange={onDateChange}
 								onJump={onJumpClick}
+								statsEnabled={statsEnabled}
+								tagNames={tagNames}
 							/>
 						)
 					}
