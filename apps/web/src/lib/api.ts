@@ -212,17 +212,20 @@ export function facetsQueryOptions(
 }
 
 /**
- * Library-scoped Untagged count (#57): Items that carry no tag, i.e. a
- * search with `tags lacks` over every known tag name. Disabled when the
- * registry is empty (every Item is untagged, so the caller reuses the
- * unfiltered total).
+ * Limit-1 total for one library query (#59 stats cards). The key lives
+ * under the items-list prefix so the existing list invalidations (save,
+ * trash, import, live search) refresh it without a new invalidation
+ * surface; sort never changes a count, so it stays out of the key.
  */
-export function untaggedCountQueryOptions(tagNames: readonly string[]) {
-	const search = parseLibrarySearch({ view: 'untagged' });
-	const query = buildQueryAST(search, { tagNames }) as Record<string, unknown>;
+export function libraryCountQueryOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
+	const query = buildQueryAST(search, smart) as Record<string, unknown>;
 	return queryOptions({
-		queryKey: ['items.count.untagged', query] as const,
-		enabled: tagNames.length > 0,
+		queryKey: ['items.list', 'count', query] as const,
+		enabled,
 		queryFn: async (): Promise<number> => {
 			const { data } = await searchItemsEndpointSearchPost({
 				body: {
@@ -234,11 +237,22 @@ export function untaggedCountQueryOptions(tagNames: readonly string[]) {
 				throwOnError: true,
 			});
 			if (!data) {
-				throw new Error('untagged count failed');
+				throw new Error('count failed');
 			}
 			return data.total;
 		},
 	});
+}
+
+/**
+ * Library-scoped Untagged count (#57): Items that carry no tag, i.e. a
+ * search with `tags lacks` over every known tag name. Disabled when the
+ * registry is empty (every Item is untagged, so the caller reuses the
+ * unfiltered total).
+ */
+export function untaggedCountQueryOptions(tagNames: readonly string[]) {
+	const search = parseLibrarySearch({ view: 'untagged' });
+	return libraryCountQueryOptions(search, { tagNames }, tagNames.length > 0);
 }
 
 /** Folder list (id/name/path) for jump-to-Folder navigation. */

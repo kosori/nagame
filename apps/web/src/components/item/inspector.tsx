@@ -8,9 +8,11 @@ import {
 	bulkTrashItems,
 	bulkUpdateItems,
 	foldersQueryOptions,
+	libraryCountQueryOptions,
 	patchItem,
 	tagsQueryOptions,
 	trashItem,
+	untaggedCountQueryOptions,
 } from '@/lib/api';
 import { en } from '@/lib/en';
 import { wrapTabWithin } from '@/lib/focus-trap';
@@ -26,7 +28,18 @@ import {
 	technicalRows,
 } from '@/lib/inspector';
 import type { LibraryInspectorTab } from '@/lib/search-params';
+import {
+	LIBRARY_INSPECTOR_TABS,
+	parseLibrarySearch,
+} from '@/lib/search-params';
 import { cn } from '@/lib/utils';
+
+const LIBRARY_TABS = LIBRARY_INSPECTOR_TABS;
+
+/** Unfiltered library AST for the empty-inspector Items stat (#59). */
+const LIBRARY_COUNTS_SEARCH = parseLibrarySearch({});
+/** Favorite-is-true AST for the empty-inspector Favorites stat (#59). */
+const FAVORITE_COUNTS_SEARCH = parseLibrarySearch({ favorite: 'yes' });
 
 const inputClass =
 	'rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none';
@@ -771,24 +784,178 @@ type EmptyPanelProps = {
 	jumpPending: boolean;
 	onDateChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 	onJump: () => void;
+	/** Counts fetch only while the docked empty Properties pane is visible. */
+	statsEnabled: boolean;
+	/** Known tag names; `undefined` = tag list still unknown, `[]` = none. */
+	tagNames?: readonly string[];
 };
 
+/** Dash shown while a stat is pending, failed or not fetched (#59). */
+const STAT_PENDING = '—';
+
+/** Format one stat, or the dash while pending/failed/disabled. */
+function statValue(
+	enabled: boolean,
+	query: { isPending: boolean; isError: boolean; data: unknown }
+): string {
+	if (
+		!enabled ||
+		query.isPending ||
+		query.isError ||
+		query.data === undefined
+	) {
+		return STAT_PENDING;
+	}
+	return String(query.data);
+}
+
+/** One 2×2 empty-inspector stat card. */
+function StatCard({
+	label,
+	name,
+	value,
+}: {
+	label: string;
+	name: string;
+	value: string;
+}) {
+	return (
+		<div
+			className='rounded-control border-border flex flex-col gap-0.5 border p-2'
+			data-stat={name}
+		>
+			<dt className='text-meta text-muted-foreground'>{label}</dt>
+			<dd className='text-lg font-medium tabular-nums'>{value}</dd>
+		</div>
+	);
+}
+
+/** The seven shortcuts that actually exist in the library gallery (#59). */
+const LIBRARY_SHORTCUTS = [
+	{
+		label: en.inspector.shortcuts.quickLook,
+		keys: en.inspector.shortcuts.quickLookKey,
+	},
+	{
+		label: en.inspector.shortcuts.search,
+		keys: en.inspector.shortcuts.searchKey,
+	},
+	{
+		label: en.inspector.shortcuts.toggleSelect,
+		keys: en.inspector.shortcuts.toggleSelectKey,
+	},
+	{
+		label: en.inspector.shortcuts.moveFocus,
+		keys: en.inspector.shortcuts.moveFocusKey,
+	},
+	{
+		label: en.inspector.shortcuts.rowStartEnd,
+		keys: en.inspector.shortcuts.rowStartEndKey,
+	},
+	{
+		label: en.inspector.shortcuts.jumpRows,
+		keys: en.inspector.shortcuts.jumpRowsKey,
+	},
+	{
+		label: en.inspector.shortcuts.close,
+		keys: en.inspector.shortcuts.closeKey,
+	},
+] as const;
+
 /**
- * Properties panel with nothing selected (#56). The stats/shortcut blocks
- * of #59 land here; the date filter already lives where the metadata does
- * so Added after and Jump to date stay reachable without a selection.
+ * Properties panel with nothing selected (#56/#59): 2×2 library stats
+ * from limit-1 counts plus the Folder list, the seven real shortcuts,
+ * and the date filter where the metadata lives.
  */
 function InspectorEmptyPanel({
 	after,
 	jumpPending,
 	onDateChange,
 	onJump,
+	statsEnabled,
+	tagNames,
 }: EmptyPanelProps) {
+	const itemsCount = useQuery({
+		...libraryCountQueryOptions(LIBRARY_COUNTS_SEARCH),
+		enabled: statsEnabled,
+	});
+	const favoritesCount = useQuery({
+		...libraryCountQueryOptions(FAVORITE_COUNTS_SEARCH),
+		enabled: statsEnabled,
+	});
+	const untaggedCount = useQuery({
+		...untaggedCountQueryOptions(tagNames ?? []),
+		enabled: statsEnabled && (tagNames?.length ?? 0) > 0,
+	});
+	const folders = useQuery({ ...foldersQueryOptions(), enabled: statsEnabled });
+	const untaggedValue =
+		tagNames?.length === 0
+			? statValue(statsEnabled, itemsCount)
+			: statValue(statsEnabled, untaggedCount);
+	const foldersValue =
+		statsEnabled && !folders.isPending && !folders.isError
+			? String(folders.data?.length ?? STAT_PENDING)
+			: STAT_PENDING;
 	return (
 		<div className='flex flex-col gap-4'>
 			<p className='text-muted-foreground text-sm'>
 				{en.inspector.noSelection}
 			</p>
+			<section
+				aria-label={en.inspector.stats.title}
+				className='flex flex-col gap-2'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.stats.title}
+				</h3>
+				<dl className='grid grid-cols-2 gap-2'>
+					<StatCard
+						label={en.inspector.stats.items}
+						name='items'
+						value={statValue(statsEnabled, itemsCount)}
+					/>
+					<StatCard
+						label={en.inspector.stats.folders}
+						name='folders'
+						value={foldersValue}
+					/>
+					<StatCard
+						label={en.inspector.stats.favorites}
+						name='favorites'
+						value={statValue(statsEnabled, favoritesCount)}
+					/>
+					<StatCard
+						label={en.inspector.stats.untagged}
+						name='untagged'
+						value={untaggedValue}
+					/>
+				</dl>
+			</section>
+			<section
+				aria-label={en.inspector.shortcuts.title}
+				className='flex flex-col gap-1'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.shortcuts.title}
+				</h3>
+				<dl className='flex flex-col gap-1'>
+					{LIBRARY_SHORTCUTS.map((shortcut) => (
+						<div
+							className='flex items-center justify-between gap-2'
+							key={shortcut.label}
+						>
+							<dt className='text-meta text-muted-foreground'>
+								{shortcut.label}
+							</dt>
+							<dd>
+								<kbd className='rounded-chip border-border text-meta border px-1.5 py-0.5'>
+									{shortcut.keys}
+								</kbd>
+							</dd>
+						</div>
+					))}
+				</dl>
+			</section>
 			<section
 				aria-label={en.inspector.dateFilter}
 				className='flex flex-col gap-2'
@@ -861,6 +1028,8 @@ type HostProps = {
 	collapsed?: boolean;
 	/** Sheet dialog label; follows the active tab in the gallery. */
 	ariaLabel?: string;
+	/** Jump status/notices: rendered in the shell, outside the tab panels. */
+	status?: React.ReactNode;
 	children: React.ReactNode;
 };
 
@@ -879,6 +1048,7 @@ function InspectorHost({
 	onClose,
 	collapsed = false,
 	ariaLabel,
+	status,
 	children,
 }: HostProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
@@ -922,6 +1092,7 @@ function InspectorHost({
 				aria-label={ariaLabel}
 				className='border-border w-[296px] shrink-0 overflow-y-auto border-l p-4'
 			>
+				{status}
 				{children}
 			</aside>
 		);
@@ -964,6 +1135,7 @@ function InspectorHost({
 						<IconX aria-hidden='true' className='size-4' />
 					</Button>
 				</div>
+				{status}
 				{children}
 			</section>
 		</div>
@@ -988,36 +1160,82 @@ function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
 	const [localTab, setLocalTab] = useState<LibraryInspectorTab>('properties');
 	const activeTab = tab ?? localTab;
 	const baseId = useId().replace(/:/gu, '');
+	const tabRefs = useRef<
+		Partial<Record<LibraryInspectorTab, HTMLButtonElement | null>>
+	>({});
 	const tabId = (value: LibraryInspectorTab) => `${baseId}-${value}-tab`;
 	const panelId = (value: LibraryInspectorTab) => `${baseId}-${value}-panel`;
+	const selectTab = useCallback(
+		(next: LibraryInspectorTab, focus: boolean) => {
+			onTabChange?.(next);
+			if (tab === undefined) {
+				setLocalTab(next);
+			}
+			if (focus) {
+				tabRefs.current[next]?.focus();
+			}
+		},
+		[onTabChange, tab]
+	);
+	const onTabKeyDown = useCallback(
+		(event: React.KeyboardEvent<HTMLButtonElement>) => {
+			const order = LIBRARY_TABS;
+			const index = order.indexOf(activeTab);
+			let nextIndex: number | undefined;
+			if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+				nextIndex = (index + 1) % order.length;
+			} else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+				nextIndex = (index - 1 + order.length) % order.length;
+			} else if (event.key === 'Home') {
+				nextIndex = 0;
+			} else if (event.key === 'End') {
+				nextIndex = order.length - 1;
+			}
+			const next = nextIndex === undefined ? undefined : order[nextIndex];
+			if (!next) {
+				return;
+			}
+			event.preventDefault();
+			selectTab(next, true);
+		},
+		[activeTab, selectTab]
+	);
 	const onSelectProperties = useCallback(() => {
-		onTabChange?.('properties');
-		if (tab === undefined) {
-			setLocalTab('properties');
-		}
-	}, [onTabChange, tab]);
+		selectTab('properties', false);
+	}, [selectTab]);
 	const onSelectFilter = useCallback(() => {
-		onTabChange?.('filter');
-		if (tab === undefined) {
-			setLocalTab('filter');
-		}
-	}, [onTabChange, tab]);
+		selectTab('filter', false);
+	}, [selectTab]);
+	const propertiesRef = useCallback((element: HTMLButtonElement | null) => {
+		tabRefs.current.properties = element;
+	}, []);
+	const filterRef = useCallback((element: HTMLButtonElement | null) => {
+		tabRefs.current.filter = element;
+	}, []);
 	return (
 		<div className='flex flex-col gap-3'>
 			<div className='flex gap-1' role='tablist'>
 				<TabButton
-					controlsId={panelId('properties')}
+					controlsId={
+						activeTab === 'properties' ? panelId('properties') : undefined
+					}
 					id={tabId('properties')}
 					label={en.inspector.properties}
+					onKeyDown={onTabKeyDown}
 					onSelect={onSelectProperties}
 					selected={activeTab === 'properties'}
+					tabIndex={activeTab === 'properties' ? 0 : -1}
+					tabRef={propertiesRef}
 				/>
 				<TabButton
-					controlsId={panelId('filter')}
+					controlsId={activeTab === 'filter' ? panelId('filter') : undefined}
 					id={tabId('filter')}
 					label={en.inspector.filter}
+					onKeyDown={onTabKeyDown}
 					onSelect={onSelectFilter}
 					selected={activeTab === 'filter'}
+					tabIndex={activeTab === 'filter' ? 0 : -1}
+					tabRef={filterRef}
 				/>
 			</div>
 			{activeTab === 'properties' ? (
@@ -1131,12 +1349,18 @@ function TabButton({
 	label,
 	selected,
 	onSelect,
+	onKeyDown,
+	tabIndex,
+	tabRef,
 }: {
-	controlsId: string;
+	controlsId?: string;
 	id: string;
 	label: string;
 	selected: boolean;
 	onSelect: () => void;
+	onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+	tabIndex: number;
+	tabRef: (element: HTMLButtonElement | null) => void;
 }) {
 	return (
 		<button
@@ -1150,7 +1374,10 @@ function TabButton({
 			)}
 			id={id}
 			onClick={onSelect}
+			onKeyDown={onKeyDown}
+			ref={tabRef}
 			role='tab'
+			tabIndex={tabIndex}
 			type='button'
 		>
 			{label}
