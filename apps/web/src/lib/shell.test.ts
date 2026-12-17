@@ -11,6 +11,7 @@ import {
 	libraryViewLabel,
 	readStoredFlag,
 	SIDEBAR_COLLAPSED_KEY,
+	sidebarModeForWidth,
 	writeStoredFlag,
 } from './shell';
 
@@ -150,6 +151,19 @@ describe('librarySidebarCounts (#57)', () => {
 		expect(counts.untagged).toBeUndefined();
 		expect(counts.folderById.size).toBe(0);
 		expect(counts.tagByName.size).toBe(0);
+	});
+});
+
+describe('sidebarModeForWidth (mobile drawer, #65)', () => {
+	it('is an off-canvas drawer below 768', () => {
+		expect(sidebarModeForWidth(390)).toBe('drawer');
+		expect(sidebarModeForWidth(767)).toBe('drawer');
+	});
+
+	it('is the panel (rail or full) from 768 up', () => {
+		expect(sidebarModeForWidth(768)).toBe('panel');
+		expect(sidebarModeForWidth(1100)).toBe('panel');
+		expect(sidebarModeForWidth(1440)).toBe('panel');
 	});
 });
 

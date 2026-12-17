@@ -9,6 +9,7 @@ import {
 import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { focusableWithin } from '@/lib/focus-trap';
 import { parseLibrarySearch, toSearchParams } from '@/lib/search-params';
 import type { SidebarCounts } from '@/lib/shell';
 import { LibrarySidebar } from './sidebar';
@@ -52,6 +53,19 @@ const DEFAULTS: SidebarProps = {
 	search: parseLibrarySearch({}),
 	username: 'alexis',
 };
+
+/** KeyboardEvent factory for the drawer's Escape/Tab handlers. */
+function press(key: string, shiftKey = false): KeyboardEvent {
+	const event = new KeyboardEvent('keydown', {
+		key,
+		shiftKey,
+		cancelable: true,
+	});
+	act(() => {
+		window.dispatchEvent(event);
+	});
+	return event;
+}
 
 /** Mount the sidebar on a minimal real router so Links resolve. */
 async function mountSidebar(
@@ -375,6 +389,98 @@ describe('LibrarySidebar smart views, folders and tags (#57)', () => {
 			await Promise.resolve();
 		});
 		expect(onCreateFolder).toHaveBeenCalledWith('New set', 'f1');
+	});
+});
+
+describe('LibrarySidebar mobile drawer (#65)', () => {
+	it('renders nothing below 768 until it is opened', async () => {
+		const { container, rerender } = await mountSidebar({ mode: 'drawer' });
+		expect(container.querySelector('aside')).toBeNull();
+		rerender({ open: true });
+		expect(container.querySelector('aside')).not.toBeNull();
+	});
+
+	it('opens as a modal dialog with full rows, ignoring the rail flag', async () => {
+		const { container } = await mountSidebar({
+			collapsed: true,
+			mode: 'drawer',
+			open: true,
+			tags: [{ id: 't1', name: 'sun', aliases: [] }],
+		});
+		const drawer = container.querySelector('[role="dialog"]');
+		expect(drawer?.tagName).toBe('ASIDE');
+		expect(drawer?.getAttribute('aria-modal')).toBe('true');
+		expect(drawer?.getAttribute('aria-label')).toBe('Library navigation');
+		expect(drawer?.className).toContain('w-[260px]');
+		expect(byName(container, 'All items')?.textContent).toContain('All items');
+		expect(byName(container, 'sun')).not.toBeNull();
+		expect(container.querySelector('input[type="range"]')).not.toBeNull();
+	});
+
+	it('focuses its close control on open and closes on Escape', async () => {
+		const onClose = vi.fn();
+		const { container } = await mountSidebar({
+			mode: 'drawer',
+			onClose,
+			open: true,
+		});
+		const close = byName(
+			container.querySelector<HTMLElement>('[role="dialog"]') ?? container,
+			'Close navigation'
+		);
+		expect(document.activeElement).toBe(close);
+		press('Escape');
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('closes from the backdrop, which is never tabbable', async () => {
+		const onClose = vi.fn();
+		const { container } = await mountSidebar({
+			mode: 'drawer',
+			onClose,
+			open: true,
+		});
+		const backdrop = container.querySelector<HTMLButtonElement>(
+			'button[tabindex="-1"]'
+		);
+		expect(backdrop?.getAttribute('aria-label')).toBe('Close navigation');
+		act(() => {
+			backdrop?.click();
+		});
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('traps Tab inside the drawer and wraps both directions', async () => {
+		const { container } = await mountSidebar({ mode: 'drawer', open: true });
+		const drawer = container.querySelector<HTMLElement>('[role="dialog"]');
+		if (!drawer) {
+			throw new Error('drawer missing');
+		}
+		const focusable = focusableWithin(drawer);
+		const [first] = focusable;
+		const last = focusable.at(-1);
+		last?.focus();
+		const forward = press('Tab');
+		expect(forward.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(first);
+		const backward = press('Tab', true);
+		expect(backward.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(last);
+	});
+
+	it('returns focus to the origin when it closes', async () => {
+		const origin = document.createElement('button');
+		origin.textContent = 'origin';
+		document.body.appendChild(origin);
+		origin.focus();
+		const { rerender } = await mountSidebar({
+			mode: 'drawer',
+			open: true,
+		});
+		expect(document.activeElement).not.toBe(origin);
+		rerender({ open: false });
+		expect(document.activeElement).toBe(origin);
+		origin.remove();
 	});
 });
 
