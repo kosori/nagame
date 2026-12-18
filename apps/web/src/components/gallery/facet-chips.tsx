@@ -5,6 +5,7 @@ import type {
 } from '@nagame/api-client';
 import type * as React from 'react';
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { chipClass } from '@/components/ui/chip';
 import { en } from '@/lib/en';
 import type { LibraryShape, LibraryType } from '@/lib/search-params';
 import { LIBRARY_SHAPES } from '@/lib/search-params';
@@ -73,7 +74,7 @@ function FacetChip({
 		<button
 			aria-pressed={selected}
 			className={cn(
-				'rounded-chip inline-flex h-7 items-center gap-1 border px-2.5 text-xs transition-colors',
+				chipClass,
 				selected
 					? 'border-primary bg-accent text-accent-foreground'
 					: 'border-border text-foreground hover:bg-muted',

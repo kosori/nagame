@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chipClass } from '@/components/ui/chip';
 import { parseLibrarySearch } from '@/lib/search-params';
 import { FacetChips } from './facet-chips';
 
@@ -74,6 +75,18 @@ describe('FacetChips shape/favorite/ext surfacing', () => {
 		expect(html).not.toContain('Extension');
 		expect(html).not.toContain('Shape');
 		expect(html).not.toContain('Favorite');
+	});
+});
+
+describe('shared chip recipe (#68)', () => {
+	it('exports the 28 px pill recipe the facet chips render', () => {
+		expect(chipClass).toContain('rounded-chip inline-flex');
+		expect(chipClass).toContain('h-7');
+		expect(chipClass).toContain('border');
+		expect(chipClass).toContain('px-2.5');
+		expect(chipClass).toContain('text-xs');
+		const html = render();
+		expect(html).toContain(chipClass);
 	});
 });
 
