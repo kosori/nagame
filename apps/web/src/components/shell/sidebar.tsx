@@ -20,10 +20,20 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandLockup, BrandMark } from '@/components/brand/brand-mark';
 import { Button } from '@/components/ui/button';
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from '@/components/ui/popover';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { createFolder } from '@/lib/api';
 import { en } from '@/lib/en';
 import { wrapTabWithin } from '@/lib/focus-trap';
-import type { LibrarySearch, RawLibrarySearch } from '@/lib/search-params';
+import type {
+	LibraryFolderScope,
+	LibrarySearch,
+	RawLibrarySearch,
+} from '@/lib/search-params';
 import { toSearchParams } from '@/lib/search-params';
 import type { SidebarCounts, SidebarMode } from '@/lib/shell';
 import { cn } from '@/lib/utils';
@@ -133,35 +143,73 @@ function rowSearch(
 	return toSearchParams({ ...search, ...patch }, smartFolder);
 }
 
-/** One Folder scope toggle (subtree vs direct); buttons, not page links. */
-function ScopeButton({
+/** Visible label for one Folder scope value (short subtree label). */
+function scopeValueLabel(scope: LibraryFolderScope): string {
+	return scope === 'subtree'
+		? en.search.folderScopeSubtree
+		: en.search.folderScopeDirect;
+}
+
+/** Compact pill label: the design shortens Whole subtree to Subtree. */
+function scopePillLabel(scope: LibraryFolderScope): string {
+	return scope === 'subtree'
+		? en.search.folderScopeShortSubtree
+		: en.search.folderScopeDirect;
+}
+
+/**
+ * Folder scope pill under the Folder list: one compact trigger that opens
+ * a two-radio popover. Always available (even with no active Folder) and
+ * URL-backed, so a scope picked before a Folder is kept when one is picked.
+ */
+function FolderScopeControl({
 	scope,
-	label,
-	current,
 	onScope,
 }: {
-	scope: 'subtree' | 'direct';
-	label: string;
-	current: 'subtree' | 'direct';
-	onScope: (scope: 'subtree' | 'direct') => void;
+	scope: LibraryFolderScope;
+	onScope: (scope: LibraryFolderScope) => void;
 }) {
-	const onSelect = useCallback(() => {
-		onScope(scope);
-	}, [onScope, scope]);
+	const [open, setOpen] = useState(false);
+	const onChange = useCallback(
+		(value: LibraryFolderScope) => {
+			onScope(value);
+			setOpen(false);
+		},
+		[onScope]
+	);
 	return (
-		<button
-			aria-pressed={current === scope}
-			className={cn(
-				'rounded-chip text-meta border px-2 py-1.5 md:py-0.5',
-				current === scope
-					? 'border-primary bg-primary text-primary-foreground'
-					: 'border-border text-muted-foreground hover:bg-muted-strong'
-			)}
-			onClick={onSelect}
-			type='button'
-		>
-			{label}
-		</button>
+		<div className='flex items-center justify-between gap-2 px-2 py-1'>
+			<span className='text-meta text-muted-foreground'>
+				{en.search.folderScopeLabel}
+			</span>
+			<Popover onOpenChange={setOpen} open={open}>
+				<PopoverTrigger
+					aria-label={`${en.search.folderScopeLabel}, ${scopeValueLabel(scope)}`}
+					className='rounded-chip border-border text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-9 items-center gap-1 border px-2 text-xs md:h-7'
+				>
+					<span>{scopePillLabel(scope)}</span>
+					<IconChevronDown aria-hidden='true' className='size-3.5' />
+				</PopoverTrigger>
+				<PopoverContent
+					align='end'
+					aria-label={en.search.folderScopeLabel}
+					className='w-44'
+				>
+					<RadioGroup
+						aria-label={en.search.folderScopeLabel}
+						onValueChange={onChange}
+						value={scope}
+					>
+						<RadioGroupItem value='subtree'>
+							{en.search.folderScopeSubtree}
+						</RadioGroupItem>
+						<RadioGroupItem value='direct'>
+							{en.search.folderScopeDirect}
+						</RadioGroupItem>
+					</RadioGroup>
+				</PopoverContent>
+			</Popover>
+		</div>
 	);
 }
 
@@ -179,7 +227,7 @@ type FolderRowProps = {
 	onToggleExpanded: (folderId: string) => void;
 };
 
-/** One Folder tree row: link, sibling disclosure button, optional scope control. */
+/** One Folder tree row: link plus its sibling disclosure button. */
 function FolderRow({
 	folder,
 	depth,
@@ -199,23 +247,9 @@ function FolderRow({
 		current === 'library' &&
 		search.view === 'gallery' &&
 		search.folder === folder.id;
-	const navigate = useNavigate();
 	const onDisclosure = useCallback(() => {
 		onToggleExpanded(folder.id);
 	}, [folder.id, onToggleExpanded]);
-	const onScope = useCallback(
-		(scope: 'subtree' | 'direct') => {
-			void navigate({
-				to: '/',
-				search: rowSearch(
-					search,
-					{ folder: folder.id, folderScope: scope, view: 'gallery' },
-					smartFolder
-				),
-			});
-		},
-		[folder.id, navigate, search, smartFolder]
-	);
 	return (
 		<div className='flex flex-col gap-0.5'>
 			<div className='flex items-center gap-0.5'>
@@ -257,27 +291,6 @@ function FolderRow({
 					</button>
 				)}
 			</div>
-			{active && !collapsed ? (
-				<div
-					className='flex items-center gap-1'
-					style={{ paddingLeft: 20 + depth * 12 }}
-				>
-					{(
-						[
-							['subtree', en.search.folderScopeSubtree],
-							['direct', en.search.folderScopeDirect],
-						] as const
-					).map(([scope, label]) => (
-						<ScopeButton
-							current={search.folderScope}
-							key={scope}
-							label={label}
-							onScope={onScope}
-							scope={scope}
-						/>
-					))}
-				</div>
-			) : null}
 			{isExpanded
 				? children.map((child) => (
 						<FolderRow
@@ -441,6 +454,16 @@ export function LibrarySidebar({
 			return next;
 		});
 	}, []);
+	const navigate = useNavigate();
+	const onFolderScopeChange = useCallback(
+		(scope: LibraryFolderScope) => {
+			void navigate({
+				to: '/',
+				search: rowSearch(search, { folderScope: scope }, smartFolder),
+			});
+		},
+		[navigate, search, smartFolder]
+	);
 	const childrenByParent = useMemo(() => {
 		const map = new Map<string | null, FolderResponse[]>();
 		for (const folder of folders) {
@@ -616,6 +639,12 @@ export function LibrarySidebar({
 							smartFolder={smartFolder}
 						/>
 					))}
+					{collapsed ? null : (
+						<FolderScopeControl
+							onScope={onFolderScopeChange}
+							scope={search.folderScope}
+						/>
+					)}
 					<NewFolderForm
 						collapsed={collapsed}
 						onCreateFolder={onCreateFolder}

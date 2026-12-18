@@ -3,6 +3,7 @@ import type {
 	FacetsResponse,
 	FolderResponse,
 } from '@nagame/api-client';
+import type * as React from 'react';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { en } from '@/lib/en';
 import type { LibraryShape, LibraryType } from '@/lib/search-params';
@@ -72,10 +73,10 @@ function FacetChip({
 		<button
 			aria-pressed={selected}
 			className={cn(
-				'rounded-chip text-meta inline-flex items-center gap-1 border px-2 py-0.5 transition-colors',
+				'rounded-chip inline-flex h-7 items-center gap-1 border px-2.5 text-xs transition-colors',
 				selected
-					? 'border-primary bg-primary text-primary-foreground'
-					: 'border-border bg-background text-foreground hover:bg-muted',
+					? 'border-primary bg-accent text-accent-foreground'
+					: 'border-border text-foreground hover:bg-muted',
 				disabled && 'cursor-not-allowed opacity-50'
 			)}
 			data-facet-key={`${kind}:${value}`}
@@ -84,10 +85,34 @@ function FacetChip({
 			type='button'
 		>
 			<span>{label}</span>
-			<span className={selected ? 'opacity-80' : 'text-muted-foreground'}>
+			<span
+				className={selected ? 'opacity-80' : 'text-muted-foreground'}
+				data-facet-count=''
+			>
 				{count}
 			</span>
 		</button>
+	);
+}
+
+/**
+ * One facet group: its 11 px uppercase label stacked above a wrapping chip
+ * row (the v1.1 popover/inspector/trash layout).
+ */
+function FacetGroup({
+	label,
+	children,
+}: {
+	label: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className='flex flex-col gap-1.5'>
+			<span className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+				{label}
+			</span>
+			<div className='flex flex-wrap items-center gap-1.5'>{children}</div>
+		</div>
 	);
 }
 
@@ -218,12 +243,9 @@ function FacetChips({
 	);
 
 	return (
-		<div className='flex flex-col gap-2' ref={containerRef}>
+		<div className='flex flex-col gap-3' ref={containerRef}>
 			{tagRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.tags}
-					</span>
+				<FacetGroup label={en.facets.tags}>
 					{tagRows.map((entry) => {
 						const tag = facetValue(entry);
 						return (
@@ -238,13 +260,10 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 			{typeRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.types}
-					</span>
+				<FacetGroup label={en.facets.types}>
 					{typeRows.map((entry) => {
 						const type = facetValue(entry);
 						const known =
@@ -265,13 +284,10 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 			{extRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.extensions}
-					</span>
+				<FacetGroup label={en.facets.extensions}>
 					{extRows.map((entry) => {
 						const ext = facetValue(entry);
 						return (
@@ -286,13 +302,10 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 			{shapeRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.shapes}
-					</span>
+				<FacetGroup label={en.facets.shapes}>
 					{shapeRows.map((entry) => {
 						const shape = facetValue(entry);
 						const known = (LIBRARY_SHAPES as readonly string[]).includes(shape);
@@ -309,13 +322,10 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 			{favoriteRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.favorite}
-					</span>
+				<FacetGroup label={en.facets.favorite}>
 					{favoriteRows.map((entry) => {
 						const favorite = facetValue(entry);
 						return (
@@ -337,13 +347,10 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 			{folderRows.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.folders}
-					</span>
+				<FacetGroup label={en.facets.folders}>
 					{folderRows.map((entry) => {
 						const path = facetValue(entry);
 						const folder = folderByPath.get(path);
@@ -361,7 +368,7 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 		</div>
 	);

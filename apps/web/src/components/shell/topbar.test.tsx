@@ -183,24 +183,81 @@ describe('LibraryTopbar search (#56)', () => {
 });
 
 describe('LibraryTopbar sort popover (#56)', () => {
-	it('lists the four sorts and applies the picked one', async () => {
-		const onSortSelect = vi.fn();
-		const { container } = await mountTopbar({ onSortSelect });
-		const trigger = byName(container, 'Sort, Newest first');
-		expect(trigger).not.toBeNull();
-		click(trigger);
+	it('renders the SORT BY field radios and direction segments', async () => {
+		const { container } = await mountTopbar();
+		click(byName(container, 'Sort, Newest first'));
+		expect(popover()?.textContent).toContain('Sort by');
 		const radios = [
 			...document.querySelectorAll<HTMLElement>('[role="radio"]'),
 		];
 		expect(radios.map((radio) => radio.textContent)).toEqual([
-			'Newest first',
-			'Oldest first',
-			'Title A–Z',
-			'Title Z–A',
+			'Date added',
+			'Name',
 		]);
-		click(radios.at(2));
-		expect(onSortSelect).toHaveBeenCalledWith('title_asc');
-		expect(popover()).toBeNull();
+		expect(radios[0]?.getAttribute('aria-checked')).toBe('true');
+		const direction = document.querySelector<HTMLElement>(
+			'fieldset[aria-label="Sort direction"]'
+		);
+		expect(direction).not.toBeNull();
+		const segments = [
+			...(direction?.querySelectorAll<HTMLButtonElement>('button') ?? []),
+		];
+		expect(segments.map((segment) => segment.textContent)).toEqual([
+			'Descending',
+			'Ascending',
+		]);
+		expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
+		expect(segments[1]?.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('maps every field + direction choice onto the four sorts', async () => {
+		/** Mount at one sort, pick one control inside the popover, report the applied sort. */
+		const applied = async (
+			startSort: 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc',
+			triggerLabel: string,
+			pick: 'radio' | 'segment',
+			label: string
+		): Promise<string | undefined> => {
+			const onSortSelect = vi.fn();
+			const { container, unmount } = await mountTopbar({
+				onSortSelect,
+				search: parseLibrarySearch({ sort: startSort }),
+			});
+			click(byName(container, triggerLabel));
+			const selector = pick === 'radio' ? '[role="radio"]' : 'button';
+			const candidate = [
+				...document.querySelectorAll<HTMLElement>(selector),
+			].find((element) => element.textContent === label);
+			click(candidate);
+			expect(popover()).toBeNull();
+			const appliedSort = onSortSelect.mock.calls[0]?.[0] as string | undefined;
+			unmount();
+			return appliedSort;
+		};
+		expect(
+			await applied('created_desc', 'Sort, Newest first', 'radio', 'Name')
+		).toBe('title_desc');
+		expect(
+			await applied(
+				'created_desc',
+				'Sort, Newest first',
+				'segment',
+				'Ascending'
+			)
+		).toBe('created_asc');
+		expect(
+			await applied('title_desc', 'Sort, Title Z–A', 'segment', 'Ascending')
+		).toBe('title_asc');
+		expect(
+			await applied('title_desc', 'Sort, Title Z–A', 'radio', 'Date added')
+		).toBe('created_desc');
+	});
+
+	it('keeps the trigger label format Sort, <human label>', async () => {
+		const { container } = await mountTopbar({
+			search: parseLibrarySearch({ sort: 'title_desc' }),
+		});
+		expect(byName(container, 'Sort, Title Z–A')).not.toBeNull();
 	});
 });
 

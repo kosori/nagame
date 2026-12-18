@@ -26,6 +26,9 @@ import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
 import { LIBRARY_SORTS } from '@/lib/search-params';
 import type { SidebarMode } from '@/lib/shell';
 import { activeConstraintCount } from '@/lib/shell';
+import type { SortDateFamily, SortDirection, SortField } from '@/lib/sort';
+import { sortDirection, sortField, sortValue } from '@/lib/sort';
+import { cn } from '@/lib/utils';
 import { SIDEBAR_ID } from './sidebar';
 
 /** Facet rows plus their optional payload; shared by both topbars. */
@@ -146,7 +149,98 @@ export function TopbarSearch({
 	);
 }
 
-/** Sort popover: one radio per sort, closing on selection. */
+/** The field radio rows of the sort popover: Date (or Date trashed) and Name. */
+function SortFieldGroup({
+	field,
+	dateFieldLabel,
+	onChange,
+}: {
+	field: SortField;
+	dateFieldLabel: string;
+	onChange: (field: SortField) => void;
+}) {
+	return (
+		<RadioGroup
+			aria-label={en.search.sortBy}
+			onValueChange={onChange}
+			value={field}
+		>
+			<RadioGroupItem value='date'>{dateFieldLabel}</RadioGroupItem>
+			<RadioGroupItem className='pl-6' value='name'>
+				{en.search.sortFieldName}
+			</RadioGroupItem>
+		</RadioGroup>
+	);
+}
+
+/** One segment of the Descending | Ascending control. */
+function SortDirectionSegment({
+	direction,
+	selected,
+	label,
+	onSelect,
+}: {
+	direction: SortDirection;
+	selected: boolean;
+	label: string;
+	onSelect: (direction: SortDirection) => void;
+}) {
+	const onClick = useCallback(() => {
+		onSelect(direction);
+	}, [direction, onSelect]);
+	return (
+		<button
+			aria-pressed={selected}
+			className={cn(
+				'rounded-control h-7 flex-1 text-sm transition-colors',
+				selected
+					? 'bg-muted-strong text-foreground font-medium'
+					: 'text-muted-foreground hover:text-foreground'
+			)}
+			onClick={onClick}
+			type='button'
+		>
+			{label}
+		</button>
+	);
+}
+
+/** The two-segment Descending | Ascending control of the sort popover. */
+function SortDirectionControl({
+	direction,
+	onChange,
+}: {
+	direction: SortDirection;
+	onChange: (direction: SortDirection) => void;
+}) {
+	return (
+		<fieldset
+			aria-label={en.search.sortDirection}
+			className='bg-muted rounded-control flex h-8 items-center gap-0.5 border-0 p-0.5'
+		>
+			{(['desc', 'asc'] as const).map((value) => (
+				<SortDirectionSegment
+					direction={value}
+					key={value}
+					label={
+						value === 'desc'
+							? en.search.sortDescending
+							: en.search.sortAscending
+					}
+					onSelect={onChange}
+					selected={direction === value}
+				/>
+			))}
+		</fieldset>
+	);
+}
+
+/**
+ * Sort popover: a two-level field (Date / Name) × direction (Descending /
+ * Ascending) choice that composes one of the four URL sorts, plus the
+ * captions checkbox. Picking a sort applies it and closes; captions are
+ * view state and keep the popover open.
+ */
 export function SortPopover({
 	sort,
 	sortLabel = en.search.sortLabel,
@@ -154,6 +248,8 @@ export function SortPopover({
 	onSortSelect,
 	captions,
 	onToggleCaptions,
+	dateFamily = 'created',
+	dateFieldLabel = en.search.sortFieldDate,
 }: {
 	sort: string;
 	sortLabel?: string;
@@ -161,15 +257,33 @@ export function SortPopover({
 	onSortSelect: (value: string) => void;
 	captions?: boolean;
 	onToggleCaptions?: (captions: boolean) => void;
+	/** Date sort family: library items are Added, trash items Trashed. */
+	dateFamily?: SortDateFamily;
+	/** Visible label of the date field ("Date added" / "Date trashed"). */
+	dateFieldLabel?: string;
 }) {
 	const [sortOpen, setSortOpen] = useState(false);
 	const current = options.find((option) => option.value === sort);
-	const onSortChange = useCallback(
-		(value: string) => {
-			onSortSelect(value);
+	const field = sortField(sort);
+	const direction = sortDirection(sort);
+	const apply = useCallback(
+		(next: string) => {
+			onSortSelect(next);
 			setSortOpen(false);
 		},
 		[onSortSelect]
+	);
+	const onFieldChange = useCallback(
+		(next: SortField) => {
+			apply(sortValue(next, direction, dateFamily));
+		},
+		[apply, dateFamily, direction]
+	);
+	const onDirectionChange = useCallback(
+		(next: SortDirection) => {
+			apply(sortValue(field, next, dateFamily));
+		},
+		[apply, dateFamily, field]
 	);
 	// Captions are view state, not a sort: they take their own callback
 	// (dropping the Base UI event details) and never close the popover.
@@ -192,23 +306,25 @@ export function SortPopover({
 				</span>
 				<IconChevronDown aria-hidden='true' className='size-3.5' />
 			</PopoverTrigger>
-			<PopoverContent aria-label={sortLabel} className='w-56'>
-				<RadioGroup
-					aria-label={sortLabel}
-					onValueChange={onSortChange}
-					value={sort}
-				>
-					{options.map((option) => (
-						<RadioGroupItem key={option.value} value={option.value}>
-							{option.label}
-						</RadioGroupItem>
-					))}
-				</RadioGroup>
+			<PopoverContent aria-label={sortLabel} className='w-[264px] p-3'>
+				<span className='text-meta text-muted-foreground px-2 font-medium tracking-[0.08em] uppercase'>
+					{en.search.sortBy}
+				</span>
+				<SortFieldGroup
+					dateFieldLabel={dateFieldLabel}
+					field={field}
+					onChange={onFieldChange}
+				/>
+				<div className='border-border my-2 border-t' />
+				<SortDirectionControl
+					direction={direction}
+					onChange={onDirectionChange}
+				/>
 				{captions === undefined || !onToggleCaptions ? null : (
 					/* View state, not a sort: a sibling of the radiogroup so
 					   arrow keys stay inside the sort list, and it writes its
 					   own callback so picking captions leaves the popover open. */
-					<div className='border-border mt-1 border-t pt-1'>
+					<div className='border-border mt-2 border-t pt-2'>
 						<label
 							className='rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground flex h-8 cursor-default items-center gap-2 px-2 text-sm'
 							htmlFor={CAPTIONS_ID}
@@ -263,14 +379,14 @@ export function FilterPopover({
 			</PopoverTrigger>
 			<PopoverContent
 				aria-label={en.inspector.filter}
-				className='max-h-[70vh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto'
+				className='max-h-[70vh] w-[min(308px,calc(100vw-2rem))] overflow-y-auto p-4'
 			>
 				{filters.facets ? (
 					<FacetChips {...filters} facets={filters.facets} />
 				) : (
 					<Skeleton className='rounded-tile h-24' />
 				)}
-				<div className='border-border mt-2 flex justify-end border-t pt-2'>
+				<div className='border-border mt-3 flex justify-end border-t pt-3'>
 					<Button
 						disabled={constraintCount === 0}
 						onClick={onFilterClear}

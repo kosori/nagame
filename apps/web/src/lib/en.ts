@@ -60,6 +60,12 @@ export const en = {
 		hint: 'Press / to search',
 		label: 'Search items',
 		sortLabel: 'Sort',
+		sortBy: 'Sort by',
+		sortFieldDate: 'Date added',
+		sortFieldName: 'Name',
+		sortDirection: 'Sort direction',
+		sortDescending: 'Descending',
+		sortAscending: 'Ascending',
 		sort: {
 			created_desc: 'Newest first',
 			created_asc: 'Oldest first',
@@ -71,6 +77,7 @@ export const en = {
 		allFolders: 'All folders',
 		folderScopeLabel: 'Folder scope',
 		folderScopeSubtree: 'Whole subtree',
+		folderScopeShortSubtree: 'Subtree',
 		folderScopeDirect: 'This folder only',
 		newFolder: 'New folder',
 		folderNamePlaceholder: 'Folder name',
@@ -238,6 +245,7 @@ export const en = {
 			title_asc: 'Title A–Z',
 			title_desc: 'Title Z–A',
 		},
+		sortByDate: 'Date trashed',
 		back: 'Back to library',
 		emptyTitle: 'Trash is empty',
 		emptyBody:
@@ -286,6 +294,7 @@ export const en = {
 	},
 	importPage: {
 		title: 'Import files',
+		dialogTitle: 'Import',
 		back: 'Back to library',
 		body: 'Upload single files (or one .zip archive) through the same ingest pipeline as the server inbox/CLI path. Files upload one at a time with progress; failures are listed per file below.',
 		close: 'Close import dialog',
@@ -298,7 +307,7 @@ export const en = {
 		failed: 'Failed',
 		empty: 'No files chosen yet.',
 		chosen: 'Chosen files',
-		folderLabel: 'Save to folder',
+		saveTo: 'Save to',
 		folderRoot: 'Library root',
 		batchProgress: (done: number, total: number) =>
 			`${done} of ${total} files done`,
@@ -316,6 +325,8 @@ export const en = {
 	jobsPage: {
 		title: 'Jobs',
 		back: 'Back to library',
+		intro:
+			'Live lane counts from the jobs API, plus per-Item AI state for the Item you opened from the library.',
 		loading: 'Loading jobs…',
 		loadError: 'Could not load jobs. Check the connection and retry.',
 		retry: 'Retry',

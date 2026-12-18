@@ -318,7 +318,7 @@ test('trash query: filter, reload, sort and pagination (#63)', async ({
 
 	// Sort: a trash sort pushes history and resets the offset to page 1.
 	await page.getByRole('button', { name: 'Sort, Newest trashed' }).click();
-	await page.getByRole('radio', { name: 'Title Z–A' }).click();
+	await page.getByRole('radio', { name: 'Name' }).click();
 	await expect(page).toHaveURL(/sort=title_desc/u);
 	await expect(page.getByText('Showing 1–50 of 55')).toBeVisible();
 

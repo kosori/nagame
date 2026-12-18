@@ -96,6 +96,8 @@ export function TrashTopbar({
 				searchInputRef={searchInputRef}
 			/>
 			<SortPopover
+				dateFamily='deleted'
+				dateFieldLabel={en.trash.sortByDate}
 				onSortSelect={onSortChange}
 				options={sortOptions}
 				sort={search.sort}

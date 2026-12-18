@@ -370,7 +370,7 @@ describe('LibrarySidebar smart views, folders and tags (#57)', () => {
 		).toBeNull();
 	});
 
-	it('marks the active Folder row and renders its scope control', async () => {
+	it('marks the active Folder row and renders the scope pill', async () => {
 		const { container } = await mountSidebar({
 			search: parseLibrarySearch({ folder: 'f1' }),
 			folders,
@@ -378,12 +378,62 @@ describe('LibrarySidebar smart views, folders and tags (#57)', () => {
 		});
 		const active = linkByHref(container, 'folder=f1');
 		expect(active?.getAttribute('aria-current')).toBe('page');
-		expect(
-			byName(container, 'Whole subtree')?.getAttribute('aria-pressed')
-		).toBe('true');
-		expect(
-			byName(container, 'This folder only')?.getAttribute('aria-pressed')
-		).toBe('false');
+		expect(container.textContent).toContain('Folder scope');
+		const trigger = byName(container, 'Folder scope, Whole subtree');
+		expect(trigger?.textContent).toBe('Subtree');
+	});
+
+	it('shows the scope pill even with no Folder selected', async () => {
+		const { container } = await mountSidebar({ folders, counts });
+		expect(container.textContent).toContain('Folder scope');
+		expect(byName(container, 'Folder scope, Whole subtree')).not.toBeNull();
+	});
+
+	it('applies the picked Folder scope through the URL', async () => {
+		const { container } = await mountSidebar({
+			search: parseLibrarySearch({ folder: 'f1' }),
+			folders,
+			counts,
+		});
+		const trigger = byName(container, 'Folder scope, Whole subtree');
+		act(() => {
+			trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		const radios = [
+			...document.querySelectorAll<HTMLElement>('[role="radio"]'),
+		];
+		expect(radios.map((radio) => radio.textContent)).toEqual([
+			'Whole subtree',
+			'This folder only',
+		]);
+		expect(radios[0]?.getAttribute('aria-checked')).toBe('true');
+		expect(radios[1]?.getAttribute('aria-checked')).toBe('false');
+		act(() => {
+			radios[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+		expect(window.location.search).toContain('folderScope=direct');
+	});
+
+	it('keeps the scope choice in the URL with no Folder active', async () => {
+		const { container } = await mountSidebar({ folders, counts });
+		const trigger = byName(container, 'Folder scope, Whole subtree');
+		act(() => {
+			trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		const [, direct] = [
+			...document.querySelectorAll<HTMLElement>('[role="radio"]'),
+		];
+		act(() => {
+			direct?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+		expect(window.location.search).toContain('folderScope=direct');
+		expect(window.location.search).not.toContain('folder=');
 	});
 
 	it('folder disclosure is a sibling button, never nested in the link', async () => {

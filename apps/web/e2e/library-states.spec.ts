@@ -196,7 +196,10 @@ test('smart view: Untagged filters the grid, survives reload and a sort change',
 
 	// Changing sort keeps the view active.
 	await page.getByRole('button', { name: 'Sort, Newest first' }).click();
-	await page.getByRole('radio', { name: 'Title A–Z' }).click();
+	await page.getByRole('radio', { name: 'Name' }).click();
+	await expect(page).toHaveURL(/sort=title_desc/u);
+	await page.getByRole('button', { name: 'Sort, Title Z–A' }).click();
+	await page.getByRole('button', { name: 'Ascending' }).click();
 	await expect(page).toHaveURL(/sort=title_asc/u);
 	await expect(page).toHaveURL(/view=untagged/u);
 	await expect(

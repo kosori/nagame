@@ -158,7 +158,7 @@ describe('TrashTopbar (#63)', () => {
 		expect(onQChange).toHaveBeenCalledTimes(1);
 	});
 
-	it('offers the four trash sorts and applies the picked one', () => {
+	it('offers the trash field choice (Date trashed / Name) and applies the picked sort', () => {
 		const onSortSelect = vi.fn();
 		const { container } = mount({ onSortSelect });
 		const trigger = byName(container, 'Sort, Newest trashed');
@@ -168,12 +168,27 @@ describe('TrashTopbar (#63)', () => {
 			...document.querySelectorAll<HTMLElement>('[role="radio"]'),
 		];
 		expect(radios.map((radio) => radio.textContent)).toEqual([
-			'Newest trashed',
-			'Oldest trashed',
-			'Title A–Z',
-			'Title Z–A',
+			'Date trashed',
+			'Name',
 		]);
 		click(radios.at(1));
+		expect(onSortSelect).toHaveBeenCalledWith('title_desc');
+		expect(popover()).toBeNull();
+	});
+
+	it('maps the direction segment onto the trash date sorts', () => {
+		const onSortSelect = vi.fn();
+		const { container } = mount({
+			onSortSelect,
+			search: parseTrashSearch({ sort: 'deleted_desc' }),
+		});
+		click(byName(container, 'Sort, Newest trashed'));
+		const ascending = [
+			...document.querySelectorAll<HTMLButtonElement>(
+				'fieldset[aria-label="Sort direction"] button'
+			),
+		].find((button) => button.textContent === 'Ascending');
+		click(ascending);
 		expect(onSortSelect).toHaveBeenCalledWith('deleted_asc');
 		expect(popover()).toBeNull();
 	});

@@ -77,6 +77,25 @@ describe('FacetChips shape/favorite/ext surfacing', () => {
 	});
 });
 
+describe('FacetChips stacked layout (#63)', () => {
+	it('stacks each 11px uppercase label above its wrapping chip row', () => {
+		const html = render();
+		// The label is no longer inline beside the chips: it sits in its
+		// own block above the chip row, inside one flex-col group.
+		expect(html).toContain('flex-col gap-1.5');
+		expect(html).toContain('tracking-[0.08em] uppercase');
+		expect(html).toContain('rounded-chip inline-flex h-7');
+		expect(html).toContain('text-xs');
+		// Selected chips take the accent fill, not the primary fill.
+		expect(html).toContain('border-primary bg-accent text-accent-foreground');
+	});
+
+	it('keeps counts in a muting span inside the chip', () => {
+		const html = render();
+		expect(html).toContain('data-facet-count');
+	});
+});
+
 describe('FacetChips keeps selected constraints removable (#63)', () => {
 	it('renders selected URL values even when their facet count dropped to zero', () => {
 		const html = render(
