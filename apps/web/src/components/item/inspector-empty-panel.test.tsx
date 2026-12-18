@@ -193,6 +193,42 @@ describe('InspectorEmptyPanel stats (#59)', () => {
 	});
 });
 
+describe('InspectorEmptyPanel date filter (#70)', () => {
+	it('renders the date input and Jump to date at the same 32px height', () => {
+		mocks.items.mockResolvedValue(0);
+		mocks.favorites.mockResolvedValue(0);
+		mocks.untagged.mockResolvedValue(0);
+		mocks.folders.mockResolvedValue([]);
+		const { container } = mount({ after: '2026-01-01' });
+		const date =
+			container.querySelector<HTMLInputElement>('input[type="date"]');
+		expect(date?.getAttribute('aria-label')).toBe('Added after');
+		expect(date?.getAttribute('data-slot')).toBe('input');
+		expect(date?.getAttribute('class')).toContain('h-8');
+		const jump = [...container.querySelectorAll('button')].find(
+			(candidate) => candidate.textContent === 'Jump to date'
+		);
+		const jumpClass = jump?.getAttribute('class') ?? '';
+		expect(jumpClass).toContain('h-8');
+		expect(jumpClass).not.toContain('h-7');
+	});
+
+	it('keeps the date input and Jump to date disabled while a jump runs', () => {
+		mocks.items.mockResolvedValue(0);
+		mocks.favorites.mockResolvedValue(0);
+		mocks.untagged.mockResolvedValue(0);
+		mocks.folders.mockResolvedValue([]);
+		const { container } = mount({ after: '2026-01-01', jumpPending: true });
+		const date =
+			container.querySelector<HTMLInputElement>('input[type="date"]');
+		expect(date?.disabled).toBe(true);
+		const jump = [...container.querySelectorAll('button')].find(
+			(candidate) => candidate.textContent === 'Jump to date'
+		);
+		expect(jump?.hasAttribute('disabled')).toBe(true);
+	});
+});
+
 describe('InspectorEmptyPanel shortcuts (#59)', () => {
 	it('lists exactly the seven real library shortcuts', () => {
 		mocks.items.mockResolvedValue(0);

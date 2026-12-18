@@ -248,7 +248,7 @@ function ItemPage() {
 								{mode === 'docked' ? null : (
 									<Button
 										onClick={openSheet}
-										size='sm'
+										size='lg'
 										type='button'
 										variant='outline'
 									>
@@ -256,7 +256,7 @@ function ItemPage() {
 									</Button>
 								)}
 								<a
-									className={buttonVariants({ size: 'sm' })}
+									className={buttonVariants({ size: 'lg' })}
 									download
 									href={downloadUrl(data.id)}
 								>

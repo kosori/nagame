@@ -57,6 +57,11 @@ function mount(
 	return container;
 }
 
+/** The Choose files control (a button-styled label for the sr-only input). */
+function chooseControl(mounted: HTMLElement): HTMLLabelElement | null {
+	return mounted.querySelector<HTMLLabelElement>('label[for="import-files"]');
+}
+
 /** Type a FileList-like selection into the file input and fire its change. */
 function chooseFiles(mounted: HTMLElement, names: string[]): void {
 	const input = mounted.querySelector<HTMLInputElement>('#import-files');
@@ -128,6 +133,47 @@ afterEach(() => {
 	root = null;
 });
 
+describe('ImportForm controls on the shared scale (#70)', () => {
+	it('renders Choose files as a button-styled label for the sr-only input', () => {
+		const mounted = mount();
+		const label = chooseControl(mounted);
+		if (!label) {
+			throw new Error('expected the Choose files label');
+		}
+		expect(label.textContent).toBe('Choose files');
+		const labelClass = label.getAttribute('class') ?? '';
+		expect(labelClass).toContain('bg-background');
+		expect(labelClass).toContain('border-border');
+		expect(labelClass).toContain('h-8');
+		expect(labelClass).toContain('cursor-pointer');
+		const input = label.querySelector<HTMLInputElement>('input#import-files');
+		expect(input?.type).toBe('file');
+		expect(input?.getAttribute('class')).toContain('sr-only');
+	});
+
+	it('renders the Save-to control as a Select wrapper at the footer size', () => {
+		const mounted = mount();
+		const select = folderSelect(mounted);
+		if (!select) {
+			throw new Error('expected the Save-to select');
+		}
+		const wrapper = select.parentElement;
+		expect(wrapper?.className).toContain('relative');
+		expect(wrapper?.className).toContain('w-[212px]');
+		expect(select.getAttribute('class')).toContain('h-9');
+		expect(select.getAttribute('class')).toContain('appearance-none');
+		expect(wrapper?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+	});
+
+	it('renders Start import at the 36px footer size, right-aligned', () => {
+		const mounted = mount();
+		const start = button(mounted, 'Start import');
+		expect(start?.getAttribute('class')).toContain('h-9');
+		expect(start?.getAttribute('class')).not.toContain('h-8');
+		expect(start?.getAttribute('class')).toContain('ml-auto');
+	});
+});
+
 describe('ImportForm Save-to Folder (#60)', () => {
 	it('lists the library root plus every Folder path', () => {
 		const mounted = mount();
@@ -143,7 +189,7 @@ describe('ImportForm Save-to Folder (#60)', () => {
 			'label[for="import-folder"]'
 		);
 		expect(label?.textContent).toBe('Save to');
-		const footer = folderSelect(mounted)?.parentElement;
+		const footer = folderSelect(mounted)?.closest('.bg-muted');
 		expect(footer?.className).toContain('bg-muted');
 		expect(footer?.className).toContain('border-t');
 		expect(footer?.contains(button(mounted, 'Start import'))).toBe(true);

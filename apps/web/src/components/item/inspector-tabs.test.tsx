@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { tabsListClass, tabsTriggerClass } from '@/components/ui/tabs';
 import type { LibraryInspectorTab } from '@/lib/search-params';
 import { InspectorTabs } from './inspector';
 
@@ -128,6 +129,27 @@ describe('InspectorTabs (controlled)', () => {
 		rerender('filter');
 		expect(container.textContent).toContain('filter pane');
 		expect(container.textContent).not.toContain('properties pane');
+	});
+});
+
+describe('InspectorTabs segmented recipe (#68, #70)', () => {
+	it('renders the tablist container with the shared segmented recipe', () => {
+		const { container } = mountTabs('properties', vi.fn());
+		const list = container.querySelector('[role="tablist"]');
+		expect(list?.getAttribute('class')).toBe(tabsListClass);
+	});
+
+	it('styles tabs through aria-selected, never a primary fill', () => {
+		const { container } = mountTabs('filter', vi.fn());
+		for (const name of ['Properties', 'Filter']) {
+			const className = tab(container, name).getAttribute('class') ?? '';
+			expect(className).toBe(tabsTriggerClass);
+			expect(className).toContain('aria-selected:bg-muted-strong');
+			expect(className).toContain('aria-selected:text-foreground');
+			expect(className).not.toContain('bg-primary');
+			expect(className).not.toContain('text-primary-foreground');
+			expect(className).not.toContain('py-1');
+		}
 	});
 });
 
