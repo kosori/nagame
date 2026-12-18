@@ -111,7 +111,7 @@ export function TrashTopbar({
 				aria-label={en.trash.emptyAction}
 				disabled={emptyDisabled}
 				onClick={onEmptyTrash}
-				size='sm'
+				size='lg'
 				type='button'
 				variant='outline'
 			>

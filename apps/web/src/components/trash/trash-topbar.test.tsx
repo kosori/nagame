@@ -230,6 +230,13 @@ describe('TrashTopbar (#63)', () => {
 		expect(onEmptyTrash).toHaveBeenCalledOnce();
 	});
 
+	it('sizes Empty trash like the library Import action (36 px, no md overrides)', () => {
+		const { container } = mount();
+		const trigger = byName(container, 'Empty trash');
+		expect(trigger?.getAttribute('class')).toContain('h-9');
+		expect(trigger?.getAttribute('class')).not.toContain('md:h-');
+	});
+
 	it('toggles the sidebar and the inspector with honest labels', () => {
 		const onToggleSidebar = vi.fn();
 		const onToggleInspector = vi.fn();

@@ -67,6 +67,52 @@ function focusGalleryScroller(): void {
 }
 
 /**
+ * Trash pagination bar (#63/#69): Previous, the "Showing x–y of total"
+ * range and Next at the default button size, gated by the page bounds.
+ */
+export function TrashPagination({
+	start,
+	end,
+	total,
+	previousDisabled,
+	nextDisabled,
+	onPrevious,
+	onNext,
+}: {
+	start: number;
+	end: number;
+	total: number;
+	previousDisabled: boolean;
+	nextDisabled: boolean;
+	onPrevious: () => void;
+	onNext: () => void;
+}) {
+	return (
+		<div className='border-border flex shrink-0 items-center gap-2 border-t px-4 py-2'>
+			<Button
+				disabled={previousDisabled}
+				onClick={onPrevious}
+				type='button'
+				variant='outline'
+			>
+				{en.trash.previousPage}
+			</Button>
+			<span className='text-meta text-muted-foreground'>
+				{en.trash.page(start, end, total)}
+			</span>
+			<Button
+				disabled={nextDisabled}
+				onClick={onNext}
+				type='button'
+				variant='outline'
+			>
+				{en.trash.nextPage}
+			</Button>
+		</div>
+	);
+}
+
+/**
  * Trash workspace (#63): search, sort and filter over trashed Items, with
  * the query in the URL and the offset/selection local. Restore and Empty
  * trash keep the existing invalidation surface; the empty and no-matches
@@ -561,29 +607,15 @@ function TrashPage() {
 							targetRowHeight={density}
 							variant='trash'
 						/>
-						<div className='border-border flex shrink-0 items-center gap-2 border-t px-4 py-2'>
-							<Button
-								disabled={offset === 0}
-								onClick={onPrevious}
-								size='sm'
-								type='button'
-								variant='outline'
-							>
-								{en.trash.previousPage}
-							</Button>
-							<span className='text-meta text-muted-foreground'>
-								{en.trash.page(bounds.start, bounds.end, total)}
-							</span>
-							<Button
-								disabled={offset + TRASH_PAGE_LIMIT >= total}
-								onClick={onNext}
-								size='sm'
-								type='button'
-								variant='outline'
-							>
-								{en.trash.nextPage}
-							</Button>
-						</div>
+						<TrashPagination
+							end={bounds.end}
+							nextDisabled={offset + TRASH_PAGE_LIMIT >= total}
+							onNext={onNext}
+							onPrevious={onPrevious}
+							previousDisabled={offset === 0}
+							start={bounds.start}
+							total={total}
+						/>
 					</>
 				)}
 			</div>

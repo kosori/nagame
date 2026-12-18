@@ -375,3 +375,42 @@ describe('LibraryTopbar toggles and Import (#56)', () => {
 		expect(onImport).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe('LibraryTopbar control scale (#69)', () => {
+	it('keeps search, Sort, Filter and Import 36 px at desktop with no md overrides', async () => {
+		const { container } = await mountTopbar();
+		const search = container.querySelector<HTMLInputElement>('#library-search');
+		expect(search?.getAttribute('class')).toContain('h-9');
+		expect(search?.getAttribute('class')).toContain('pr-8');
+		expect(search?.getAttribute('class')).not.toContain('md:h-');
+		for (const control of [
+			byName(container, 'Sort, Newest first'),
+			byNamePrefix(container, 'Filter'),
+			byName(container, 'Import'),
+		]) {
+			expect(control).not.toBeNull();
+			expect(control?.getAttribute('class')).toContain('h-9');
+			expect(control?.getAttribute('class')).not.toContain('md:h-');
+		}
+	});
+
+	it('keeps the sidebar and inspector toggles 36 px square with no size overrides', async () => {
+		const { container } = await mountTopbar();
+		for (const name of ['Collapse sidebar', 'Hide inspector']) {
+			const toggle = byName(container, name);
+			expect(toggle, name).not.toBeNull();
+			expect(toggle?.getAttribute('class'), name).toContain('size-9');
+			expect(toggle?.getAttribute('class'), name).not.toContain('md:size-');
+		}
+	});
+
+	it('uses the default button size for the filter Clear action', async () => {
+		const { container } = await mountTopbar({
+			search: parseLibrarySearch({ type: 'image' }),
+		});
+		click(byNamePrefix(container, 'Filter'));
+		const clear = byName(popover() ?? document.body, 'Clear filters');
+		expect(clear?.getAttribute('class')).toContain('h-8');
+		expect(clear?.getAttribute('class')).not.toContain('h-7');
+	});
+});
