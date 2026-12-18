@@ -345,6 +345,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					) : null}
 					<Input
 						aria-label={en.inspector.tags}
+						className='[&::-webkit-calendar-picker-indicator]:hidden'
 						list={tagListId}
 						onChange={onTagInputChange}
 						onKeyDown={onTagInputKeyDown}
@@ -1251,7 +1252,7 @@ function TagChip({
 			{tag}
 			<button
 				aria-label={en.inspector.removeTag(tag)}
-				className='rounded-chip focus-visible:ring-ring focus-visible:ring-2'
+				className='rounded-chip focus-visible:ring-ring -my-1 -mr-1 inline-flex size-5 items-center justify-center focus-visible:ring-2'
 				onClick={onClick}
 				type='button'
 			>

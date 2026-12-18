@@ -11,6 +11,7 @@ import { beginImport } from '@/lib/import-activity';
 import type { ImportFailure } from '@/lib/import-upload';
 import { importFailures, importSummaryLine } from '@/lib/import-upload';
 import { formatBytes } from '@/lib/inspector';
+import { cn } from '@/lib/utils';
 
 /** Outcome of one finished batch, for callers that react to it (#60). */
 export type ImportSettled = { failed: number; total: number };
@@ -245,10 +246,10 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 			<div className='flex flex-col gap-3 px-4 pt-3 pb-4'>
 				<div className='flex flex-wrap items-center gap-3'>
 					<label
-						className={buttonVariants({
-							className: 'focus-within:border-ring cursor-pointer',
-							variant: 'outline',
-						})}
+						className={cn(
+							buttonVariants({ variant: 'outline' }),
+							'focus-within:border-ring cursor-pointer'
+						)}
 						htmlFor='import-files'
 					>
 						{en.importPage.choose}

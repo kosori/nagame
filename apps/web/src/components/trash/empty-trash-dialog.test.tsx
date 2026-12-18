@@ -183,6 +183,13 @@ describe('EmptyTrashDialog (#62)', () => {
 		expect(popup()?.querySelector('[role="alert"]')?.textContent).toContain(
 			'Type "empty" exactly'
 		);
+		const field = popup()?.querySelector<HTMLInputElement>(
+			'#empty-trash-confirm'
+		);
+		expect(field?.getAttribute('aria-invalid')).toBe('true');
+		expect(field?.getAttribute('aria-describedby')).toBe(
+			'empty-trash-confirm-error'
+		);
 		expect(onOpenChange).not.toHaveBeenCalledWith(false);
 	});
 

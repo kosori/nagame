@@ -15,6 +15,9 @@ import { canEmptyTrash, trashPreviewCounts } from '@/lib/trash';
 
 const CONFIRM_ID = 'empty-trash-confirm';
 
+/** Error text id for the type-to-confirm field when the token mismatches. */
+const CONFIRM_ERROR_ID = 'empty-trash-confirm-error';
+
 type EmptyTrashDialogProps = {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -104,6 +107,8 @@ export function EmptyTrashDialog({
 							{en.trash.confirmLabel}
 						</span>
 						<Input
+							aria-describedby={mismatch ? CONFIRM_ERROR_ID : undefined}
+							aria-invalid={mismatch || undefined}
 							autoComplete='off'
 							id={CONFIRM_ID}
 							onChange={onChange}
@@ -112,7 +117,11 @@ export function EmptyTrashDialog({
 						/>
 					</label>
 					{mismatch ? (
-						<p className='text-destructive text-sm' role='alert'>
+						<p
+							className='text-destructive text-sm'
+							id={CONFIRM_ERROR_ID}
+							role='alert'
+						>
 							{en.trash.confirmMismatch}
 						</p>
 					) : null}

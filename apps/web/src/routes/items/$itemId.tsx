@@ -33,6 +33,7 @@ import {
 	patchedGallerySearchParams,
 	toggleTag,
 } from '@/lib/search-params';
+import { cn } from '@/lib/utils';
 
 /** Item detail route: full preview stage + editable inspector (#12). */
 export const Route = createFileRoute('/items/$itemId')({
@@ -256,7 +257,7 @@ function ItemPage() {
 									</Button>
 								)}
 								<a
-									className={buttonVariants({ size: 'lg' })}
+									className={cn(buttonVariants({ size: 'lg' }))}
 									download
 									href={downloadUrl(data.id)}
 								>

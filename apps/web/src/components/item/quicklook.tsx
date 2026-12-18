@@ -13,6 +13,7 @@ import { downloadUrl, itemQueryOptions } from '@/lib/api';
 import { en } from '@/lib/en';
 import { wrapTabWithin } from '@/lib/focus-trap';
 import { itemMetaLine } from '@/lib/inspector';
+import { cn } from '@/lib/utils';
 
 type QuickLookProps = {
 	item: ItemResponse;
@@ -86,7 +87,7 @@ function QuickLookOverlay({ item, onClose, onItemTrashed }: QuickLookProps) {
 					</div>
 					<div className='flex shrink-0 items-center gap-1'>
 						<a
-							className={buttonVariants({ size: 'sm', variant: 'outline' })}
+							className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}
 							download
 							href={downloadUrl(item.id)}
 						>

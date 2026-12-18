@@ -10,6 +10,7 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog';
 import { en } from '@/lib/en';
+import { cn } from '@/lib/utils';
 import type { ImportSettled } from './import-form';
 import { ImportForm } from './import-form';
 
@@ -45,7 +46,9 @@ export function ImportDialog({
 					<DialogTitle>{en.importPage.dialogTitle}</DialogTitle>
 					<DialogClose
 						aria-label={en.importPage.close}
-						className={buttonVariants({ size: 'icon-sm', variant: 'ghost' })}
+						className={cn(
+							buttonVariants({ size: 'icon-sm', variant: 'ghost' })
+						)}
 						title={en.importPage.close}
 						type='button'
 					>

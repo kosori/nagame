@@ -144,6 +144,7 @@ describe('ImportForm controls on the shared scale (#70)', () => {
 		const labelClass = label.getAttribute('class') ?? '';
 		expect(labelClass).toContain('bg-background');
 		expect(labelClass).toContain('border-border');
+		expect(labelClass).not.toContain('border-transparent');
 		expect(labelClass).toContain('h-8');
 		expect(labelClass).toContain('cursor-pointer');
 		const input = label.querySelector<HTMLInputElement>('input#import-files');
