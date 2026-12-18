@@ -172,6 +172,7 @@ def seeded_trash(migrated_engine: Engine) -> dict[str, Any]:
         ids: dict[str, str] = {}
         specs: dict[str, dict[str, Any]] = {
             "zebra": {
+                "id": "01MA3A41C4YTG6CPKAZRF09N4J",
                 "title": "Zebra Trash",
                 "submitted_filename": "zebra.jpg",
                 "deleted_at": dt("2024-06-01T10:00:00"),
@@ -183,6 +184,7 @@ def seeded_trash(migrated_engine: Engine) -> dict[str, Any]:
                 "provenance": [{"origin_url": "https://example.com/zebra", "origin_path": None}],
             },
             "apple": {
+                "id": "01MA3A41C5XC32STN4VW3BH886",
                 "title": "Apple Trash",
                 "submitted_filename": "apple.png",
                 "ext": "png",
@@ -197,6 +199,7 @@ def seeded_trash(migrated_engine: Engine) -> dict[str, Any]:
                 ],
             },
             "mango": {
+                "id": "01MA3A41C6H31MP1EAVGC1MG5W",
                 "title": "Mango Video",
                 "submitted_filename": "mango.mp4",
                 "ext": "mp4",
@@ -209,6 +212,7 @@ def seeded_trash(migrated_engine: Engine) -> dict[str, Any]:
                 "media": {"kind": "video", "previewable": True},
             },
             "nectarine": {
+                "id": "01MA3A41C698H1NGJQDTE0KCZB",
                 "title": "Nectarine Trash",
                 "submitted_filename": "nectarine.pdf",
                 "ext": "pdf",
@@ -312,8 +316,8 @@ def test_trash_sorts_have_stable_tiebreak_and_offset(
     e = migrated_engine
     s = seeded_trash
     expected = {
-        "deleted_desc": [s["apple"], s["nectarine"], s["mango"], s["zebra"]],
-        "deleted_asc": [s["zebra"], s["mango"], s["nectarine"], s["apple"]],
+        "deleted_desc": [s["apple"], s["mango"], s["nectarine"], s["zebra"]],
+        "deleted_asc": [s["zebra"], s["nectarine"], s["mango"], s["apple"]],
         "title_asc": [s["apple"], s["mango"], s["nectarine"], s["zebra"]],
         "title_desc": [s["zebra"], s["nectarine"], s["mango"], s["apple"]],
     }
