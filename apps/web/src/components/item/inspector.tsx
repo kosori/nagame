@@ -124,7 +124,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 		? tagOptionsQuery.data
 		: [];
 	const [draft, setDraft] = useState<ItemDraft>(() => draftFrom(item));
-	const tagListId = useId().replace(/:/gu, '');
 	const [tagInput, setTagInput] = useState('');
 	const [saveError, setSaveError] = useState(false);
 	const detailKey = ['items.detail', item.id] as const;
@@ -345,14 +344,11 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					) : null}
 					<Input
 						aria-label={en.inspector.tags}
-						className='[&::-webkit-calendar-picker-indicator]:hidden'
-						list={tagListId}
 						onChange={onTagInputChange}
 						onKeyDown={onTagInputKeyDown}
 						placeholder={en.inspector.tagsPlaceholder}
 						value={tagInput}
 					/>
-					<TagDatalist id={tagListId} tagOptions={tagOptions} />
 					{suggestions.length > 0 ? (
 						<div className='flex flex-wrap gap-1'>
 							{suggestions.map((suggestion) => (
@@ -477,29 +473,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				)}
 			</section>
 		</div>
-	);
-}
-
-/** Hidden datalist of canonical tags + aliases for native input suggestions. */
-function TagDatalist({
-	id,
-	tagOptions,
-}: {
-	id: string;
-	tagOptions: TagOption[];
-}) {
-	const values = (Array.isArray(tagOptions) ? tagOptions : []).flatMap(
-		(tag) => [
-			typeof tag?.name === 'string' ? tag.name : '',
-			...(Array.isArray(tag?.aliases) ? tag.aliases : []),
-		]
-	);
-	return (
-		<datalist id={id}>
-			{values.map((value) => (
-				<option key={value} value={value} />
-			))}
-		</datalist>
 	);
 }
 

@@ -149,10 +149,9 @@ describe('ItemInspector fields on the shared scale (#70)', () => {
 			'input[aria-label="Tags"]'
 		);
 		expect(tagInput?.getAttribute('data-slot')).toBe('input');
-		expect(tagInput?.getAttribute('list')).toBeTruthy();
-		expect(
-			container.querySelector(`#${tagInput?.getAttribute('list')}`)?.tagName
-		).toBe('DATALIST');
+		// No native datalist arrow: suggestions are the chip row below the field.
+		expect(tagInput?.getAttribute('list')).toBeNull();
+		expect(container.querySelector('datalist')).toBeNull();
 		const source = [
 			...container.querySelectorAll<HTMLInputElement>('input'),
 		].at(-1);
