@@ -28,20 +28,20 @@ function RootComponent() {
 	);
 }
 
-/** Shown for unmatched paths (404): themed on the page ground (#65). */
+/** Shown for unmatched paths (404): left-aligned themed block on the page ground. */
 export function NotFoundComponent() {
 	return (
-		<main className='bg-background text-foreground flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center'>
-			<h1 className='text-xl font-semibold'>{en.notFound.title}</h1>
-			<p className='text-muted-foreground max-w-prose text-sm'>
-				{en.notFound.body}
-			</p>
-			<Link
-				className='bg-accent text-accent-foreground rounded-control px-3 py-2 text-sm font-medium hover:underline'
-				to='/'
-			>
-				{en.notFound.back}
-			</Link>
+		<main className='bg-background text-foreground min-h-dvh w-full'>
+			<div className='mx-auto flex w-full max-w-5xl flex-col items-start gap-2 px-6 pt-24 pb-12'>
+				<h1 className='text-xl font-semibold'>{en.notFound.title}</h1>
+				<p className='text-muted-foreground text-sm'>{en.notFound.body}</p>
+				<Link
+					className='text-primary text-sm font-medium hover:underline'
+					to='/'
+				>
+					{en.notFound.back}
+				</Link>
+			</div>
 		</main>
 	);
 }

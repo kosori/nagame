@@ -1,4 +1,5 @@
 import type { TrashItemResponse } from '@nagame/api-client';
+import { IconSearchOff, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
@@ -511,8 +512,12 @@ function TrashPage() {
 					</div>
 				) : surface === 'no-matches' ? (
 					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+						<IconSearchOff
+							aria-hidden='true'
+							className='text-muted-foreground size-12 md:size-16'
+						/>
 						<h2
-							className='text-base font-semibold'
+							className='text-xl font-semibold'
 							data-trash-empty-heading=''
 							ref={emptyHeadingRef}
 							tabIndex={-1}
@@ -528,8 +533,12 @@ function TrashPage() {
 					</div>
 				) : surface === 'empty-trash' ? (
 					<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
+						<IconTrash
+							aria-hidden='true'
+							className='text-muted-foreground size-12 md:size-16'
+						/>
 						<h2
-							className='text-base font-semibold'
+							className='text-xl font-semibold'
 							data-trash-empty-heading=''
 							ref={emptyHeadingRef}
 							tabIndex={-1}

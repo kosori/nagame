@@ -1,3 +1,5 @@
+import type { TablerIcon } from '@tabler/icons-react';
+import { IconFolderMinus, IconPhoto, IconSearchOff } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { en } from '@/lib/en';
@@ -16,6 +18,16 @@ export type LibrarySurfaceStateProps = {
 };
 
 const LOADING_TILES = 12;
+
+/** Large muted state icon above a surface-state heading. */
+function SurfaceIcon({ icon: Icon }: { icon: TablerIcon }) {
+	return (
+		<Icon
+			aria-hidden='true'
+			className='text-muted-foreground size-12 md:size-16'
+		/>
+	);
+}
 
 /**
  * Library surface states (#61): loading skeleton rows at the current
@@ -71,7 +83,8 @@ export function LibrarySurfaceState({
 	if (state === 'empty-library') {
 		return (
 			<div className={shell} data-surface-state='empty-library'>
-				<h1 className='text-base font-semibold'>
+				<SurfaceIcon icon={IconPhoto} />
+				<h1 className='text-xl font-semibold'>
 					{en.gallery.emptyLibraryTitle}
 				</h1>
 				<p className='text-muted-foreground max-w-prose text-sm'>
@@ -87,9 +100,8 @@ export function LibrarySurfaceState({
 	if (state === 'empty-folder') {
 		return (
 			<div className={shell} data-surface-state='empty-folder'>
-				<h1 className='text-base font-semibold'>
-					{en.gallery.emptyFolderTitle}
-				</h1>
+				<SurfaceIcon icon={IconFolderMinus} />
+				<h1 className='text-xl font-semibold'>{en.gallery.emptyFolderTitle}</h1>
 				<p className='text-muted-foreground max-w-prose text-sm'>
 					{en.gallery.emptyFolderBody}
 				</p>
@@ -102,7 +114,8 @@ export function LibrarySurfaceState({
 
 	return (
 		<div className={shell} data-surface-state='zero-results'>
-			<h1 className='text-base font-semibold'>{en.gallery.zeroResultsTitle}</h1>
+			<SurfaceIcon icon={IconSearchOff} />
+			<h1 className='text-xl font-semibold'>{en.gallery.zeroResultsTitle}</h1>
 			<p className='text-muted-foreground max-w-prose text-sm'>
 				{en.gallery.zeroResultsBody}
 			</p>

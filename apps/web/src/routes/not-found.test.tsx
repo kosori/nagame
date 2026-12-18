@@ -72,5 +72,16 @@ describe('NotFoundComponent (#65)', () => {
 		const back = mounted.querySelector('main a');
 		expect(back?.getAttribute('href')).toBe('/');
 		expect(back?.textContent).toBe('Go to the library');
+		expect(back?.className).toContain('text-primary');
+	});
+
+	it('lays out as a left-aligned column with top padding (design)', async () => {
+		const mounted = await mountNotFound();
+		const main = mounted.querySelector('main');
+		expect(main?.className).not.toContain('items-center');
+		const block = main?.firstElementChild;
+		expect(block?.className).toContain('items-start');
+		expect(block?.className).toContain('pt-24');
+		expect(block?.className).toContain('max-w-5xl');
 	});
 });

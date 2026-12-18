@@ -41,7 +41,9 @@ function LaneCard({ lane }: { lane: LaneStatusResponse }) {
 						className='rounded-chip border-border bg-muted text-body px-2 py-0.5 text-sm'
 						key={chip.key}
 					>
-						{chip.label}: {chip.value}
+						{chip.value === chip.label
+							? chip.label
+							: `${chip.label}: ${chip.value}`}
 					</span>
 				))}
 			</div>
@@ -142,6 +144,9 @@ function JobsPage() {
 				{en.jobsPage.back}
 			</Link>
 			<h1 className='text-xl font-semibold'>{en.jobsPage.title}</h1>
+			<p className='text-muted-foreground max-w-prose text-sm'>
+				{en.jobsPage.intro}
+			</p>
 			{jobs.isError ? (
 				<div className='flex flex-col items-start gap-2'>
 					<p className='text-sm' role='alert'>
