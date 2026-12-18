@@ -137,6 +137,18 @@ describe('ImportForm Save-to Folder (#60)', () => {
 		expect(options).toEqual(['Library root', 'Trips', 'Trips/2026']);
 	});
 
+	it('labels the Save-to select and keeps it in the muted footer bar', () => {
+		const mounted = mount();
+		const label = mounted.querySelector<HTMLLabelElement>(
+			'label[for="import-folder"]'
+		);
+		expect(label?.textContent).toBe('Save to');
+		const footer = folderSelect(mounted)?.parentElement;
+		expect(footer?.className).toContain('bg-muted');
+		expect(footer?.className).toContain('border-t');
+		expect(footer?.contains(button(mounted, 'Start import'))).toBe(true);
+	});
+
 	it('sends the picked Folder path with every file of the batch', async () => {
 		uploadFileWithProgress.mockResolvedValue({
 			new_items: 1,

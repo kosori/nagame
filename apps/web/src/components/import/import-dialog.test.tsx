@@ -125,13 +125,34 @@ describe('ImportDialog (#60)', () => {
 		expect(dialog).not.toBeNull();
 		const labelledBy = dialog?.getAttribute('aria-labelledby') ?? '';
 		expect(document.querySelector(`[id="${labelledBy}"]`)?.textContent).toBe(
-			'Import files'
+			'Import'
 		);
+		expect(
+			[...(dialog?.querySelectorAll('h2') ?? [])].at(-1)?.textContent
+		).toBe('Import files');
 		expect(dialog?.querySelector('#import-files')).not.toBeNull();
 		const options = [...(dialog?.querySelectorAll('option') ?? [])].map(
 			(option) => option.textContent
 		);
 		expect(options).toEqual(['Library root', 'Trips', 'Trips/2026']);
+	});
+
+	it('separates the Save-to footer bar with its label and primary action', async () => {
+		mount();
+		await flush();
+		const dialog = popup();
+		const select = dialog?.querySelector('#import-folder');
+		const footer = select?.parentElement;
+		expect(footer?.className).toContain('bg-muted');
+		expect(footer?.className).toContain('border-t');
+		const label = document.querySelector<HTMLLabelElement>(
+			'label[for="import-folder"]'
+		);
+		expect(label?.textContent).toBe('Save to');
+		expect(footer?.contains(label)).toBe(true);
+		const start = button('Start import');
+		expect(footer?.contains(start)).toBe(true);
+		expect(start?.className).toContain('ml-auto');
 	});
 
 	it('invalidates the library and closes after a clean batch', async () => {

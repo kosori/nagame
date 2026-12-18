@@ -26,7 +26,9 @@ function ImportPage() {
 			<p className='text-muted-foreground max-w-prose text-sm'>
 				{en.importPage.body}
 			</p>
-			<ImportForm folders={folders.data ?? []} />
+			<div className='rounded-panel border-border bg-card overflow-hidden border'>
+				<ImportForm folders={folders.data ?? []} />
+			</div>
 		</main>
 	);
 }

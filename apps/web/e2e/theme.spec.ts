@@ -277,7 +277,7 @@ for (const viewport of VIEWPORTS) {
 				// Import dialog: popover role panel over the scrim.
 				await page.getByRole('button', { name: 'Import', exact: true }).click();
 				const importDialog = page.getByRole('dialog', {
-					name: 'Import files',
+					name: 'Import',
 				});
 				await expectPopoverScheme(importDialog, scheme);
 				await page.keyboard.press('Escape');

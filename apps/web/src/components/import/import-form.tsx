@@ -240,38 +240,67 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 	).length;
 
 	return (
-		<>
-			<div className='flex flex-wrap items-center gap-3'>
-				<label
-					className='rounded-control border-input focus-within:border-ring flex items-center gap-2 border px-3 py-1.5 text-sm'
-					htmlFor='import-files'
-				>
-					{en.importPage.choose}
-					<input
-						accept='image/*,video/*,application/pdf,.zip,.svg,.gif'
-						className='sr-only'
-						id='import-files'
-						key={inputEpoch}
-						multiple
-						onChange={onFilesChange}
-						type='file'
-					/>
-				</label>
-				<Button
-					disabled={running || files.length === 0}
-					onClick={onStart}
-					type='button'
-				>
-					{running ? en.importPage.importing : en.importPage.start}
-				</Button>
+		<div className='flex flex-col'>
+			<div className='flex flex-col gap-3 px-4 pt-3 pb-4'>
+				<div className='flex flex-wrap items-center gap-3'>
+					<label
+						className='rounded-control border-border bg-background hover:bg-muted focus-within:border-ring inline-flex h-8 cursor-pointer items-center gap-1.5 border px-2.5 text-sm font-medium transition-colors'
+						htmlFor='import-files'
+					>
+						{en.importPage.choose}
+						<input
+							accept='image/*,video/*,application/pdf,.zip,.svg,.gif'
+							className='sr-only'
+							id='import-files'
+							key={inputEpoch}
+							multiple
+							onChange={onFilesChange}
+							type='file'
+						/>
+					</label>
+				</div>
+
+				{rows.length > 0 ? (
+					<p aria-live='polite' className='text-meta text-muted-foreground'>
+						{en.importPage.batchProgress(done, rows.length)}
+					</p>
+				) : null}
+
+				{rows.length === 0 && files.length === 0 ? (
+					<p className='text-muted-foreground text-sm'>{en.importPage.empty}</p>
+				) : rows.length === 0 ? (
+					<div className='flex flex-col gap-2'>
+						<p className='text-meta text-muted-foreground font-medium'>
+							{en.importPage.chosen}
+						</p>
+						<ul className='flex flex-col gap-2'>
+							{files.map((file) => (
+								<ChosenFileRow
+									file={file}
+									key={`${file.name}-${file.size}-${file.lastModified}`}
+									onRemove={onRemoveFile}
+								/>
+							))}
+						</ul>
+					</div>
+				) : (
+					<ul className='flex flex-col gap-2'>
+						{rows.map((row) => (
+							<UploadRowView key={row.id} row={row} />
+						))}
+					</ul>
+				)}
 			</div>
 
-			<div className='flex flex-col gap-1'>
-				<label className='text-meta font-medium' htmlFor='import-folder'>
-					{en.importPage.folderLabel}
+			<div className='bg-muted border-border flex flex-wrap items-center gap-3 border-t px-4 py-3'>
+				<label
+					className='text-meta text-muted-foreground font-medium'
+					htmlFor='import-folder'
+				>
+					{en.importPage.saveTo}
 				</label>
 				<select
-					className='rounded-control border-input focus-visible:border-ring h-8 w-full max-w-sm border bg-transparent px-2.5 text-sm outline-none'
+					className='rounded-control border-input focus-visible:border-ring h-8 w-[212px] max-w-full border bg-transparent px-2.5 text-sm outline-none'
 					disabled={running}
 					id='import-folder'
 					onChange={onFolderChange}
@@ -284,38 +313,15 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 						</option>
 					))}
 				</select>
+				<Button
+					className='ml-auto'
+					disabled={running || files.length === 0}
+					onClick={onStart}
+					type='button'
+				>
+					{running ? en.importPage.importing : en.importPage.start}
+				</Button>
 			</div>
-
-			{rows.length > 0 ? (
-				<p aria-live='polite' className='text-meta text-muted-foreground'>
-					{en.importPage.batchProgress(done, rows.length)}
-				</p>
-			) : null}
-
-			{rows.length === 0 && files.length === 0 ? (
-				<p className='text-muted-foreground text-sm'>{en.importPage.empty}</p>
-			) : rows.length === 0 ? (
-				<div className='flex flex-col gap-2'>
-					<p className='text-meta text-muted-foreground font-medium'>
-						{en.importPage.chosen}
-					</p>
-					<ul className='flex flex-col gap-2'>
-						{files.map((file) => (
-							<ChosenFileRow
-								file={file}
-								key={`${file.name}-${file.size}-${file.lastModified}`}
-								onRemove={onRemoveFile}
-							/>
-						))}
-					</ul>
-				</div>
-			) : (
-				<ul className='flex flex-col gap-2'>
-					{rows.map((row) => (
-						<UploadRowView key={row.id} row={row} />
-					))}
-				</ul>
-			)}
-		</>
+		</div>
 	);
 }

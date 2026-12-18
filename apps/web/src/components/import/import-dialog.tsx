@@ -40,9 +40,9 @@ export function ImportDialog({
 
 	return (
 		<Dialog onOpenChange={onOpenChange} open={open}>
-			<DialogContent>
-				<div className='flex items-start justify-between gap-2'>
-					<DialogTitle>{en.importPage.title}</DialogTitle>
+			<DialogContent className='w-[min(520px,calc(100vw-2rem))] gap-0 overflow-hidden p-0'>
+				<div className='border-border flex items-center justify-between gap-2 border-b px-4 py-3'>
+					<DialogTitle>{en.importPage.dialogTitle}</DialogTitle>
 					<DialogClose
 						aria-label={en.importPage.close}
 						className={buttonVariants({ size: 'icon-sm', variant: 'ghost' })}
@@ -52,7 +52,10 @@ export function ImportDialog({
 						<IconX aria-hidden='true' className='size-4' />
 					</DialogClose>
 				</div>
-				<DialogDescription>{en.importPage.body}</DialogDescription>
+				<div className='flex flex-col gap-1 px-4 pt-4'>
+					<h2 className='text-[15px] font-semibold'>{en.importPage.title}</h2>
+					<DialogDescription>{en.importPage.body}</DialogDescription>
+				</div>
 				<ImportForm folders={folders} onSettled={onSettled} />
 			</DialogContent>
 		</Dialog>

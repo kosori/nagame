@@ -83,7 +83,7 @@ async function importThroughDialog(
 	folderPath: string | null
 ): Promise<void> {
 	await page.getByRole('button', { name: 'Import', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Import files' });
+	const dialog = page.getByRole('dialog', { name: 'Import' });
 	await expect(dialog).toBeVisible();
 	await dialog.locator('#import-files').setInputFiles({
 		buffer: solidPng(red),
