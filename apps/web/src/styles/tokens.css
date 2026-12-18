@@ -1,82 +1,133 @@
 /*
- * Semantic tokens — translation of the Doop Hybrid++ frame literals into
- * the vendored shadcn/ui `base-nova` theme (spec #1, ticket #11).
+ * Semantic tokens — one token set, two first-class palettes (issue #53).
  *
- * Frame literals are visual intent only; the canvas's own tokens were a
- * style trial and are NOT copied. Upstream base-nova is the base; every
- * divergence below is deliberate and also tabled in apps/web/README.md:
+ * Every component reads these roles only; no component branches on the
+ * theme. Light is the base (`:root`); dark is the same roles with flipped
+ * values, activated by `@media (prefers-color-scheme: dark)` so the
+ * production CSP needs no inline script and no runtime watcher. No FOUC
+ * is possible because the palette is CSS from the first paint.
  *
- *   token              upstream base-nova   here (frame intent)
- *   --radius           0.625rem (10px)     5px control radius (--radius-control)
- *   --radius-sm/md/lg  derived from --radius  tile / inner / control scale
- *   --radius-xl        --radius * 1.4      panel radius (6px)
- *   (new scale)        —                   --radius-tile/inner/control/panel/chip
- *   --primary          blue ~oklch(.6 .17) frame #2f6fed -> oklch(0.574 0.202 262)
- *   --ring             neutral             same frame blue (2px focus rings)
- *   --stage            —                   detail backdrop, slight blue-grey
- *   --muted-foreground oklch(0.556 0 0)    oklch(0.44 0 0): AA at small sizes
- *                                          (frame greys ~3.2-3.5:1 fail AA)
- *   button focus ring  focus-visible:ring-3 / aria-invalid:ring-3 (upstream)
- *                                          focus-visible:ring-2 / aria-invalid:ring-2
- *                                          (frame 2px focus rings; --ring blue)
- *   input focus ring   focus-visible:ring-3 / aria-invalid:ring-3 (upstream)
- *                                          focus-visible:ring-2 / aria-invalid:ring-2
+ *   :root                 light palette (base, `color-scheme: light`)
+ *   @media dark           `:root:not(.light)` — OS dark, overridable
+ *   .dark                 future explicit-override hook (same values)
  *
- * Unchanged from upstream: all neutral surfaces/foregrounds/borders.
- * Light theme only in v1 — `.dark` values are kept dark-ready upstream
- * defaults but the app never applies the `dark` class.
+ * The `.dark` block duplicates the media block on purpose: CSS has no
+ * shared-block syntax and the media query must stay class-free until a
+ * toggle exists. `styles/theme.test.ts` pins the two blocks equal, so the
+ * copies cannot drift.
+ *
+ * Radius scale is theme-independent: tile 10px, inner/control 8px,
+ * panel 12px, chips are pills. `--radius` stays the control radius so
+ * upstream `rounded-lg` lands on controls; `globals.css` remaps
+ * sm/md/lg/xl onto the named scale.
+ *
+ * `--success` / `--warning` are status fills and dots, not body text on
+ * light. Use `--body` or `--foreground` on `--muted-strong` fills.
+ * Vendored button/input focus rings stay `focus-visible:ring-2` (2px).
+ *
+ * `styles/theme-literals.test.ts` fails on raw colour literals and
+ * hardcoded palette utilities in UI source; this file is the palette
+ * source of truth and is the one CSS file the guard skips.
  */
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  /* Frame blue #2f6fed converted to oklch. */
-  --primary: oklch(0.574 0.202 262);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  /* Dark enough to pass WCAG AA on white at small text sizes. */
-  --muted-foreground: oklch(0.44 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.574 0.202 262);
-  /* Detail-view backdrop (upstream has no equivalent). */
-  --stage: oklch(0.965 0.005 262);
-  /* Frame radius scale: tiles 3 / inner 4 / controls 5 / panels 6 / chips 12. */
-  --radius-tile: 3px;
-  --radius-inner: 4px;
-  --radius-control: 5px;
-  --radius-panel: 6px;
-  --radius-chip: 12px;
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #f8fafc;
+  --secondary-foreground: #0f172a;
+  --muted: #f8fafc;
+  --muted-strong: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #eff6ff;
+  --accent-foreground: #1e40af;
+  --body: #334155;
+  --destructive: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #2563eb;
+  /* Detail/QuickLook backdrop. */
+  --stage: #f1f5f9;
+  /* Modal/sheet backdrop. */
+  --scrim: rgba(15, 23, 42, 0.4);
+  /* Badge pill over artwork; constant alpha per theme. */
+  --badge-scrim: rgba(255, 255, 255, 0.78);
+  /* Brand mark back rectangle (logo-specific literal pair). */
+  --logo-back: #60a5fa;
+  --radius-tile: 10px;
+  --radius-inner: 8px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-chip: 9999px;
   --radius: var(--radius-control);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --background: #020617;
+    --foreground: #f1f5f9;
+    --card: #0f172a;
+    --card-foreground: #f1f5f9;
+    --popover: #0f172a;
+    --popover-foreground: #f1f5f9;
+    --primary: #60a5fa;
+    --primary-foreground: #0f172a;
+    --secondary: #0f172a;
+    --secondary-foreground: #f1f5f9;
+    --muted: #0f172a;
+    --muted-strong: #1e293b;
+    --muted-foreground: #94a3b8;
+    --accent: #172554;
+    --accent-foreground: #bfdbfe;
+    --body: #cbd5e1;
+    --destructive: #ef4444;
+    --success: #16a34a;
+    --warning: #d97706;
+    --border: #1e293b;
+    --input: #1e293b;
+    --ring: #60a5fa;
+    --stage: #020617;
+    --scrim: rgba(2, 6, 23, 0.72);
+    --badge-scrim: rgba(2, 6, 23, 0.62);
+    --logo-back: #bfdbfe;
+    color-scheme: dark;
+  }
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.62 0.17 262);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.62 0.17 262);
-  --stage: oklch(0.18 0.005 262);
+  --background: #020617;
+  --foreground: #f1f5f9;
+  --card: #0f172a;
+  --card-foreground: #f1f5f9;
+  --popover: #0f172a;
+  --popover-foreground: #f1f5f9;
+  --primary: #60a5fa;
+  --primary-foreground: #0f172a;
+  --secondary: #0f172a;
+  --secondary-foreground: #f1f5f9;
+  --muted: #0f172a;
+  --muted-strong: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #172554;
+  --accent-foreground: #bfdbfe;
+  --body: #cbd5e1;
+  --destructive: #ef4444;
+  --success: #16a34a;
+  --warning: #d97706;
+  --border: #1e293b;
+  --input: #1e293b;
+  --ring: #60a5fa;
+  --stage: #020617;
+  --scrim: rgba(2, 6, 23, 0.72);
+  --badge-scrim: rgba(2, 6, 23, 0.62);
+  --logo-back: #bfdbfe;
+  color-scheme: dark;
 }

@@ -1,7 +1,18 @@
 // @vitest-environment jsdom
 import type { JobsStatusResponse } from '@nagame/api-client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { jobsStatusQueryOptions, thumbTierForSize } from './api';
+import {
+	facetsQueryOptions,
+	jobsStatusQueryOptions,
+	libraryCountQueryOptions,
+	thumbTierForSize,
+	trashFacetsQueryOptions,
+	trashSearchQueryOptions,
+	untaggedCountQueryOptions,
+} from './api';
+import type { QueryAST } from './search-params';
+import { parseLibrarySearch } from './search-params';
+import { parseTrashSearch, trashQueryAST } from './trash-search';
 
 type FakeQuery = {
 	state: { data: JobsStatusResponse | undefined; dataUpdatedAt: number };
@@ -84,6 +95,92 @@ describe('jobsStatusQueryOptions polling (#38)', () => {
 		expect(poll(query, fn, payload({ running: 1 }), 1000)).toBe(false);
 		setVisibility('visible');
 		expect(poll(query, fn, payload({ running: 1 }), 2000)).toBe(2000);
+	});
+});
+
+describe('smart-view query options (#57)', () => {
+	it('facets key carries the Smart view conditions and the gate', () => {
+		const options = facetsQueryOptions(
+			parseLibrarySearch({ view: 'untagged' }),
+			{ tagNames: ['sun'] },
+			false
+		);
+		const ast = options.queryKey[1] as QueryAST;
+		expect(ast.all).toEqual([{ field: 'tags', op: 'lacks', value: ['sun'] }]);
+		expect(options.enabled).toBe(false);
+		expect(
+			facetsQueryOptions(parseLibrarySearch({ view: 'untagged' }), {
+				tagNames: ['sun'],
+			}).queryKey
+		).not.toEqual(facetsQueryOptions(parseLibrarySearch({})).queryKey);
+	});
+
+	it('Untagged count is enabled only once tag names exist', () => {
+		expect(untaggedCountQueryOptions([]).enabled).toBe(false);
+		const options = untaggedCountQueryOptions(['sun', 'cabin']);
+		expect(options.enabled).toBe(true);
+		const ast = options.queryKey[2] as QueryAST;
+		expect(ast.all).toEqual([
+			{ field: 'tags', op: 'lacks', value: ['cabin', 'sun'] },
+		]);
+	});
+});
+
+describe('empty-inspector stats counts (#59)', () => {
+	it('keys every count under the items-list prefix for invalidation', () => {
+		expect(libraryCountQueryOptions(parseLibrarySearch({})).queryKey[0]).toBe(
+			'items.list'
+		);
+		expect(untaggedCountQueryOptions(['sun']).queryKey[0]).toBe('items.list');
+	});
+
+	it('Items counts the unfiltered library with an empty AST', () => {
+		const options = libraryCountQueryOptions(parseLibrarySearch({}));
+		expect((options.queryKey[2] as QueryAST).all).toEqual([]);
+	});
+
+	it('Favorites counts favorite-is-true with its own query', () => {
+		const items = libraryCountQueryOptions(parseLibrarySearch({}));
+		const favorites = libraryCountQueryOptions(
+			parseLibrarySearch({ favorite: 'yes' })
+		);
+		expect((favorites.queryKey[2] as QueryAST).all).toEqual([
+			{ field: 'favorite', op: 'is', value: true },
+		]);
+		expect(favorites.queryKey).not.toEqual(items.queryKey);
+	});
+});
+
+describe('trash query options (#63)', () => {
+	it('keys pages under the trash-list prefix with AST, sort, limit and offset', () => {
+		const search = parseTrashSearch({ q: 'lake', sort: 'title_asc' });
+		const options = trashSearchQueryOptions(search, 50, 100);
+		expect(options.queryKey).toEqual([
+			'trash.list',
+			'page',
+			trashQueryAST(search),
+			'title_asc',
+			50,
+			100,
+		]);
+		expect(
+			trashSearchQueryOptions(parseTrashSearch({ q: 'lake' }), 50, 100).queryKey
+		).not.toEqual(
+			trashSearchQueryOptions(parseTrashSearch({}), 50, 100).queryKey
+		);
+	});
+
+	it('keys facets under the trash-list prefix so empty/restore refresh them', () => {
+		const search = parseTrashSearch({ type: 'image' });
+		const options = trashFacetsQueryOptions(search);
+		expect(options.queryKey).toEqual([
+			'trash.list',
+			'facets',
+			trashQueryAST(search),
+		]);
+		expect(options.queryKey).not.toEqual(
+			trashSearchQueryOptions(search, 50, 0).queryKey
+		);
 	});
 });
 

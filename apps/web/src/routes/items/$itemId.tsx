@@ -26,13 +26,14 @@ import {
 } from '@/lib/api';
 import { requireAuth } from '@/lib/auth-gate';
 import { en } from '@/lib/en';
-import { formatBytes } from '@/lib/inspector';
+import { itemMetaLine } from '@/lib/inspector';
 import type { LibraryInspectorTab, LibrarySearch } from '@/lib/search-params';
 import {
 	gallerySearchFromState,
 	patchedGallerySearchParams,
 	toggleTag,
 } from '@/lib/search-params';
+import { cn } from '@/lib/utils';
 
 /** Item detail route: full preview stage + editable inspector (#12). */
 export const Route = createFileRoute('/items/$itemId')({
@@ -55,10 +56,13 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Detail workspace: stage preview (bg-stage token) beside the inspector —
- * docked at ≥1280, a right Sheet at 768–1279, a bottom Sheet under the
- * full-route preview below 768. Space opens QuickLook; the single-Item
- * original downloads byte-identical from the media endpoint.
+ * Detail workspace (#12/#64): chromeless (no sidebar), stage preview
+ * (bg-stage token with an unconditional border so white media separates
+ * in both themes) beside the inspector — docked at ≥1280, a right Sheet
+ * at 768–1279, a bottom Sheet under the full-route preview below 768.
+ * Space opens QuickLook, Esc returns to the library; the single-Item
+ * original downloads byte-identical from the media endpoint and the AI
+ * state link targets the existing Jobs deep link.
  */
 function ItemPage() {
 	const { itemId } = Route.useParams();
@@ -225,75 +229,78 @@ function ItemPage() {
 	) : null;
 
 	return (
-		<main className='mx-auto flex max-w-6xl flex-col gap-4 p-4 sm:p-6'>
-			<div className='flex flex-wrap items-center gap-2'>
-				<Link
-					className='text-primary flex w-fit items-center gap-1 text-sm hover:underline'
-					state={{ focusItemId: itemId }}
-					to='/'
-				>
-					<IconArrowLeft aria-hidden='true' className='size-4' />
-					{en.detail.back}
-				</Link>
-				{data ? (
-					<span className='ml-auto flex items-center gap-2'>
-						<span className='text-meta text-muted-foreground hidden sm:block'>
-							{en.detail.quickLookHint}
-						</span>
-						{mode === 'docked' ? null : (
-							<Button
-								onClick={openSheet}
-								size='sm'
-								type='button'
-								variant='outline'
-							>
-								{en.inspector.open}
-							</Button>
-						)}
-						<a
-							className={buttonVariants({ size: 'sm' })}
-							download
-							href={downloadUrl(data.id)}
-						>
-							<IconDownload aria-hidden='true' className='size-4' />
-							{en.detail.downloadOriginal}
-						</a>
-					</span>
-				) : null}
-			</div>
-
-			{isLoading ? (
-				<Skeleton className='rounded-panel h-96' />
-			) : data ? (
-				<div className='flex items-start gap-4'>
-					<div className='flex min-w-0 flex-1 flex-col gap-3'>
-						<div className='rounded-panel bg-stage p-4'>
-							<ItemPreview item={data} />
-						</div>
-						<h1 className='text-xl font-semibold'>
-							{data.title || en.gallery.itemTitleFallback}
-						</h1>
-						<p className='text-meta text-muted-foreground'>
-							{data.width && data.height
-								? `${en.detail.dims(data.width, data.height)} · `
-								: ''}
-							{data.ext} · {formatBytes(data.size_bytes)}
-						</p>
+		<main className='flex h-dvh flex-col'>
+			<div className='flex min-h-0 flex-1'>
+				<div className='min-w-0 flex-1 overflow-y-auto'>
+					<header className='flex flex-wrap items-center gap-2 p-4'>
 						<Link
-							className='text-primary text-meta w-fit hover:underline'
-							search={{ item: data.id }}
-							to='/jobs'
+							className='text-primary flex w-fit items-center gap-1 text-sm hover:underline'
+							state={{ focusItemId: itemId }}
+							to='/'
 						>
-							{en.jobsPage.aiStateTitle}
+							<IconArrowLeft aria-hidden='true' className='size-4' />
+							{en.detail.back}
 						</Link>
-					</div>
-					<InspectorHost mode={mode} onClose={closeSheet} open={sheetOpen}>
-						{inspector}
-					</InspectorHost>
+						{data ? (
+							<span className='ml-auto flex items-center gap-2'>
+								<span className='text-meta text-muted-foreground hidden sm:block'>
+									{en.detail.quickLookHint}
+								</span>
+								{mode === 'docked' ? null : (
+									<Button
+										onClick={openSheet}
+										size='lg'
+										type='button'
+										variant='outline'
+									>
+										{en.inspector.open}
+									</Button>
+								)}
+								<a
+									className={cn(buttonVariants({ size: 'lg' }))}
+									download
+									href={downloadUrl(data.id)}
+								>
+									<IconDownload aria-hidden='true' className='size-4' />
+									{en.detail.downloadOriginal}
+								</a>
+							</span>
+						) : null}
+					</header>
+
+					{isLoading ? (
+						<div className='px-4 pb-4'>
+							<Skeleton className='rounded-panel h-96' />
+						</div>
+					) : data ? (
+						<div className='flex flex-col gap-3 px-4 pb-4'>
+							<div className='rounded-panel bg-stage border-border border p-4'>
+								<ItemPreview item={data} />
+							</div>
+							<h1 className='text-xl font-semibold'>
+								{data.title || en.gallery.itemTitleFallback}
+							</h1>
+							<p className='text-meta text-muted-foreground'>
+								{itemMetaLine(data)}
+							</p>
+							<Link
+								className='text-primary text-meta rounded-chip border-border w-fit border px-2 py-0.5 hover:underline'
+								search={{ item: data.id }}
+								to='/jobs'
+							>
+								{en.detail.aiState}
+							</Link>
+						</div>
+					) : (
+						<p className='text-muted-foreground px-4 text-sm'>
+							{en.detail.notFound}
+						</p>
+					)}
 				</div>
-			) : (
-				<p className='text-muted-foreground text-sm'>{en.detail.notFound}</p>
-			)}
+				<InspectorHost mode={mode} onClose={closeSheet} open={sheetOpen}>
+					{inspector}
+				</InspectorHost>
+			</div>
 
 			{data && quickLookOpen ? (
 				<QuickLookOverlay

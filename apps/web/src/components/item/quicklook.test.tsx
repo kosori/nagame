@@ -63,10 +63,19 @@ describe('QuickLookOverlay inspector at desktop width', () => {
 		expect(html).toContain('Save');
 	});
 
-	it('stays preview-only below 1280', () => {
+	it('stays preview-only below 1280 but keeps title, meta and download', () => {
 		const html = renderAtWidth(900);
 		expect(html).toContain('QuickLook preview');
 		expect(html).not.toContain('Add to favorites');
+		expect(html).toContain('Original title');
+		expect(html).toContain('800 × 400 · JPG · 2.0 KB');
+		expect(html).toContain('Download original');
+		expect(html).toContain('/media/items/01ITEM/original?download=1');
+		// Downloaded link styled as an outline button must keep its border (outline over base transparent).
+		const download = html.match(/<a[^>]*download[^>]*>/u);
+		expect(download?.[0]).not.toContain('border-transparent');
+		expect(download?.[0]).toContain('border-border');
+		expect(html).toContain('Close QuickLook');
 	});
 
 	it('renders a malformed payload (missing tags/media/provenance) without crashing', () => {

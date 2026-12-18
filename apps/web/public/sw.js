@@ -34,7 +34,7 @@
 	'/s/',
 ]; /*__DENIED_END__*/
 
-const CACHE_NAME = 'nagame-shell-v2';
+const CACHE_NAME = 'nagame-shell-v3';
 const INDEX_URL = '/index.html';
 
 self.addEventListener('install', (event) => {

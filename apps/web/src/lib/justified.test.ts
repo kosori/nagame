@@ -153,6 +153,66 @@ describe('anchor compensation', () => {
 	});
 });
 
+describe('packRows caption band (#58)', () => {
+	it('advances y by the media height plus the caption band and gap', () => {
+		// 5 squares at target 200 + 4 gaps of 10 fill a 1000px row at 192;
+		// the band adds a fixed 38 to every row, so f starts at 192+38+10=240.
+		const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+			rowExtra: 38,
+		});
+		expect(rows[0]?.extra).toBe(38);
+		expect(rows[1]?.y).toBe(240);
+	});
+
+	it('defaults the band to zero, so an absent band packs as v1 rows', () => {
+		const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+		});
+		expect(rows[0]?.extra).toBe(0);
+		expect(rows[1]?.y).toBe(202);
+	});
+});
+
+describe('anchor compensation across the caption band (#58)', () => {
+	const items = ['a', 'b', 'c', 'd', 'e', 'f'].map(square);
+	const withBand = (extra: number) =>
+		packRows(items, {
+			containerWidth: 1000,
+			targetRowHeight: 200,
+			gap: 10,
+			rowExtra: extra,
+		});
+
+	it('anchors on a scroll offset inside the caption, not the next row', () => {
+		const rows = withBand(38);
+		// Row 0 band = 192 + 38 = 230; row 1 starts at 240.
+		expect(anchorAt(rows, 229)).toEqual({ itemId: 'a', offsetWithinRow: 229 });
+		expect(anchorAt(rows, 240)).toEqual({ itemId: 'f', offsetWithinRow: 0 });
+		expect(anchorAt(rows, 9999)).toEqual({ itemId: 'f', offsetWithinRow: 238 });
+	});
+
+	it('restores the same Item at the top when captions toggle', () => {
+		const anchor = anchorAt(withBand(38), 250);
+		expect(anchor?.itemId).toBe('f');
+		expect(anchor?.offsetWithinRow).toBe(10);
+		// Captions off: f's row starts at 202, and the 10px offset survives.
+		expect(scrollTopForAnchor(withBand(0), anchor ?? null)).toBe(212);
+	});
+
+	it('clamps a caption-deep offset to the shorter band', () => {
+		// 210px into row 0 sits inside its 38px caption; without a caption
+		// the row is only 192 tall, so the restore clamps to its bottom.
+		expect(
+			scrollTopForAnchor(withBand(0), { itemId: 'a', offsetWithinRow: 210 })
+		).toBe(192);
+	});
+});
+
 describe('moveFocus (roving)', () => {
 	const rows = packRows(['a', 'b', 'c', 'd', 'e', 'f'].map(square), {
 		containerWidth: 1000,
@@ -177,4 +237,46 @@ describe('moveFocus (roving)', () => {
 		expect(moveFocus(2, 'End', rows)).toBe(4);
 		expect(moveFocus(5, 'End', rows)).toBe(5);
 	});
+});
+
+describe('justified packing total height (#58)', () => {
+	// 23 mixed-aspect Items: several rows plus a partial last row.
+	const items = Array.from({ length: 23 }, (_, i) => ({
+		id: `item-${i}`,
+		aspectRatio: [1.5, 0.8, 1, 2][i % 4] ?? 1,
+	}));
+	const gap = 8;
+
+	for (const rowExtra of [0, 38]) {
+		it(`total height equals the summed bands plus gaps (extra ${rowExtra})`, () => {
+			const rows = packRows(items, {
+				containerWidth: 1200,
+				targetRowHeight: 180,
+				gap,
+				rowExtra,
+			});
+			expect(rows.length).toBeGreaterThan(1);
+			const summed =
+				rows.reduce((sum, row) => sum + row.height + row.extra, 0) +
+				gap * (rows.length - 1);
+			const last = rows.at(-1);
+			expect(last).toBeDefined();
+			// The last row's bottom is the total the virtualizer reports.
+			expect((last?.y ?? 0) + (last ? last.height + last.extra : 0)).toBe(
+				summed
+			);
+			// Every row advances by its band plus one gap, with no drift.
+			for (const [index, row] of rows.entries()) {
+				if (index === 0) {
+					continue;
+				}
+				const previous = rows[index - 1];
+				expect(row.y).toBe(
+					(previous?.y ?? 0) +
+						(previous ? previous.height + previous.extra : 0) +
+						gap
+				);
+			}
+		});
+	}
 });

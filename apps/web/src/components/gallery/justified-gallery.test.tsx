@@ -8,7 +8,7 @@ import {
 	RouterProvider,
 	useLocation,
 } from '@tanstack/react-router';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RawLibrarySearch } from '@/lib/search-params';
@@ -70,6 +70,8 @@ type Harness = {
 	tileLinks: () => HTMLElement[];
 	selectButtons: () => HTMLElement[];
 	activeIndex: () => number;
+	scroller: () => HTMLElement;
+	rerender: (overrides: Partial<GalleryOptions>) => Promise<void>;
 	unmount: () => void;
 };
 
@@ -219,30 +221,48 @@ async function focusElement(element: HTMLElement): Promise<void> {
 
 let harness: Harness | null = null;
 
-/** Mount JustifiedGallery on a minimal real router (index + item routes). */
-async function mountGallery(options: {
+type GalleryOptions = {
+	captions?: boolean;
 	gallerySearch?: RawLibrarySearch;
 	items?: ItemResponse[];
 	onToggleSelect?: (item: ItemResponse) => void;
 	onUserScroll?: () => void;
+	resetKey?: number;
 	selectedIds?: ReadonlySet<string>;
 	targetRowHeight?: number;
-}): Promise<Harness> {
+	variant?: 'library' | 'trash';
+};
+
+/** Re-render hook for the gallery probe (caption toggle test). */
+let setGalleryOptions: ((next: GalleryOptions) => void) | null = null;
+
+/** Route component that owns the gallery props so a test can repack them. */
+function GalleryProbe({ initial }: { initial: GalleryOptions }) {
+	const [options, setOptions] = useState(initial);
+	setGalleryOptions = setOptions;
+	return (
+		<JustifiedGallery
+			captions={options.captions ?? true}
+			gallerySearch={options.gallerySearch}
+			items={options.items ?? ITEMS}
+			onToggleSelect={options.onToggleSelect}
+			onUserScroll={options.onUserScroll}
+			resetKey={options.resetKey}
+			selectedIds={options.selectedIds}
+			targetRowHeight={options.targetRowHeight ?? 200}
+			variant={options.variant}
+		/>
+	);
+}
+
+/** Mount JustifiedGallery on a minimal real router (index + item routes). */
+async function mountGallery(options: GalleryOptions = {}): Promise<Harness> {
 	stubLayout();
 	const rootRoute = createRootRoute();
 	const indexRoute = createRoute({
 		getParentRoute: () => rootRoute,
 		path: '/',
-		component: () => (
-			<JustifiedGallery
-				gallerySearch={options.gallerySearch}
-				items={options.items ?? ITEMS}
-				onToggleSelect={options.onToggleSelect}
-				onUserScroll={options.onUserScroll}
-				selectedIds={options.selectedIds}
-				targetRowHeight={options.targetRowHeight ?? 200}
-			/>
-		),
+		component: () => <GalleryProbe initial={options} />,
 	});
 	const itemRoute = createRoute({
 		getParentRoute: () => rootRoute,
@@ -279,6 +299,14 @@ async function mountGallery(options: {
 				(button) => button.getAttribute('aria-pressed') !== null
 			),
 		activeIndex: () => tileLinks().findIndex((link) => link.tabIndex === 0),
+		scroller: () =>
+			container.querySelector<HTMLElement>('.overflow-y-auto') as HTMLElement,
+		rerender: async (overrides) => {
+			act(() => {
+				setGalleryOptions?.({ ...options, ...overrides });
+			});
+			await flushFrames();
+		},
 		unmount: () => {
 			act(() => {
 				root.unmount();
@@ -316,10 +344,90 @@ describe('JustifiedGallery tile thumb tier + placeholder (#47)', () => {
 		});
 		const [linkA] = mounted.tileLinks();
 		expect(linkA).toBeDefined();
-		expect((linkA as HTMLElement).style.backgroundColor).toBe('rgb(254, 0, 1)');
+		const media = (linkA as HTMLElement).querySelector<HTMLElement>(
+			'[data-tile-media]'
+		);
+		expect(media?.style.backgroundColor).toBe('rgb(254, 0, 1)');
 		expect(
 			(linkA as HTMLElement).querySelector('img[aria-hidden="true"]')
 		).toBeNull();
+	});
+});
+
+describe('JustifiedGallery captions (#58)', () => {
+	it('renders the title and dimensions · type inside the tile link', async () => {
+		const mounted = await mountGallery({
+			items: [item('a', { title: 'Lake house', width: 1920, height: 1080 })],
+		});
+		const linkA = mounted.tileLinks()[0] as HTMLElement;
+		const caption = linkA.querySelector('[data-tile-caption]');
+		expect(caption).not.toBeNull();
+		expect(caption?.textContent).toBe('Lake house1920 × 1080 · JPG');
+	});
+
+	it('omits the caption band when captions are off', async () => {
+		const mounted = await mountGallery({ captions: false });
+		const linkA = mounted.tileLinks()[0] as HTMLElement;
+		expect(linkA.querySelector('[data-tile-caption]')).toBeNull();
+		// Media band only: 5 squares in 1000px with 8px gaps pack at
+		// (1000 - 32) / 5 = 193.6, with no extra 38px band.
+		expect(linkA.style.height).toBe('193.6px');
+	});
+
+	it('adds exactly the 38px band to the tile box with captions on', async () => {
+		const mounted = await mountGallery({ captions: true });
+		const linkA = mounted.tileLinks()[0] as HTMLElement;
+		// 193.6 media + 38 band = 231.6.
+		expect(linkA.style.height).toBe('231.6px');
+		expect(
+			linkA.querySelector<HTMLElement>('[data-tile-caption]')?.style.height
+		).toBe('38px');
+	});
+
+	it('keeps one tab stop per tile with captions on', async () => {
+		const mounted = await mountGallery({
+			captions: true,
+			onToggleSelect: vi.fn(),
+		});
+		expect([
+			...mounted.container.querySelectorAll('[tabindex="0"]'),
+		]).toHaveLength(1);
+		expect(
+			[...mounted.container.querySelectorAll('button')].filter(
+				(button) => button.getAttribute('aria-pressed') !== null
+			)
+		).toHaveLength(6);
+	});
+
+	it('names the select control after the tile title', async () => {
+		const mounted = await mountGallery({
+			items: [item('a', { title: 'Lake house' })],
+			onToggleSelect: vi.fn(),
+			selectedIds: new Set(['a']),
+		});
+		expect(mounted.selectButtons()[0]?.getAttribute('aria-label')).toBe(
+			'Deselect Lake house'
+		);
+		const unselected = await mountGallery({
+			items: [item('b', { title: 'Pier' })],
+			onToggleSelect: vi.fn(),
+		});
+		expect(unselected.selectButtons()[0]?.getAttribute('aria-label')).toBe(
+			'Select Pier'
+		);
+	});
+
+	it('restores the anchored Item at the top when captions turn off', async () => {
+		const mounted = await mountGallery({ captions: true });
+		const scroller = mounted.scroller();
+		// Row 0 is a 192px band + 38px caption (230); row 1 starts at 240.
+		act(() => {
+			scroller.scrollTop = 250;
+			scroller.dispatchEvent(new Event('scroll'));
+		});
+		await mounted.rerender({ captions: false });
+		// f's row now starts at 202 and the 10px in-row offset survives.
+		expect(scroller.scrollTop).toBe(212);
 	});
 });
 
@@ -586,5 +694,55 @@ describe('JustifiedGallery hover video scrub (#39)', () => {
 		expect(() => mounted.unmount()).not.toThrow();
 		expect(scrubLayer(mounted.container)).toBeNull();
 		harness = null;
+	});
+});
+
+describe('JustifiedGallery trash variant (#62)', () => {
+	it('renders selecting buttons, never links or images', async () => {
+		const onToggleSelect = vi.fn();
+		const mounted = await mountGallery({
+			variant: 'trash',
+			onToggleSelect,
+		});
+		expect(mounted.container.querySelector('a')).toBeNull();
+		expect(mounted.container.querySelector('img')).toBeNull();
+		const tiles = mounted.tileLinks();
+		expect(tiles).toHaveLength(ITEMS.length);
+		expect(tiles[0]?.tagName).toBe('BUTTON');
+		expect(tiles[0]?.getAttribute('aria-label')).toBe('a');
+		act(() => {
+			tiles[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+		expect(onToggleSelect).toHaveBeenCalledOnce();
+		expect(onToggleSelect).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'a' })
+		);
+	});
+
+	it('does not open QuickLook on Space', async () => {
+		const mounted = await mountGallery({ variant: 'trash' });
+		const tile = mounted.tileLinks()[0] as HTMLElement;
+		await focusElement(tile);
+		keydown(tile, ' ');
+		await flushFrames();
+		expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+		expect(mounted.container.textContent).not.toContain('QuickLook preview');
+	});
+
+	it('resets scroll and active index when the reset key changes', async () => {
+		const mounted = await mountGallery({ captions: true, resetKey: 0 });
+		const scroller = mounted.scroller();
+		scroller.scrollTop = 500;
+		expect(mounted.activeIndex()).toBe(0);
+		act(() => {
+			const tile = mounted.tileLinks()[3] as HTMLElement;
+			tile.focus();
+		});
+		await flushFrames();
+		expect(mounted.activeIndex()).toBe(3);
+		scroller.scrollTop = 500;
+		await mounted.rerender({ resetKey: 1 });
+		expect(scroller.scrollTop).toBe(0);
+		expect(mounted.activeIndex()).toBe(0);
 	});
 });

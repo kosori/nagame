@@ -30,7 +30,7 @@ export const Route = createFileRoute('/jobs')({
 /** One lane card: visible sentence summary plus state chips (no live region). */
 function LaneCard({ lane }: { lane: LaneStatusResponse }) {
 	return (
-		<section className='border-border rounded-panel border p-4'>
+		<section className='bg-card border-border rounded-panel border p-4'>
 			<h2 className='text-base font-semibold capitalize'>{lane.lane}</h2>
 			<p className='text-meta text-muted-foreground mt-1'>
 				{laneSummary(lane)}
@@ -38,10 +38,12 @@ function LaneCard({ lane }: { lane: LaneStatusResponse }) {
 			<div className='mt-3 flex flex-wrap gap-1.5'>
 				{jobStateChips(lane).map((chip) => (
 					<span
-						className='rounded-chip border-border bg-muted px-2 py-0.5 text-sm'
+						className='rounded-chip border-border bg-muted text-body px-2 py-0.5 text-sm'
 						key={chip.key}
 					>
-						{chip.label}: {chip.value}
+						{chip.value === chip.label
+							? chip.label
+							: `${chip.label}: ${chip.value}`}
 					</span>
 				))}
 			</div>
@@ -76,7 +78,7 @@ function ItemAiStateSection({ itemId }: { itemId: string }) {
 		void aiState.refetch();
 	}, [aiState]);
 	return (
-		<section className='border-border rounded-panel border p-4'>
+		<section className='bg-card border-border rounded-panel border p-4'>
 			<h2 className='text-base font-semibold'>{en.jobsPage.aiStateTitle}</h2>
 			{isLoadingAiState ? (
 				<p className='text-meta text-muted-foreground mt-1' role='status'>
@@ -103,7 +105,7 @@ function ItemAiStateSection({ itemId }: { itemId: string }) {
 							key={row.kind}
 						>
 							<span className='font-medium'>{row.kind}</span>
-							<span className='rounded-chip border-border bg-muted px-2 py-0.5'>
+							<span className='rounded-chip border-border bg-muted text-body px-2 py-0.5'>
 								{aiStateLabel(row.status)}
 							</span>
 							{row.reason ? (
@@ -120,9 +122,9 @@ function ItemAiStateSection({ itemId }: { itemId: string }) {
 }
 
 /**
- * Jobs dashboard (#15): per-lane queued/running/paused/failed/partial
- * chips straight from `GET /jobs/status` (polls only while active),
- * honest before v1.5 AI lands, plus per-Item AI state by deep link.
+ * Jobs dashboard (#15/#64): per-lane queued/running/paused/failed/partial
+ * chips straight from `GET /jobs/status` (polls only while active), plus
+ * per-Item AI state by deep link. Tokens only; no release-note prose.
  */
 function JobsPage() {
 	const search = Route.useSearch();
@@ -143,7 +145,7 @@ function JobsPage() {
 			</Link>
 			<h1 className='text-xl font-semibold'>{en.jobsPage.title}</h1>
 			<p className='text-muted-foreground max-w-prose text-sm'>
-				{en.jobsPage.body}
+				{en.jobsPage.intro}
 			</p>
 			{jobs.isError ? (
 				<div className='flex flex-col items-start gap-2'>

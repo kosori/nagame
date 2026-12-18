@@ -3,26 +3,41 @@ import type {
 	FacetsResponse,
 	FolderResponse,
 } from '@nagame/api-client';
+import type * as React from 'react';
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { chipClass } from '@/components/ui/chip';
 import { en } from '@/lib/en';
-import type { LibrarySearch } from '@/lib/search-params';
+import type { LibraryShape, LibraryType } from '@/lib/search-params';
+import { LIBRARY_SHAPES } from '@/lib/search-params';
 import { cn } from '@/lib/utils';
 
-type FacetChipsProps = {
+/**
+ * The facet values a chip row mirrors: the same six constraints on the
+ * library and on Trash. Deliberately narrower than `LibrarySearch`, so a
+ * trash search can hand its selection over without a cast.
+ */
+export type FacetSelection = {
+	tags: readonly string[];
+	type?: LibraryType;
+	folder?: string;
+	shape?: LibraryShape;
+	favorite?: boolean;
+	ext?: string;
+};
+
+export type FacetChipsProps = {
 	facets: FacetsResponse;
-	search: LibrarySearch;
+	search: FacetSelection;
 	folders: FolderResponse[];
 	onToggleTag: (tag: string) => void;
-	onSelectType: (type: LibrarySearch['type']) => void;
+	onSelectType: (type: LibraryType | undefined) => void;
 	onSelectFolder: (folderId: string | undefined) => void;
-	onSelectShape: (shape: LibrarySearch['shape']) => void;
+	onSelectShape: (shape: LibraryShape | undefined) => void;
 	onSelectFavorite: (favorite: boolean | undefined) => void;
 	onSelectExt: (ext: string | undefined) => void;
 };
 
 type FacetKind = 'tag' | 'type' | 'folder' | 'shape' | 'favorite' | 'ext';
-
-const LIBRARY_SHAPES: readonly string[] = ['landscape', 'portrait', 'square'];
 
 type FacetActivate = (
 	kind: FacetKind,
@@ -59,10 +74,10 @@ function FacetChip({
 		<button
 			aria-pressed={selected}
 			className={cn(
-				'rounded-chip text-meta inline-flex items-center gap-1 border px-2 py-0.5 transition-colors',
+				chipClass,
 				selected
-					? 'border-primary bg-primary text-primary-foreground'
-					: 'border-border bg-background text-foreground hover:bg-muted',
+					? 'border-primary bg-accent text-accent-foreground'
+					: 'border-border text-foreground hover:bg-muted',
 				disabled && 'cursor-not-allowed opacity-50'
 			)}
 			data-facet-key={`${kind}:${value}`}
@@ -71,10 +86,34 @@ function FacetChip({
 			type='button'
 		>
 			<span>{label}</span>
-			<span className={selected ? 'opacity-80' : 'text-muted-foreground'}>
+			<span
+				className={selected ? 'opacity-80' : 'text-muted-foreground'}
+				data-facet-count=''
+			>
 				{count}
 			</span>
 		</button>
+	);
+}
+
+/**
+ * One facet group: its 11 px uppercase label stacked above a wrapping chip
+ * row (the v1.1 popover/inspector/trash layout).
+ */
+function FacetGroup({
+	label,
+	children,
+}: {
+	label: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className='flex flex-col gap-1.5'>
+			<span className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+				{label}
+			</span>
+			<div className='flex flex-wrap items-center gap-1.5'>{children}</div>
+		</div>
 	);
 }
 
@@ -84,12 +123,30 @@ function facetValue(entry: FacetEntry): string {
 }
 
 /**
+ * Facet entries plus any selected value the live list pruned (#63): a
+ * selected constraint that drops to zero count stays on screen, at count
+ * 0, so it is always removable.
+ */
+function withSelected(
+	entries: readonly FacetEntry[],
+	selected: readonly string[]
+): FacetEntry[] {
+	const present = new Set(entries.map(facetValue));
+	const missing = selected.filter((value) => !present.has(value));
+	return [
+		...entries,
+		...missing.map((value): FacetEntry => ({ value, count: 0 })),
+	];
+}
+
+/**
  * Facet chips with live counts from POST /search/facets. Clicks are
  * delegated to one container handler (stable reference); each chip
  * carries its kind/value as data attrs and the caller applies the
  * change through URL search params, so facet state survives reloads.
  * Folder facet values are paths (#9); they resolve to Folder ids via
- * the folders list.
+ * the folders list. Selected values the live list pruned still render
+ * at count 0 (#63), so no active constraint can become unremovable.
  */
 function FacetChips({
 	facets,
@@ -103,6 +160,32 @@ function FacetChips({
 	onSelectExt,
 }: FacetChipsProps) {
 	const folderByPath = new Map(folders.map((folder) => [folder.path, folder]));
+	const selectedFolderPath = search.folder
+		? folders.find((folder) => folder.id === search.folder)?.path
+		: undefined;
+	const tagRows = withSelected(facets.tags, search.tags);
+	const typeRows = withSelected(facets.types, search.type ? [search.type] : []);
+	const extRows = withSelected(
+		facets.extensions,
+		search.ext ? [search.ext] : []
+	);
+	const shapeRows = withSelected(
+		facets.shapes,
+		search.shape ? [search.shape] : []
+	);
+	const favoriteRows = withSelected(
+		facets.favorite.map(
+			(entry): FacetEntry => ({
+				value: entry.value === true ? 'true' : 'false',
+				count: entry.count,
+			})
+		),
+		search.favorite === undefined ? [] : [String(search.favorite)]
+	);
+	const folderRows = withSelected(
+		facets.folders,
+		selectedFolderPath ? [selectedFolderPath] : []
+	);
 	const containerRef = useRef<HTMLDivElement>(null);
 	// Last activated chip key: activation re-renders the list and can
 	// remount the chip node, dropping focus to <body>.
@@ -135,12 +218,12 @@ function FacetChips({
 			if (kind === 'tag') {
 				onToggleTag(value);
 			} else if (kind === 'type') {
-				onSelectType(selected ? undefined : (value as LibrarySearch['type']));
+				onSelectType(selected ? undefined : (value as LibraryType));
 			} else if (kind === 'shape') {
 				onSelectShape(
-					selected || !LIBRARY_SHAPES.includes(value)
+					selected || !(LIBRARY_SHAPES as readonly string[]).includes(value)
 						? undefined
-						: (value as LibrarySearch['shape'])
+						: (value as LibraryShape)
 				);
 			} else if (kind === 'favorite') {
 				onSelectFavorite(selected ? undefined : value === 'true');
@@ -161,13 +244,10 @@ function FacetChips({
 	);
 
 	return (
-		<div className='flex flex-col gap-2' ref={containerRef}>
-			{facets.tags.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.tags}
-					</span>
-					{facets.tags.map((entry) => {
+		<div className='flex flex-col gap-3' ref={containerRef}>
+			{tagRows.length > 0 ? (
+				<FacetGroup label={en.facets.tags}>
+					{tagRows.map((entry) => {
 						const tag = facetValue(entry);
 						return (
 							<FacetChip
@@ -181,14 +261,11 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
-			{facets.types.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.types}
-					</span>
-					{facets.types.map((entry) => {
+			{typeRows.length > 0 ? (
+				<FacetGroup label={en.facets.types}>
+					{typeRows.map((entry) => {
 						const type = facetValue(entry);
 						const known =
 							type === 'image' ||
@@ -208,14 +285,11 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
-			{facets.extensions.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.extensions}
-					</span>
-					{facets.extensions.map((entry) => {
+			{extRows.length > 0 ? (
+				<FacetGroup label={en.facets.extensions}>
+					{extRows.map((entry) => {
 						const ext = facetValue(entry);
 						return (
 							<FacetChip
@@ -229,16 +303,13 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
-			{facets.shapes.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.shapes}
-					</span>
-					{facets.shapes.map((entry) => {
+			{shapeRows.length > 0 ? (
+				<FacetGroup label={en.facets.shapes}>
+					{shapeRows.map((entry) => {
 						const shape = facetValue(entry);
-						const known = LIBRARY_SHAPES.includes(shape);
+						const known = (LIBRARY_SHAPES as readonly string[]).includes(shape);
 						return (
 							<FacetChip
 								count={entry.count}
@@ -252,39 +323,36 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
-			{facets.favorite.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.favorite}
-					</span>
-					{facets.favorite.map((entry) => {
-						const favorite = entry.value === true ? 'true' : 'false';
+			{favoriteRows.length > 0 ? (
+				<FacetGroup label={en.facets.favorite}>
+					{favoriteRows.map((entry) => {
+						const favorite = facetValue(entry);
 						return (
 							<FacetChip
 								count={entry.count}
 								key={favorite}
 								kind='favorite'
 								label={
-									entry.value === true
+									favorite === 'true'
 										? en.facets.favoriteYes
 										: en.facets.favoriteNo
 								}
 								onActivate={onActivate}
-								selected={search.favorite === (entry.value === true)}
+								selected={
+									search.favorite !== undefined &&
+									String(search.favorite) === favorite
+								}
 								value={favorite}
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
-			{facets.folders.length > 0 ? (
-				<div className='flex flex-wrap items-center gap-1.5'>
-					<span className='text-meta text-muted-foreground font-medium'>
-						{en.facets.folders}
-					</span>
-					{facets.folders.map((entry) => {
+			{folderRows.length > 0 ? (
+				<FacetGroup label={en.facets.folders}>
+					{folderRows.map((entry) => {
 						const path = facetValue(entry);
 						const folder = folderByPath.get(path);
 						return (
@@ -301,7 +369,7 @@ function FacetChips({
 							/>
 						);
 					})}
-				</div>
+				</FacetGroup>
 			) : null}
 		</div>
 	);

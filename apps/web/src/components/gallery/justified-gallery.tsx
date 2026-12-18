@@ -1,4 +1,4 @@
-import type { ItemResponse } from '@nagame/api-client';
+import type { ItemResponse, TrashItemResponse } from '@nagame/api-client';
 import {
 	IconPlayerPlay,
 	IconSquare,
@@ -26,6 +26,9 @@ import type { FocusKey, PackedRow } from '@/lib/justified';
 import {
 	anchorAt,
 	aspectRatioOf,
+	bandHeight,
+	CAPTION_BAND,
+	captionMeta,
 	moveFocus,
 	packRows,
 	scrollTopForAnchor,
@@ -33,6 +36,7 @@ import {
 import type { RawLibrarySearch } from '@/lib/search-params';
 import { thumbhashAverageColor } from '@/lib/thumbhash';
 import { cn } from '@/lib/utils';
+import { TrashTile } from './trash-tile';
 
 const GAP = 8;
 const H_PADDING = 32;
@@ -58,14 +62,23 @@ const FOCUS_KEYS: ReadonlySet<string> = new Set([
 	'PageDown',
 ]);
 
+/** Stable no-op select for a trash gallery mounted without a handler. */
+const ignoreSelect = (_item: { id: string }): void => undefined;
+
 type GalleryProps = {
 	items: ItemResponse[];
 	targetRowHeight: number;
+	/** Fixed caption band under every tile (local view state, spec #53). */
+	captions: boolean;
+	/** Library tiles link to Detail; trash tiles select in place (#62). */
+	variant?: 'library' | 'trash';
+	/** Changing key resets scroll, anchor snapshot and active index (#62). */
+	resetKey?: number;
 	hasNextPage?: boolean;
 	isFetchingNextPage?: boolean;
 	onLoadMore?: () => void;
 	selectedIds?: ReadonlySet<string>;
-	onToggleSelect?: (item: ItemResponse) => void;
+	onToggleSelect?: (item: ItemResponse | TrashItemResponse) => void;
 	/** Jump-to-date target Item id (#36): scrolls its row into view
 	 * once. The caller pages until the Item is loaded (bounded loop),
 	 * so this only fires after it has entered the loaded items. */
@@ -92,6 +105,9 @@ type GalleryProps = {
 function JustifiedGallery({
 	items,
 	targetRowHeight,
+	captions,
+	variant = 'library',
+	resetKey,
 	hasNextPage,
 	isFetchingNextPage,
 	onLoadMore,
@@ -125,6 +141,7 @@ function JustifiedGallery({
 		};
 	}, []);
 
+	const rowExtra = captions ? CAPTION_BAND : 0;
 	const rows = useMemo<PackedRow[]>(
 		() =>
 			containerWidth > 0
@@ -133,10 +150,10 @@ function JustifiedGallery({
 							id: item.id,
 							aspectRatio: aspectRatioOf(item.width, item.height),
 						})),
-						{ containerWidth, targetRowHeight, gap: GAP }
+						{ containerWidth, targetRowHeight, gap: GAP, rowExtra }
 					)
 				: [],
-		[containerWidth, items, targetRowHeight]
+		[containerWidth, items, rowExtra, targetRowHeight]
 	);
 
 	// Anchor compensation: capture the anchor Item from the previous
@@ -165,15 +182,33 @@ function JustifiedGallery({
 	const previousLayoutRef = useRef<{
 		width: number;
 		target: number;
+		extra: number;
 		rows: PackedRow[];
 	} | null>(null);
+	// Trash pagination (#62): a new page starts at the top with no anchor
+	// and the first tile active. Declared before the anchor effect so the
+	// reset wins the same commit.
+	useLayoutEffect(() => {
+		if (resetKey === undefined) {
+			return;
+		}
+		const scroller = scrollRef.current;
+		if (scroller) {
+			scroller.scrollTop = 0;
+		}
+		scrollTopRef.current = 0;
+		previousLayoutRef.current = null;
+		setActiveIndex(0);
+	}, [resetKey]);
 	useLayoutEffect(() => {
 		const previous = previousLayoutRef.current;
 		const scroller = scrollRef.current;
 		if (
 			previous &&
 			scroller &&
-			(previous.width !== containerWidth || previous.target !== targetRowHeight)
+			(previous.width !== containerWidth ||
+				previous.target !== targetRowHeight ||
+				previous.extra !== rowExtra)
 		) {
 			const anchor = anchorAt(previous.rows, scrollTopRef.current);
 			const restored = scrollTopForAnchor(rows, anchor);
@@ -185,14 +220,18 @@ function JustifiedGallery({
 		previousLayoutRef.current = {
 			width: containerWidth,
 			target: targetRowHeight,
+			extra: rowExtra,
 			rows,
 		};
-	}, [containerWidth, rows, targetRowHeight]);
+	}, [containerWidth, rowExtra, rows, targetRowHeight]);
 
 	const virtualizer = useVirtualizer({
 		count: rows.length,
 		getScrollElement: () => scrollRef.current,
-		estimateSize: (index) => (rows[index]?.height ?? targetRowHeight) + GAP,
+		estimateSize: (index) => {
+			const row = rows[index];
+			return row ? bandHeight(row) + GAP : targetRowHeight + rowExtra + GAP;
+		},
 		overscan: 1,
 		getItemKey: (index) => rows[index]?.tiles[0]?.id ?? index,
 	});
@@ -338,6 +377,9 @@ function JustifiedGallery({
 			// Space = QuickLook for the focused tile (never on buttons/inputs;
 			// modifier + contenteditable parity with the x branch below).
 			if (event.key === ' ') {
+				if (variant === 'trash') {
+					return;
+				}
 				if (event.metaKey || event.ctrlKey || event.altKey) {
 					return;
 				}
@@ -361,6 +403,9 @@ function JustifiedGallery({
 			// x = toggle selection for the focused tile (never on
 			// buttons/form fields, where keys type or activate).
 			if (event.key.toLowerCase() === 'x') {
+				if (variant === 'trash') {
+					return;
+				}
 				if (event.metaKey || event.ctrlKey || event.altKey) {
 					return;
 				}
@@ -409,12 +454,13 @@ function JustifiedGallery({
 			scroller.removeEventListener('focusin', onFocusIn);
 			scroller.removeEventListener('keydown', onKeyDown);
 		};
-	}, [items, onToggleSelect, onUserScroll, rows, virtualizer]);
+	}, [items, onToggleSelect, onUserScroll, rows, variant, virtualizer]);
 
 	return (
 		<>
 			<div
 				className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none'
+				data-gallery-scroller=''
 				onPointerDown={onUserScroll}
 				onTouchMove={onUserScroll}
 				onWheel={onUserScroll}
@@ -437,7 +483,7 @@ function JustifiedGallery({
 								className='absolute top-0 left-0 flex gap-2'
 								key={virtualRow.key}
 								style={{
-									height: row.height,
+									height: bandHeight(row),
 									transform: `translateY(${virtualRow.start}px)`,
 								}}
 							>
@@ -447,9 +493,25 @@ function JustifiedGallery({
 									if (!item) {
 										return null;
 									}
+									if (variant === 'trash') {
+										return (
+											<TrashTile
+												active={flatIndex === activeIndex}
+												captions={captions}
+												height={tile.height}
+												index={flatIndex}
+												item={item as TrashItemResponse}
+												key={tile.id}
+												onSelect={onToggleSelect ?? ignoreSelect}
+												selected={selectedIds?.has(item.id) ?? false}
+												width={tile.width}
+											/>
+										);
+									}
 									return (
 										<GalleryTile
 											active={flatIndex === activeIndex}
+											captions={captions}
 											gallerySearch={gallerySearch}
 											height={tile.height}
 											index={flatIndex}
@@ -495,18 +557,19 @@ type TileProps = {
 	height: number;
 	active: boolean;
 	selected: boolean;
+	captions: boolean;
 	gallerySearch?: RawLibrarySearch;
 	onToggleSelect?: (item: ItemResponse) => void;
 };
 
 /**
  * One gallery tile: aspect-ratio box, ThumbHash average-color
- * placeholder, derivative, select toggle. Memoized (#47): the
- * virtualizer re-renders the gallery on every scroll frame, and an
- * unmemoized tile re-rendered its whole subtree (Link, icons, imgs)
- * even when its row had not changed. Props are stable across scroll
- * frames (packed rows, query-cached Item objects, callbacks from the
- * route are all referentially stable while scrolling).
+ * placeholder, derivative, select toggle, and the fixed caption band
+ * (#58). Memoized (#47): the virtualizer re-renders the gallery on every
+ * scroll frame, and an unmemoized tile re-rendered its whole subtree
+ * (Link, icons, imgs) even when its row had not changed. Props are
+ * stable across scroll frames (packed rows, query-cached Item objects,
+ * callbacks from the route are all referentially stable while scrolling).
  */
 const GalleryTile = memo(function GalleryTile({
 	item,
@@ -515,11 +578,14 @@ const GalleryTile = memo(function GalleryTile({
 	height,
 	active,
 	selected,
+	captions,
 	gallerySearch,
 	onToggleSelect,
 }: TileProps) {
 	const [failed, setFailed] = useState(false);
 	const [tierBump, setTierBump] = useState(0);
+	const extra = captions ? CAPTION_BAND : 0;
+	const meta = captions ? captionMeta(item) : null;
 	const svg = isSvgItem(item);
 	const baseTier = thumbTierForSize(
 		width,
@@ -664,15 +730,15 @@ const GalleryTile = memo(function GalleryTile({
 			onMouseEnter={onScrubEnter}
 			onMouseLeave={onScrubLeave}
 			onMouseMove={onScrubMove}
-			style={{ width, height }}
+			style={{ width, height: height + extra }}
 		>
 			{/* The Link itself is the tile box (#47): one fewer element per
 			    tile mount during scroll bursts. The ThumbHash average
-			    color rides as its background behind the thumb img. */}
+			    color rides on the media band behind the thumb img. */}
 			<Link
 				aria-label={item.title || en.gallery.itemTitleFallback}
 				className={cn(
-					'rounded-tile bg-muted relative block overflow-hidden',
+					'rounded-tile block overflow-hidden',
 					selected && 'ring-primary ring-2 ring-inset'
 				)}
 				data-item-id={item.id}
@@ -680,66 +746,99 @@ const GalleryTile = memo(function GalleryTile({
 				onClick={onTileClick}
 				params={{ itemId: item.id }}
 				state={gallerySearch ? { gallerySearch } : undefined}
-				style={{
-					width,
-					height,
-					backgroundColor: svg ? undefined : placeholderColor,
-				}}
+				style={{ width, height: height + extra }}
 				tabIndex={active ? 0 : -1}
 				title={item.title}
 				to='/items/$itemId'
 			>
-				{/* Pending preview (thumb 404s until the job runs): hide the
+				<span
+					className={cn(
+						'bg-muted relative block overflow-hidden',
+						svg && 'bg-stage'
+					)}
+					data-tile-media=''
+					style={{
+						width,
+						height,
+						backgroundColor: svg ? undefined : placeholderColor,
+					}}
+				>
+					{/* Pending preview (thumb 404s until the job runs): hide the
 					    broken img and keep the ThumbHash/muted box beneath. */}
-				{failed ? null : (
-					<>
-						{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
-						<img
-							alt=''
-							className={cn(
-								'absolute inset-0 h-full w-full',
-								svg ? 'bg-stage object-contain' : 'object-cover'
-							)}
-							decoding='async'
-							height={Math.round(height)}
-							loading='lazy'
-							onError={onThumbError}
-							src={thumbSrc}
-							width={Math.round(width)}
+					{failed ? null : (
+						<>
+							{/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: decorative thumb load/error tracking only */}
+							<img
+								alt=''
+								className={cn(
+									'absolute inset-0 h-full w-full',
+									svg ? 'bg-stage object-contain' : 'object-cover'
+								)}
+								decoding='async'
+								height={Math.round(height)}
+								loading='lazy'
+								onError={onThumbError}
+								src={thumbSrc}
+								width={Math.round(width)}
+							/>
+						</>
+					)}
+					{scrubCell ? (
+						<span
+							aria-hidden='true'
+							className='absolute inset-0 h-full w-full'
+							data-video-scrub=''
+							style={{
+								backgroundImage: `url(${mediaUrl(item.id, 'sprite')})`,
+								backgroundPosition: `${scrubCell.xPercent}% ${scrubCell.yPercent}%`,
+								backgroundSize: '500% 200%',
+							}}
 						/>
-					</>
-				)}
-				{scrubCell ? (
+					) : null}
+					{video ? (
+						<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
+							<IconPlayerPlay aria-hidden='true' className='size-3' />
+							{en.gallery.videoBadge}
+						</span>
+					) : null}
+					{item.favorite ? (
+						<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
+							<IconStarFilled aria-hidden='true' className='size-3.5' />
+							<span className='sr-only'>{en.gallery.favoriteBadge}</span>
+						</span>
+					) : null}
+				</span>
+				{extra > 0 ? (
 					<span
-						aria-hidden='true'
-						className='absolute inset-0 h-full w-full'
-						data-video-scrub=''
-						style={{
-							backgroundImage: `url(${mediaUrl(item.id, 'sprite')})`,
-							backgroundPosition: `${scrubCell.xPercent}% ${scrubCell.yPercent}%`,
-							backgroundSize: '500% 200%',
-						}}
-					/>
-				) : null}
-				{video ? (
-					<span className='rounded-chip bg-background/90 text-meta text-foreground absolute bottom-1 left-1 flex items-center gap-0.5 px-1.5 py-0.5'>
-						<IconPlayerPlay aria-hidden='true' className='size-3' />
-						{en.gallery.videoBadge}
-					</span>
-				) : null}
-				{item.favorite ? (
-					<span className='bg-background/90 text-primary absolute top-1 right-1 rounded-full p-0.5'>
-						<IconStarFilled aria-hidden='true' className='size-3.5' />
-						<span className='sr-only'>{en.gallery.favoriteBadge}</span>
+						className='flex flex-col justify-center'
+						data-tile-caption=''
+						style={{ height: extra }}
+					>
+						<span className='text-body block truncate text-[13px] leading-4'>
+							{item.title || en.gallery.itemTitleFallback}
+						</span>
+						{meta ? (
+							<span className='text-muted-foreground block truncate text-[11px] leading-[15px]'>
+								{meta}
+							</span>
+						) : null}
 					</span>
 				) : null}
 			</Link>
 			{onToggleSelect ? (
 				<button
-					aria-label={item.title || en.gallery.itemTitleFallback}
+					aria-label={
+						selected
+							? en.gallery.deselectItem(
+									item.title || en.gallery.itemTitleFallback
+								)
+							: en.gallery.selectItem(
+									item.title || en.gallery.itemTitleFallback
+								)
+					}
 					aria-pressed={selected}
 					className={cn(
-						'bg-background/90 text-primary focus-visible:ring-ring absolute top-1 left-1 rounded-full p-0.5 focus-visible:ring-2',
+						'bg-background/90 text-primary focus-visible:ring-ring absolute top-1 left-1 rounded-full p-2.5 focus-visible:ring-2 md:p-0.5',
 						selected
 							? 'opacity-100'
 							: 'opacity-0 hover:opacity-100 focus-visible:opacity-100'

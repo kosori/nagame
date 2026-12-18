@@ -13,8 +13,8 @@ import type {
 	SearchResponse,
 	SetupStatusResponse,
 	TagResponse,
-	TrashListResponse,
 	TrashPreviewResponse,
+	TrashSearchResponse,
 } from '@nagame/api-client';
 import {
 	bulkItemsEndpointItemsBulkPost,
@@ -27,14 +27,15 @@ import {
 	jobsStatusJobsStatusGet,
 	listFoldersEndpointFoldersGet,
 	listTagsEndpointTagsGet,
-	listTrashEndpointTrashGet,
 	loginAuthLoginPost,
 	logoutAuthLogoutPost,
 	meAuthMeGet,
 	patchItemEndpointItemsItemIdPatch,
 	restoreItemEndpointItemsItemIdRestorePost,
 	searchItemsEndpointSearchPost,
+	searchTrashEndpointTrashSearchPost,
 	setupStatusAuthSetupStatusGet,
+	trashFacetsEndpointTrashFacetsPost,
 	trashItemEndpointItemsItemIdTrashPost,
 	trashPreviewEndpointTrashPreviewGet,
 } from '@nagame/api-client';
@@ -44,8 +45,19 @@ import {
 	queryOptions,
 } from '@tanstack/react-query';
 import { countsSignature, hasActiveLanes, nextPollMs } from './jobs';
-import type { LibrarySearch, LibrarySort, QueryAST } from './search-params';
-import { buildQueryAST, itemsQueryKey } from './search-params';
+import type {
+	LibrarySearch,
+	LibrarySort,
+	QueryAST,
+	SmartViewContext,
+} from './search-params';
+import {
+	buildQueryAST,
+	itemsQueryKey,
+	parseLibrarySearch,
+} from './search-params';
+import type { TrashSearch } from './trash-search';
+import { trashQueryAST } from './trash-search';
 
 /**
  * Typed API layer over the generated client (packages/api-client).
@@ -111,11 +123,12 @@ export async function logout(): Promise<void> {
 /** One cursor page of POST /search for a normalized library search. */
 async function fetchSearchPage(
 	search: LibrarySearch,
-	cursor: string | null | undefined
+	cursor: string | null | undefined,
+	smart?: SmartViewContext
 ): Promise<SearchResponse> {
 	const { data } = await searchItemsEndpointSearchPost({
 		body: {
-			query: buildQueryAST(search) as Record<string, unknown>,
+			query: buildQueryAST(search, smart) as Record<string, unknown>,
 			limit: SEARCH_PAGE_LIMIT,
 			cursor: cursor ?? null,
 			sort: search.sort,
@@ -155,22 +168,33 @@ export async function searchFirstItemId(
 
 /**
  * Cursor-paginated infinite search. The key is the normalized query-key
- * factory (AST + sort); density/view never enter it.
+ * factory (AST + sort); density never enters it, while the Smart view
+ * joins the AST. `enabled` lets the caller hold an Untagged query until
+ * the tag list succeeds (#57).
  */
-export function searchInfiniteOptions(search: LibrarySearch) {
+export function searchInfiniteOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
 	return infiniteQueryOptions({
-		queryKey: itemsQueryKey(search),
+		queryKey: itemsQueryKey(search, smart),
 		queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-			fetchSearchPage(search, pageParam),
+			fetchSearchPage(search, pageParam, smart),
 		initialPageParam: undefined as string | undefined,
 		getNextPageParam: (lastPage: SearchResponse) =>
 			lastPage.next_cursor ?? undefined,
+		enabled,
 	});
 }
 
 /** Live facet counts over the exact filtered set (POST /search/facets). */
-export function facetsQueryOptions(search: LibrarySearch) {
-	const query = buildQueryAST(search) as Record<string, unknown>;
+export function facetsQueryOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
+	const query = buildQueryAST(search, smart) as Record<string, unknown>;
 	return queryOptions({
 		// Keep the mounted chip list during refetch: unmounting to a
 		// Skeleton on activation would drop keyboard focus to <body>.
@@ -186,7 +210,52 @@ export function facetsQueryOptions(search: LibrarySearch) {
 			}
 			return data;
 		},
+		enabled,
 	});
+}
+
+/**
+ * Limit-1 total for one library query (#59 stats cards). The key lives
+ * under the items-list prefix so the existing list invalidations (save,
+ * trash, import, live search) refresh it without a new invalidation
+ * surface; sort never changes a count, so it stays out of the key.
+ */
+export function libraryCountQueryOptions(
+	search: LibrarySearch,
+	smart?: SmartViewContext,
+	enabled = true
+) {
+	const query = buildQueryAST(search, smart) as Record<string, unknown>;
+	return queryOptions({
+		queryKey: ['items.list', 'count', query] as const,
+		enabled,
+		queryFn: async (): Promise<number> => {
+			const { data } = await searchItemsEndpointSearchPost({
+				body: {
+					query,
+					limit: 1,
+					cursor: null,
+					sort: search.sort,
+				},
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('count failed');
+			}
+			return data.total;
+		},
+	});
+}
+
+/**
+ * Library-scoped Untagged count (#57): Items that carry no tag, i.e. a
+ * search with `tags lacks` over every known tag name. Disabled when the
+ * registry is empty (every Item is untagged, so the caller reuses the
+ * unfiltered total).
+ */
+export function untaggedCountQueryOptions(tagNames: readonly string[]) {
+	const search = parseLibrarySearch({ view: 'untagged' });
+	return libraryCountQueryOptions(search, { tagNames }, tagNames.length > 0);
 }
 
 /** Folder list (id/name/path) for jump-to-Folder navigation. */
@@ -315,17 +384,60 @@ export async function bulkUpdateItems(
 	return data;
 }
 
-/** One paginated Trash view page (oldest trashed first, with countdowns). */
-export function trashQueryOptions(limit: number, offset: number) {
+/**
+ * One offset page of trashed Items through POST /trash/search (#63). The
+ * query is the shared AST over the trash-scoped fields and the sort is a
+ * trash sort; the key stays under the trash-list prefix so restore/empty
+ * invalidations refresh it. Selection never enters the key.
+ */
+export function trashSearchQueryOptions(
+	search: TrashSearch,
+	limit: number,
+	offset: number
+) {
+	const query = trashQueryAST(search) as Record<string, unknown>;
 	return queryOptions({
-		queryKey: ['trash.list', limit, offset] as const,
-		queryFn: async (): Promise<TrashListResponse> => {
-			const { data } = await listTrashEndpointTrashGet({
-				query: { limit, offset },
+		// Keep the last page mounted across a filter/sort/page change so the
+		// grid does not collapse to a skeleton between two loaded pages.
+		placeholderData: keepPreviousData,
+		queryKey: [
+			'trash.list',
+			'page',
+			query,
+			search.sort,
+			limit,
+			offset,
+		] as const,
+		queryFn: async (): Promise<TrashSearchResponse> => {
+			const { data } = await searchTrashEndpointTrashSearchPost({
+				body: { limit, offset, query, sort: search.sort },
 				throwOnError: true,
 			});
 			if (!data) {
 				throw new Error('trash failed');
+			}
+			return data;
+		},
+	});
+}
+
+/**
+ * Facet counts over trashed Items only (#63), honouring the active trash
+ * query. Keyed under the trash-list prefix like the page, so the existing
+ * restore/empty invalidations refresh the Filter tab too.
+ */
+export function trashFacetsQueryOptions(search: TrashSearch) {
+	const query = trashQueryAST(search) as Record<string, unknown>;
+	return queryOptions({
+		placeholderData: keepPreviousData,
+		queryKey: ['trash.list', 'facets', query] as const,
+		queryFn: async (): Promise<FacetsResponse> => {
+			const { data } = await trashFacetsEndpointTrashFacetsPost({
+				body: { query },
+				throwOnError: true,
+			});
+			if (!data) {
+				throw new Error('trash facets failed');
 			}
 			return data;
 		},
@@ -544,26 +656,60 @@ export function itemAiStateQueryOptions(itemId: string) {
 	});
 }
 
+/** Upload-byte progress for one in-flight file (#15, #60). */
+export type UploadProgress = { loaded: number; total: number };
+
+/** A rejected import upload carrying the API's status and error detail. */
+export class ImportUploadError extends Error {
+	readonly status: number;
+	readonly detail: string;
+
+	constructor(status: number, detail: string) {
+		super(detail || `import failed (${status})`);
+		this.name = 'ImportUploadError';
+		this.status = status;
+		this.detail = detail;
+	}
+}
+
+/** API error `detail` from a failed upload body ('' when unreadable). */
+function uploadErrorDetail(responseText: string): string {
+	try {
+		const body = JSON.parse(responseText) as { detail?: unknown };
+		return typeof body.detail === 'string' ? body.detail : '';
+	} catch {
+		return '';
+	}
+}
+
 /**
- * Upload one file with XHR progress (#15 import page): POSTs multipart
- * to /imports/upload (or /imports/zip for archives) with the CSRF
- * double-submit header; progress is upload-byte progress (the API is
- * single-request per file, so server-side progress does not exist).
+ * Upload one file with XHR progress (#15 import page, #60 Import dialog):
+ * POSTs multipart to /imports/upload (or /imports/zip for archives) with
+ * the CSRF double-submit header and the Save-to Folder path as a form
+ * field. Progress is upload-byte progress (the API is single-request per
+ * file, so server-side progress does not exist).
  */
 export function uploadFileWithProgress(
 	file: File,
-	endpoint: '/imports/upload' | '/imports/zip',
-	onProgress: (fraction: number) => void
+	options: {
+		endpoint: '/imports/upload' | '/imports/zip';
+		folder?: string | null;
+		onProgress?: (progress: UploadProgress) => void;
+	}
 ): Promise<ImportResponse> {
+	const { endpoint, folder, onProgress } = options;
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
 		const form = new FormData();
 		form.append('file', file);
+		if (folder) {
+			form.append('folder', folder);
+		}
 		xhr.open('POST', endpoint);
 		xhr.setRequestHeader('X-CSRF-Token', csrfTokenFromCookie());
 		xhr.upload.onprogress = (event) => {
 			if (event.lengthComputable && event.total > 0) {
-				onProgress(event.loaded / event.total);
+				onProgress?.({ loaded: event.loaded, total: event.total });
 			}
 		};
 		xhr.onload = () => {
@@ -571,14 +717,16 @@ export function uploadFileWithProgress(
 				try {
 					resolve(JSON.parse(xhr.responseText) as ImportResponse);
 				} catch {
-					reject(new Error('import failed'));
+					reject(new ImportUploadError(xhr.status, ''));
 				}
 			} else {
-				reject(new Error(`import failed (${xhr.status})`));
+				reject(
+					new ImportUploadError(xhr.status, uploadErrorDetail(xhr.responseText))
+				);
 			}
 		};
 		xhr.onerror = () => {
-			reject(new Error('import failed'));
+			reject(new ImportUploadError(0, ''));
 		};
 		xhr.send(form);
 	});

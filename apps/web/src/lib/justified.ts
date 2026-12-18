@@ -16,11 +16,39 @@
 
 export type SizedItem = { id: string; aspectRatio: number };
 
+/**
+ * Fixed gallery caption band height in px (#58). Row packing adds it to
+ * every packed row, so the virtualizer estimate, the anchor math and the
+ * loading skeleton all measure the same band.
+ */
+export const CAPTION_BAND = 38;
+
+/** Caption meta line: "1920 × 1080 · JPG" when both dimensions exist. */
+export function captionMeta(item: {
+	width?: number | null;
+	height?: number | null;
+	ext?: string | null;
+}): string | null {
+	if (
+		typeof item.width !== 'number' ||
+		typeof item.height !== 'number' ||
+		item.width <= 0 ||
+		item.height <= 0
+	) {
+		return null;
+	}
+	const dims = `${item.width} × ${item.height}`;
+	return item.ext ? `${dims} · ${item.ext.toUpperCase()}` : dims;
+}
+
 export type PackedTile = { id: string; width: number; height: number };
 
 export type PackedRow = {
 	tiles: PackedTile[];
+	/** Packed media height. */
 	height: number;
+	/** Fixed band appended below the media (caption), zero when off. */
+	extra: number;
 	y: number;
 	startIndex: number;
 };
@@ -29,6 +57,8 @@ export type PackOptions = {
 	containerWidth: number;
 	targetRowHeight: number;
 	gap: number;
+	/** Fixed band added below every row's media (gallery captions). */
+	rowExtra?: number;
 };
 
 export type ScrollAnchor = { itemId: string; offsetWithinRow: number };
@@ -60,6 +90,8 @@ function saneAspect(value: number): number {
  * Pack Items into justified rows. Full rows span the container width
  * exactly; the final row keeps `targetRowHeight`. Pure: same input
  * always yields the same rows, so resize/density repacks are stable.
+ * `rowExtra` is a fixed band under every row's media (captions #58):
+ * rows advance by media + band + gap.
  */
 export function packRows(
 	items: readonly SizedItem[],
@@ -68,6 +100,7 @@ export function packRows(
 	const containerWidth = Math.max(0, options.containerWidth);
 	const targetRowHeight = Math.max(1, options.targetRowHeight);
 	const gap = Math.max(0, options.gap);
+	const rowExtra = Math.max(0, options.rowExtra ?? 0);
 	const rows: PackedRow[] = [];
 	let y = 0;
 	let index = 0;
@@ -101,13 +134,18 @@ export function packRows(
 			const width = saneAspect(item.aspectRatio) * height;
 			return { id: item.id, width, height };
 		});
-		rows.push({ tiles, height, y, startIndex });
-		y += height + gap;
+		rows.push({ tiles, height, extra: rowExtra, y, startIndex });
+		y += height + rowExtra + gap;
 	}
 	return rows;
 }
 
-/** First Item of the row under `scrollTop`, plus offset inside that row. */
+/** Rendered height of a row: packed media plus the fixed band. */
+export function bandHeight(row: PackedRow): number {
+	return row.height + row.extra;
+}
+
+/** First Item of the row under `scrollTop`, plus offset inside that band. */
 export function anchorAt(
 	rows: readonly PackedRow[],
 	scrollTop: number
@@ -117,14 +155,15 @@ export function anchorAt(
 	}
 	const clamped = Math.max(0, scrollTop);
 	for (const row of rows) {
-		if (clamped < row.y + row.height || row === rows.at(-1)) {
+		const band = bandHeight(row);
+		if (clamped < row.y + band || row === rows.at(-1)) {
 			const [first] = row.tiles;
 			if (!first) {
 				return null;
 			}
 			return {
 				itemId: first.id,
-				offsetWithinRow: Math.min(Math.max(0, clamped - row.y), row.height),
+				offsetWithinRow: Math.min(Math.max(0, clamped - row.y), band),
 			};
 		}
 	}
@@ -141,7 +180,7 @@ export function scrollTopForAnchor(
 	}
 	for (const row of rows) {
 		if (row.tiles.some((tile) => tile.id === anchor.itemId)) {
-			return row.y + Math.min(anchor.offsetWithinRow, row.height);
+			return row.y + Math.min(anchor.offsetWithinRow, bandHeight(row));
 		}
 	}
 	return null;

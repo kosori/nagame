@@ -10,7 +10,7 @@ import { z } from 'zod';
  * scope mode `folderScope` direct|subtree, default subtree), after (ISO
  * date, Added-after/imported_at FILTER — jump-to-date is a separate
  * affordance over the same picked date, see lib/jump-to-date.ts), sort,
- * view, shape (landscape|portrait|
+ * view (gallery|uncategorized|untagged Smart view, omitted when gallery), shape (landscape|portrait|
  * square), favorite (yes|no), ext (single file extension facet),
  * selectedItem (singular Item id for the in-place inspector; the plural
  * `selectedItems` alias is accepted on parse only — first valid id wins,
@@ -45,6 +45,9 @@ export const LIBRARY_SORTS = [
 ] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
+export const LIBRARY_VIEWS = ['gallery', 'uncategorized', 'untagged'] as const;
+export type LibraryView = (typeof LIBRARY_VIEWS)[number];
+
 export const LIBRARY_INSPECTOR_TABS = ['properties', 'filter'] as const;
 export type LibraryInspectorTab = (typeof LIBRARY_INSPECTOR_TABS)[number];
 
@@ -65,7 +68,7 @@ const fieldSchemas = {
 	folderScope: z.enum(LIBRARY_FOLDER_SCOPES),
 	after: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
 	sort: z.enum(LIBRARY_SORTS),
-	view: z.literal('gallery'),
+	view: z.enum(LIBRARY_VIEWS),
 	shape: z.enum(LIBRARY_SHAPES),
 	favorite: z.enum(LIBRARY_FAVORITES),
 	ext: z
@@ -152,7 +155,7 @@ export type RawLibrarySearch = {
 	folderScope?: LibraryFolderScope;
 	after?: string;
 	sort?: LibrarySort;
-	view?: 'gallery';
+	view?: LibraryView;
 	shape?: LibraryShape;
 	favorite?: LibraryFavorite;
 	ext?: string;
@@ -170,7 +173,7 @@ export type LibrarySearch = {
 	folderScope: LibraryFolderScope;
 	after?: string;
 	sort: LibrarySort;
-	view: 'gallery';
+	view: LibraryView;
 	shape?: LibraryShape;
 	favorite?: boolean;
 	ext?: string;
@@ -187,6 +190,13 @@ export const DEFAULT_LIBRARY_SEARCH: LibrarySearch = {
 	sort: 'created_desc',
 	view: 'gallery',
 };
+
+/**
+ * Unfiltered library search: the shared base for library-scoped reads
+ * (sidebar counts, the empty-inspector Items stat) and for the sidebar's
+ * library links while on Trash.
+ */
+export const UNFILTERED_LIBRARY_SEARCH: LibrarySearch = DEFAULT_LIBRARY_SEARCH;
 
 /** Split a comma-separated tags param into trimmed, deduped tag names. */
 function splitTags(raw: string | undefined): string[] {
@@ -223,7 +233,7 @@ export function parseLibrarySearch(
 			parseField(fieldSchemas.folderScope, source.folderScope) ?? 'subtree',
 		after: parseField(fieldSchemas.after, source.after),
 		sort: parseField(fieldSchemas.sort, source.sort) ?? 'created_desc',
-		view: 'gallery',
+		view: parseField(fieldSchemas.view, source.view) ?? 'gallery',
 		shape: parseField(fieldSchemas.shape, source.shape),
 		favorite: favorite ? favorite === 'yes' : undefined,
 		ext: parseField(fieldSchemas.ext, source.ext),
@@ -252,6 +262,7 @@ export function rawLibrarySearch(
 		folderScope: parsed.folderScope === 'direct' ? 'direct' : undefined,
 		after: parsed.after,
 		sort: parsed.sort === 'created_desc' ? undefined : parsed.sort,
+		view: parsed.view === 'gallery' ? undefined : parsed.view,
 		shape: parsed.shape,
 		favorite:
 			parsed.favorite === undefined
@@ -282,8 +293,71 @@ export type QueryAST = {
 	none: QueryCond[];
 };
 
+/**
+ * Library data the Smart-view conditions depend on: the known Folder ids
+ * (Uncategorized = in no Folder) and the known tag names (Untagged = has
+ * no tag). A missing list means the corresponding query has not succeeded
+ * yet, so its condition is skipped rather than guessed.
+ */
+export type SmartViewContext = {
+	folderIds?: readonly string[];
+	tagNames?: readonly string[];
+};
+
+/**
+ * Extra `all` conditions for the active Smart view (#57). Guards are
+ * deliberate: the API rejects `folder not_in []` and `tags lacks []`, and
+ * an empty registry means every Item is uncategorized/untagged, so no
+ * condition is the honest query.
+ */
+export function smartViewConditions(
+	view: LibraryView,
+	context?: SmartViewContext
+): QueryCond[] {
+	if (view === 'uncategorized') {
+		const ids = context?.folderIds;
+		if (ids && ids.length > 0) {
+			return [{ field: 'folder', op: 'not_in', value: [...ids].sort() }];
+		}
+		return [];
+	}
+	if (view === 'untagged') {
+		const names = context?.tagNames;
+		if (names && names.length > 0) {
+			return [{ field: 'tags', op: 'lacks', value: [...names].sort() }];
+		}
+		return [];
+	}
+	return [];
+}
+
+/**
+ * The query fields shared by the library and Trash: the one input the AST
+ * builder compiles. `LibrarySearch` and `TrashSearch` both satisfy it, so
+ * the AST stays single-sourced without either schema fabricating the other.
+ */
+export type QueryFieldValues = {
+	q: string;
+	tags: readonly string[];
+	type?: LibraryType;
+	shape?: LibraryShape;
+	favorite?: boolean;
+	ext?: string;
+	folder?: string;
+};
+
+/** Library-only extras the AST understands: Folder scope, date, Smart view. */
+export type QueryASTInput = QueryFieldValues & {
+	folderScope?: LibraryFolderScope;
+	after?: string;
+	view?: LibraryView;
+};
+
 /** Build the canonical Query AST (#9) for a normalized library search. */
-export function buildQueryAST(search: LibrarySearch): QueryAST {
+export function buildQueryAST(
+	search: QueryASTInput,
+	smart?: SmartViewContext
+): QueryAST {
 	const all: QueryCond[] = [];
 	if (search.q) {
 		all.push({ field: 'keyword', op: 'contains', value: search.q });
@@ -312,6 +386,7 @@ export function buildQueryAST(search: LibrarySearch): QueryAST {
 	if (search.folder && search.folderScope === 'direct') {
 		all.push({ field: 'folder', op: 'in', value: [search.folder] });
 	}
+	all.push(...smartViewConditions(search.view ?? 'gallery', smart));
 	return {
 		schema_version: 1,
 		scope:
@@ -329,11 +404,14 @@ export function buildQueryAST(search: LibrarySearch): QueryAST {
  * Density/view are view state and never part of the key, so changing
  * density re-renders from cache instead of refetching.
  */
-export function itemsQueryKey(search: LibrarySearch): readonly unknown[] {
-	return ['items.list', buildQueryAST(search), search.sort] as const;
+export function itemsQueryKey(
+	search: LibrarySearch,
+	smart?: SmartViewContext
+): readonly unknown[] {
+	return ['items.list', buildQueryAST(search, smart), search.sort] as const;
 }
 
-/** True when any facet/keyword constraint narrows the library. */
+/** True when any facet/keyword constraint or Smart view narrows the library. */
 export function hasActiveFilters(search: LibrarySearch): boolean {
 	return Boolean(
 		search.q ||
@@ -343,7 +421,8 @@ export function hasActiveFilters(search: LibrarySearch): boolean {
 			search.after ||
 			search.shape ||
 			search.favorite !== undefined ||
-			search.ext
+			search.ext ||
+			search.view !== 'gallery'
 	);
 }
 
@@ -398,6 +477,7 @@ export function clearFiltersPatch(): Partial<LibrarySearch> {
 		shape: undefined,
 		favorite: undefined,
 		ext: undefined,
+		view: 'gallery',
 	};
 }
 
@@ -432,7 +512,7 @@ export function toSearchParams(
 		folderScope: search.folderScope === 'direct' ? 'direct' : undefined,
 		after: search.after,
 		sort: search.sort === 'created_desc' ? undefined : search.sort,
-		view: undefined,
+		view: search.view === 'gallery' ? undefined : search.view,
 		shape: search.shape,
 		favorite:
 			search.favorite === undefined
@@ -474,7 +554,12 @@ export function gallerySearchFromState(state: unknown): CarriedGallerySearch {
 			: {};
 	const parsed = parseLibrarySearch(source);
 	return {
-		search: { ...parsed, selectedItem: undefined, inspectorTab: undefined },
+		search: {
+			...parsed,
+			view: 'gallery',
+			selectedItem: undefined,
+			inspectorTab: undefined,
+		},
 		smartFolder: smartFolderFromRaw(source),
 	};
 }

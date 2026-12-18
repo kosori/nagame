@@ -1,13 +1,7 @@
 import type { SearchResponse } from '@nagame/api-client';
-import { IconPhoto } from '@tabler/icons-react';
-import {
-	useInfiniteQuery,
-	useQuery,
-	useQueryClient,
-} from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
 	createFileRoute,
-	Link,
 	useLocation,
 	useNavigate,
 } from '@tanstack/react-router';
@@ -15,21 +9,28 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { JustifiedGallery } from '@/components/gallery/justified-gallery';
+import { LibrarySurfaceState } from '@/components/gallery/library-surface-state';
+import { ImportDialog } from '@/components/import/import-dialog';
 import {
+	InspectorEmptyPanel,
 	InspectorHost,
 	InspectorPanel,
 	InspectorTabs,
 	useInspectorMode,
 } from '@/components/item/inspector';
+import { AppShell } from '@/components/shell/app-shell';
+import { LibrarySidebar } from '@/components/shell/sidebar';
+import { LibraryTopbar } from '@/components/shell/topbar';
+import { useLibrarySidebarData } from '@/components/shell/use-library-sidebar-data';
+import { useQuerySearch } from '@/components/shell/use-query-search';
+import { useSearchShortcut } from '@/components/shell/use-search-shortcut';
+import { useSidebarDrawer } from '@/components/shell/use-sidebar-drawer';
+import { useStoredFlag } from '@/components/shell/use-stored-flag';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-	createFolder,
 	facetsQueryOptions,
-	foldersQueryOptions,
 	itemQueryOptions,
-	logout,
-	meQueryOptions,
 	searchFirstItemId,
 	searchInfiniteOptions,
 } from '@/lib/api';
@@ -45,23 +46,29 @@ import type {
 	LibraryInspectorTab,
 	LibrarySearch,
 	LibrarySort,
+	SmartViewContext,
 } from '@/lib/search-params';
 import {
 	clearFiltersPatch,
 	clearSelectionPatch,
 	hasActiveFilters,
 	itemsQueryKey,
-	LIBRARY_FOLDER_SCOPES,
-	LIBRARY_SORTS,
 	parseLibrarySearch,
 	rawLibrarySearch,
 	selectionTogglePatch,
 	toggleTag,
 	toSearchParams,
 } from '@/lib/search-params';
-
-const DEBOUNCE_MS = 250;
-const DEFAULT_DENSITY = 180;
+import {
+	DEFAULT_DENSITY,
+	GALLERY_CAPTIONS_KEY,
+	INSPECTOR_COLLAPSED_KEY,
+	inspectorOpen,
+	inspectorStatsEnabled,
+	libraryViewLabel,
+	SIDEBAR_COLLAPSED_KEY,
+} from '@/lib/shell';
+import { classifySurfaceState } from '@/lib/surface-state';
 
 /** Library gallery route: search state lives in URL params (Zod-validated). */
 export const Route = createFileRoute('/')({
@@ -71,14 +78,6 @@ export const Route = createFileRoute('/')({
 	},
 	component: LibraryPage,
 });
-
-/** Is the keyboard target a form field where `/` should type, not focus search? */
-function isFormTarget(target: EventTarget | null): boolean {
-	return (
-		target instanceof HTMLElement &&
-		Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
-	);
-}
 
 /** Gallery home: toolbar (search/facets/density), justified virtualized grid. */
 function LibraryPage() {
@@ -93,21 +92,50 @@ function LibraryPage() {
 	const focusState = location.state as { focusItemId?: unknown } | null;
 	const focusItemIdFromState =
 		typeof focusState?.focusItemId === 'string' ? focusState.focusItemId : null;
-	const queryClient = useQueryClient();
-	const [qInput, setQInput] = useState(search.q);
 	const [density, setDensity] = useState(DEFAULT_DENSITY);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
 		new Set()
 	);
-	const [creatingFolder, setCreatingFolder] = useState(false);
-	const [newFolderName, setNewFolderName] = useState('');
+	const [sidebarCollapsed, setSidebarCollapsed] = useStoredFlag(
+		SIDEBAR_COLLAPSED_KEY
+	);
+	const [inspectorCollapsed, setInspectorCollapsed] = useStoredFlag(
+		INSPECTOR_COLLAPSED_KEY
+	);
+	const [captions, setCaptions] = useStoredFlag(GALLERY_CAPTIONS_KEY, true);
 	const inspectorMode = useInspectorMode();
+	const { drawerOpen, onCloseDrawer, onToggleSidebar, sidebarMode } =
+		useSidebarDrawer(setSidebarCollapsed);
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const [importOpen, setImportOpen] = useState(false);
 
-	const me = useQuery(meQueryOptions());
-	const folders = useQuery(foldersQueryOptions());
-	const facets = useQuery(facetsQueryOptions(search));
-	const results = useInfiniteQuery(searchInfiniteOptions(search));
+	const { counts, folders, libraryTotal, onLogout, tags, username } =
+		useLibrarySidebarData();
+	const tagNames = useMemo(
+		() => tags.data?.map((tag) => tag.name),
+		[tags.data]
+	);
+	// Smart-view data joins the AST for both the items and facets queries;
+	// an undefined list means its registry query has not succeeded yet.
+	const smartView: SmartViewContext = useMemo(
+		() => ({
+			folderIds: folders.data?.map((folder) => folder.id),
+			tagNames,
+		}),
+		[folders.data, tagNames]
+	);
+	// Untagged must not run before the tag registry succeeds (#57), and
+	// Uncategorized waits for the Folder list to know the ids to exclude.
+	const smartReady =
+		search.view === 'uncategorized'
+			? folders.isSuccess
+			: search.view === 'untagged'
+				? tags.isSuccess
+				: true;
+	const facets = useQuery(facetsQueryOptions(search, smartView, smartReady));
+	const results = useInfiniteQuery(
+		searchInfiniteOptions(search, smartView, smartReady)
+	);
 
 	// TanStack types `data` as present while it is still undefined during
 	// the first load at runtime; the cast keeps the guard type-honest.
@@ -141,9 +169,29 @@ function LibraryPage() {
 		return next;
 	}, [selectedIds, search.selectedItem]);
 	const inspectorTab = search.inspectorTab ?? 'properties';
-	// Presence of inspectorTab is the sheet-open signal below 1280
-	// (docked mode stores the tab and ignores presence). Raw pass-through.
-	const inspectorOpen = Boolean(search.inspectorTab);
+	// One visibility rule (#59): URL tab present AND not collapsed. The
+	// docked pane always carries a mounted tab; below 1280 the URL tab is
+	// the explicit open signal, and a stale docked collapse keeps a
+	// resized sheet shut until the user opens it.
+	const inspectorPaneOpen = inspectorOpen({
+		mode: inspectorMode,
+		tab: search.inspectorTab,
+		collapsed: inspectorCollapsed,
+	});
+	// A selection is never invisible: selecting an Item reopens a collapsed
+	// docked inspector without touching the tab.
+	const hasSelection = effectiveSelectedIds.size > 0;
+	useEffect(() => {
+		if (hasSelection) {
+			setInspectorCollapsed(false);
+		}
+	}, [hasSelection, setInspectorCollapsed]);
+	const statsEnabled = inspectorStatsEnabled({
+		mode: inspectorMode,
+		tab: inspectorTab,
+		collapsed: inspectorCollapsed,
+		hasSelection,
+	});
 	const { smartFolder } = rawSearch;
 	// Deep-link/reload: a selectedItem outside the loaded pages is fetched
 	// by id (existing detail query) so the inspector still populates.
@@ -169,142 +217,45 @@ function LibraryPage() {
 	);
 	const total = loadedPages?.[0]?.total;
 	const isLoadingResults: boolean = results.isPending;
+	const isErrorResults: boolean = results.isError;
 
-	// Keep the input in sync when the URL changes elsewhere (chips, reload).
-	useEffect(() => {
-		setQInput(search.q);
-	}, [search.q]);
-
-	// Typing: replace history, debounced 250ms.
-	useEffect(() => {
-		if (qInput === search.q) {
-			return;
-		}
-		const timer = setTimeout(() => {
-			void navigate({
-				to: '/',
-				replace: true,
-				search: toSearchParams({ ...search, q: qInput }, smartFolder),
-			});
-		}, DEBOUNCE_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [navigate, qInput, search, smartFolder]);
-
-	// `/` focuses search, unless the user is already typing somewhere.
-	useEffect(() => {
-		function onKeyDown(event: KeyboardEvent): void {
-			if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
-				return;
-			}
-			if (isFormTarget(event.target)) {
-				return;
-			}
-			event.preventDefault();
-			searchInputRef.current?.focus();
-			searchInputRef.current?.select();
-		}
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			window.removeEventListener('keydown', onKeyDown);
-		};
-	}, []);
-
-	/**
-	 * Apply a search patch via URL params; filter/select/open changes push
-	 * history, tab switches pass `replace` (no history spam). The raw
-	 * smartFolder param rides along untouched (#34 pass-through).
-	 */
-	const applySearch = useCallback(
-		(patch: Partial<LibrarySearch>, replace = false) => {
+	const onNavigateSearch = useCallback(
+		(next: LibrarySearch, replace: boolean) => {
 			void navigate({
 				to: '/',
 				replace,
-				search: toSearchParams({ ...search, ...patch }, smartFolder),
+				search: toSearchParams(next, smartFolder),
 			});
 		},
-		[navigate, search, smartFolder]
+		[navigate, smartFolder]
 	);
 
-	/** Drop every filter (and the typed query) back to the bare library. */
-	const clearFilters = useCallback(() => {
-		setQInput('');
-		// Selection/tab deliberately retained: selection is not a filter.
-		applySearch(clearFiltersPatch());
-	}, [applySearch]);
+	/**
+	 * Shared query input: typing debounces and replaces history, patches
+	 * push history, and the raw smartFolder param rides along untouched
+	 * (#34 pass-through). Selection/tab are retained on clear: they are
+	 * not filters.
+	 */
+	const { applySearch, clearFilters, onQChange, qInput } = useQuerySearch({
+		clearPatch: clearFiltersPatch,
+		onNavigate: onNavigateSearch,
+		search,
+	});
 
-	const onLogout = useCallback(async () => {
-		await logout().catch(() => undefined);
-		queryClient.clear();
-		await navigate({ to: '/login', search: {} });
-	}, [navigate, queryClient]);
+	// `/` focuses search, unless the user is already typing somewhere.
+	useSearchShortcut(searchInputRef);
 
-	const onQChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			setQInput(event.target.value);
-		},
-		[]
-	);
-
-	const onSortChange = useCallback(
-		(event: React.ChangeEvent<HTMLSelectElement>) => {
-			applySearch({ sort: event.target.value as LibrarySort });
+	const onSortSelect = useCallback(
+		(sort: LibrarySort) => {
+			applySearch({ sort });
 		},
 		[applySearch]
 	);
 
-	const onFolderChange = useCallback(
-		(event: React.ChangeEvent<HTMLSelectElement>) => {
-			applySearch({ folder: event.target.value || undefined });
-		},
-		[applySearch]
-	);
-
-	const onFolderScopeChange = useCallback(
-		(event: React.ChangeEvent<HTMLSelectElement>) => {
-			applySearch({
-				folderScope: event.target.value as LibrarySearch['folderScope'],
-			});
-		},
-		[applySearch]
-	);
-
-	const onCreateFolder = useCallback(async () => {
-		const name = newFolderName.trim();
-		if (!name) {
-			return;
-		}
-		const createdFolder = await createFolder(name, search.folder ?? null).catch(
-			() => null
-		);
-		if (!createdFolder) {
-			return; // keep the form open so the name can be retried
-		}
-		setNewFolderName('');
-		setCreatingFolder(false);
-		await queryClient.invalidateQueries({ queryKey: ['folders.list'] });
-	}, [newFolderName, queryClient, search.folder]);
-
-	const onNewFolderNameChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			setNewFolderName(event.target.value);
-		},
-		[]
-	);
-
-	const onStartCreateFolder = useCallback(() => {
-		setCreatingFolder(true);
+	/** Import in place (#60): the dialog owns the shared form, not a page trip. */
+	const onImport = useCallback(() => {
+		setImportOpen(true);
 	}, []);
-
-	const onCancelCreateFolder = useCallback(() => {
-		setCreatingFolder(false);
-		setNewFolderName('');
-	}, []);
-
-	const onCreateFolderClick = useCallback(() => {
-		void onCreateFolder();
-	}, [onCreateFolder]);
 
 	const onDateChange = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) => {
@@ -325,7 +276,12 @@ function LibraryPage() {
 
 	// Any filter/sort/search change supersedes an in-flight jump (#36):
 	// the generation bump stops the loop, and stale notice/target clear.
-	const queryKeyId = JSON.stringify(itemsQueryKey(search));
+	// The view is in the cancellation id even when its registry is empty
+	// and its AST matches gallery, so a Smart-view switch always cancels.
+	const queryKeyId = JSON.stringify([
+		itemsQueryKey(search, smartView),
+		search.view,
+	]);
 	const prevQueryKeyIdRef = useRef(queryKeyId);
 	useEffect(() => {
 		if (prevQueryKeyIdRef.current === queryKeyId) {
@@ -346,7 +302,7 @@ function LibraryPage() {
 	 */
 	const onJumpToDate = useCallback(async () => {
 		const pickedDate = search.after;
-		if (!pickedDate || jumpPendingRef.current) {
+		if (!pickedDate || jumpPendingRef.current || !smartReady) {
 			return;
 		}
 		jumpGenerationRef.current += 1;
@@ -365,6 +321,7 @@ function LibraryPage() {
 				search,
 				localDate: pickedDate,
 				fetchFirstItemId: searchFirstItemId,
+				smart: smartView,
 			});
 			if (isCancelled()) {
 				return;
@@ -410,7 +367,7 @@ function LibraryPage() {
 				setJumpPending(false);
 			}
 		}
-	}, [items, search]);
+	}, [items, search, smartReady, smartView]);
 
 	const onJumpClick = useCallback(() => {
 		void onJumpToDate();
@@ -504,10 +461,14 @@ function LibraryPage() {
 		applySearch(clearSelectionPatch());
 	}, [applySearch]);
 
-	/** Open the inspector sheet (push); tab presence is the open signal. */
+	/**
+	 * Open the inspector sheet (push): write the tab and clear any stale
+	 * docked collapse so the sheet actually mounts.
+	 */
 	const onOpenInspector = useCallback(() => {
+		setInspectorCollapsed(false);
 		applySearch({ inspectorTab: search.inspectorTab ?? 'properties' });
-	}, [applySearch, search.inspectorTab]);
+	}, [applySearch, search.inspectorTab, setInspectorCollapsed]);
 
 	/** Close the inspector (push): drop the tab param, keep selection. */
 	const onCloseInspector = useCallback(() => {
@@ -517,9 +478,10 @@ function LibraryPage() {
 	/** Tab switch: replace, so tabbing never spams history (#34). */
 	const onTabChange = useCallback(
 		(tab: LibraryInspectorTab) => {
+			setInspectorCollapsed(false);
 			applySearch({ inspectorTab: tab }, true);
 		},
-		[applySearch]
+		[applySearch, setInspectorCollapsed]
 	);
 
 	/** Dismiss the SmartFolder notice: replace the raw param away. */
@@ -533,6 +495,7 @@ function LibraryPage() {
 
 	const filtered = hasActiveFilters(search);
 	const folderOnly =
+		search.view === 'gallery' &&
 		search.folder &&
 		!search.q &&
 		search.tags.length === 0 &&
@@ -541,361 +504,229 @@ function LibraryPage() {
 		!search.shape &&
 		search.favorite === undefined &&
 		!search.ext;
+	// The surface state is classified from the unfiltered library total
+	// (the sidebar counts query), never the inspector stats: stats are
+	// gated off below 1280 and whenever a selection exists (#61).
+	const surface = classifySurfaceState({
+		status: isLoadingResults ? 'pending' : isErrorResults ? 'error' : 'success',
+		total,
+		unfilteredTotal: libraryTotal,
+		filtered,
+		folderOnly: Boolean(folderOnly),
+	});
+
+	const filterControls = {
+		facets: facets.data,
+		folders: folders.data ?? [],
+		onSelectExt,
+		onSelectFavorite,
+		onSelectFolder,
+		onSelectShape,
+		onSelectType,
+		onToggleTag,
+		search,
+	};
+
+	/**
+	 * Jump status and notices live in the inspector shell, outside the tab
+	 * panels (#59), so switching tabs or repacking the grid cannot swallow
+	 * them mid-jump.
+	 */
+	const jumpStatus =
+		jumpPending || jumpNotice ? (
+			<div aria-live='polite' className='flex flex-col gap-1'>
+				{jumpPending ? (
+					<p className='text-meta text-muted-foreground'>{en.search.jumping}</p>
+				) : null}
+				{jumpNotice ? (
+					<p className='rounded-chip border-border text-meta border px-2 py-0.5'>
+						{jumpNotice}
+					</p>
+				) : null}
+			</div>
+		) : null;
+
+	/**
+	 * Inspector toggle: docked collapse at ≥1280; below it the URL-backed
+	 * sheet opens explicitly (clearing collapse) and closes again.
+	 */
+	const onToggleInspector = useCallback(() => {
+		if (inspectorMode === 'docked') {
+			setInspectorCollapsed((current) => !current);
+			return;
+		}
+		if (inspectorPaneOpen) {
+			onCloseInspector();
+			return;
+		}
+		onOpenInspector();
+	}, [
+		inspectorMode,
+		inspectorPaneOpen,
+		onCloseInspector,
+		onOpenInspector,
+		setInspectorCollapsed,
+	]);
 
 	return (
-		<div className='flex h-dvh flex-col'>
-			<header className='border-border bg-background flex shrink-0 flex-col gap-2 border-b p-3'>
-				<div className='flex flex-wrap items-center gap-2'>
-					<span className='flex items-center gap-2 font-semibold'>
-						<IconPhoto aria-hidden='true' className='text-primary size-5' />
-						{en.appName}
+		<AppShell
+			sidebar={
+				<LibrarySidebar
+					collapsed={sidebarCollapsed}
+					counts={counts}
+					density={density}
+					folders={folders.data ?? []}
+					libraryTotal={libraryTotal}
+					mode={sidebarMode}
+					onClose={onCloseDrawer}
+					onDensityChange={onDensityChange}
+					onLogout={onLogout}
+					open={drawerOpen}
+					search={search}
+					smartFolder={smartFolder}
+					tags={tags.data ?? []}
+					username={username}
+				/>
+			}
+			topbar={
+				<LibraryTopbar
+					captions={captions}
+					collapsedSidebar={sidebarCollapsed}
+					filters={filterControls}
+					inspectorCollapsed={inspectorCollapsed}
+					inspectorMode={inspectorMode}
+					inspectorOpen={inspectorPaneOpen}
+					onClearFilters={clearFilters}
+					onImport={onImport}
+					onQChange={onQChange}
+					onSortSelect={onSortSelect}
+					onToggleCaptions={setCaptions}
+					onToggleInspector={onToggleInspector}
+					onToggleSidebar={onToggleSidebar}
+					qInput={qInput}
+					search={search}
+					searchInputRef={searchInputRef}
+					sidebarMode={sidebarMode}
+					sidebarOpen={drawerOpen}
+					viewLabel={libraryViewLabel(search, folders.data ?? [])}
+				/>
+			}
+		>
+			<div className='flex min-w-0 flex-1 flex-col'>
+				<ImportDialog
+					folders={folders.data ?? []}
+					onOpenChange={setImportOpen}
+					open={importOpen}
+				/>
+				<div className='flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2'>
+					<span aria-live='polite' className='text-meta text-muted-foreground'>
+						{isLoadingResults
+							? en.gallery.loading
+							: total === undefined
+								? ''
+								: en.search.results(total)}
 					</span>
-					<span className='text-meta text-muted-foreground'>{en.tagline}</span>
-					<span className='ml-auto flex items-center gap-2'>
-						{inspectorMode === 'docked' ? null : (
-							<Button
-								onClick={onOpenInspector}
-								size='sm'
-								type='button'
-								variant='outline'
-							>
-								{en.inspector.open}
-								{effectiveSelectedIds.size > 0
-									? ` (${effectiveSelectedIds.size})`
-									: ''}
-							</Button>
-						)}
-						{me.data ? (
-							<span className='text-meta text-muted-foreground'>
-								{me.data.username}
+					{smartFolder ? (
+						<>
+							<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
+								{en.search.smartFolderNotice}
 							</span>
-						) : null}
-						<Link className='text-primary text-sm hover:underline' to='/import'>
-							{en.nav.import}
-						</Link>
-						<Link className='text-primary text-sm hover:underline' to='/jobs'>
-							{en.nav.jobs}
-						</Link>
-						<Link className='text-primary text-sm hover:underline' to='/trash'>
-							{en.nav.trash}
-						</Link>
-						<Button
-							onClick={onLogout}
-							size='sm'
-							type='button'
-							variant='outline'
-						>
-							{en.nav.logout}
-						</Button>
-					</span>
-				</div>
-				<div className='flex flex-wrap items-center gap-2'>
-					<label className='sr-only' htmlFor='library-search'>
-						{en.search.label}
-					</label>
-					<span className='relative min-w-48 flex-1'>
-						<input
-							className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none'
-							id='library-search'
-							onChange={onQChange}
-							placeholder={en.search.placeholder}
-							ref={searchInputRef}
-							type='search'
-							value={qInput}
-						/>
-						<kbd className='text-meta text-muted-foreground pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 sm:block'>
-							{en.search.hint}
-						</kbd>
-					</span>
-					<label className='text-meta text-muted-foreground flex items-center gap-1'>
-						{en.search.sortLabel}
-						<select
-							aria-label={en.search.sortLabel}
-							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
-							onChange={onSortChange}
-							value={search.sort}
-						>
-							{LIBRARY_SORTS.map((sort) => (
-								<option key={sort} value={sort}>
-									{en.search.sort[sort]}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className='text-meta text-muted-foreground flex items-center gap-1'>
-						{en.search.folderLabel}
-						<select
-							aria-label={en.search.folderLabel}
-							className='rounded-control border-input bg-background text-foreground h-8 max-w-52 border px-1.5 text-sm'
-							onChange={onFolderChange}
-							value={search.folder ?? ''}
-						>
-							<option value=''>{en.search.allFolders}</option>
-							{(folders.data ?? []).map((folder) => (
-								<option key={folder.id} value={folder.id}>
-									{folder.path}
-								</option>
-							))}
-						</select>
-					</label>
-					<label className='text-meta text-muted-foreground flex items-center gap-1'>
-						{en.search.folderScopeLabel}
-						<select
-							aria-label={en.search.folderScopeLabel}
-							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
-							disabled={!search.folder}
-							onChange={onFolderScopeChange}
-							value={search.folderScope}
-						>
-							{LIBRARY_FOLDER_SCOPES.map((scope) => (
-								<option key={scope} value={scope}>
-									{scope === 'direct'
-										? en.search.folderScopeDirect
-										: en.search.folderScopeSubtree}
-								</option>
-							))}
-						</select>
-					</label>
-					{creatingFolder ? (
-						<span className='flex items-center gap-1'>
-							<input
-								aria-label={en.search.folderNamePlaceholder}
-								className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-36 border bg-transparent px-2 text-sm outline-none'
-								onChange={onNewFolderNameChange}
-								placeholder={en.search.folderNamePlaceholder}
-								value={newFolderName}
-							/>
 							<Button
-								onClick={onCreateFolderClick}
-								size='sm'
-								type='button'
-								variant='outline'
-							>
-								{en.search.createFolder}
-							</Button>
-							<Button
-								onClick={onCancelCreateFolder}
-								size='sm'
+								onClick={onClearSmartFolder}
 								type='button'
 								variant='ghost'
 							>
-								{en.search.cancel}
+								{en.search.smartFolderClear}
 							</Button>
-						</span>
-					) : (
-						<Button
-							onClick={onStartCreateFolder}
-							size='sm'
-							type='button'
-							variant='ghost'
-						>
-							{en.search.newFolder}
-						</Button>
-					)}
-					<label className='text-meta text-muted-foreground flex items-center gap-1'>
-						{en.search.dateLabel}
-						<input
-							aria-label={en.search.dateLabel}
-							className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
-							disabled={jumpPending}
-							onChange={onDateChange}
-							type='date'
-							value={search.after ?? ''}
-						/>
-					</label>
-					<Button
-						disabled={!search.after || jumpPending}
-						onClick={onJumpClick}
-						size='sm'
-						type='button'
-						variant='outline'
-					>
-						{en.search.jumpToDate}
-					</Button>
-					<label className='text-meta text-muted-foreground flex items-center gap-1'>
-						{en.search.densityLabel}
-						<input
-							aria-label={en.search.densityLabel}
-							className='accent-primary'
-							max={320}
-							min={96}
-							onChange={onDensityChange}
-							step={8}
-							type='range'
-							value={density}
-						/>
-					</label>
-				</div>
-			</header>
-
-			<div
-				aria-live='polite'
-				className='text-meta text-muted-foreground shrink-0 px-4 pt-2'
-			>
-				{jumpPending
-					? en.search.jumping
-					: isLoadingResults
-						? en.gallery.loading
-						: total === undefined
-							? ''
-							: en.search.results(total)}
-			</div>
-
-			{jumpNotice ? (
-				<div className='shrink-0 px-4 pt-2'>
-					<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
-						{jumpNotice}
-					</span>
-				</div>
-			) : null}
-
-			{smartFolder ? (
-				<div className='flex shrink-0 items-center gap-2 px-4 pt-2'>
-					<span className='rounded-chip border-border text-meta border px-2 py-0.5'>
-						{en.search.smartFolderNotice}
-					</span>
-					<Button
-						onClick={onClearSmartFolder}
-						size='sm'
-						type='button'
-						variant='ghost'
-					>
-						{en.search.smartFolderClear}
-					</Button>
-				</div>
-			) : null}
-
-			<div className='flex min-h-0 flex-1'>
-				<div className='flex min-w-0 flex-1 flex-col'>
-					{isLoadingResults ? (
-						<div className='grid flex-1 grid-cols-4 gap-2 overflow-hidden p-4'>
-							{Array.from({ length: 12 }, (_, index) => (
-								<Skeleton className='rounded-tile h-40' key={index} />
-							))}
-						</div>
-					) : results.isError ? (
-						<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-							<p className='text-sm'>{en.gallery.loadError}</p>
-							<Button onClick={onRetry} type='button' variant='outline'>
-								{en.gallery.retry}
-							</Button>
-						</div>
-					) : items.length === 0 ? (
-						<div className='flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center'>
-							{filtered ? (
-								folderOnly ? (
-									<>
-										<h1 className='text-base font-semibold'>
-											{en.gallery.emptyFolderTitle}
-										</h1>
-										<p className='text-muted-foreground max-w-prose text-sm'>
-											{en.gallery.emptyFolderBody}
-										</p>
-										<Button
-											onClick={onClearFolder}
-											type='button'
-											variant='outline'
-										>
-											{en.gallery.emptyFolderShowAll}
-										</Button>
-									</>
-								) : (
-									<>
-										<h1 className='text-base font-semibold'>
-											{en.gallery.zeroResultsTitle}
-										</h1>
-										<p className='text-muted-foreground max-w-prose text-sm'>
-											{en.gallery.zeroResultsBody}
-										</p>
-										<Button
-											onClick={clearFilters}
-											type='button'
-											variant='outline'
-										>
-											{en.gallery.zeroResultsClear}
-										</Button>
-									</>
-								)
-							) : (
-								<>
-									<h1 className='text-base font-semibold'>
-										{en.gallery.emptyLibraryTitle}
-									</h1>
-									<p className='text-muted-foreground max-w-prose text-sm'>
-										{en.gallery.emptyLibraryBody}
-									</p>
-								</>
-							)}
-						</div>
-					) : (
-						<JustifiedGallery
-							focusItemId={focusItemIdFromState}
-							gallerySearch={rawSearch}
-							hasNextPage={results.hasNextPage}
-							isFetchingNextPage={results.isFetchingNextPage}
-							items={items}
-							onLoadMore={onLoadMore}
-							onToggleSelect={onToggleSelect}
-							onUserScroll={cancelJump}
-							scrollToItemId={jumpTargetId}
-							selectedIds={effectiveSelectedIds}
-							targetRowHeight={density}
-						/>
-					)}
-					{filtered && items.length > 0 ? (
-						<div className='shrink-0 px-4 pb-2'>
-							<Button
-								onClick={clearFilters}
-								size='sm'
-								type='button'
-								variant='ghost'
-							>
-								{en.search.clearFilters}
-							</Button>
-						</div>
+						</>
 					) : null}
 				</div>
-				<InspectorHost
-					ariaLabel={
-						inspectorTab === 'filter'
-							? en.inspector.filter
-							: en.inspector.properties
+
+				{surface === 'gallery' ? (
+					<JustifiedGallery
+						captions={captions}
+						focusItemId={focusItemIdFromState}
+						gallerySearch={rawSearch}
+						hasNextPage={results.hasNextPage}
+						isFetchingNextPage={results.isFetchingNextPage}
+						items={items}
+						onLoadMore={onLoadMore}
+						onToggleSelect={onToggleSelect}
+						onUserScroll={cancelJump}
+						scrollToItemId={jumpTargetId}
+						selectedIds={effectiveSelectedIds}
+						targetRowHeight={density}
+					/>
+				) : (
+					<LibrarySurfaceState
+						captions={captions}
+						density={density}
+						onClearFilters={clearFilters}
+						onClearFolder={onClearFolder}
+						onImport={onImport}
+						onRetry={onRetry}
+						state={surface}
+					/>
+				)}
+				{filtered && items.length > 0 ? (
+					<div className='shrink-0 px-4 pb-2'>
+						<Button onClick={clearFilters} type='button' variant='ghost'>
+							{en.search.clearFilters}
+						</Button>
+					</div>
+				) : null}
+			</div>
+			<InspectorHost
+				ariaLabel={
+					inspectorTab === 'filter'
+						? en.inspector.filter
+						: en.inspector.properties
+				}
+				collapsed={inspectorCollapsed}
+				mode={inspectorMode}
+				onClose={onCloseInspector}
+				open={inspectorPaneOpen}
+				status={jumpStatus}
+			>
+				<InspectorTabs
+					filter={
+						facets.data ? (
+							<FacetChips
+								facets={facets.data}
+								folders={folders.data ?? []}
+								onSelectExt={onSelectExt}
+								onSelectFavorite={onSelectFavorite}
+								onSelectFolder={onSelectFolder}
+								onSelectShape={onSelectShape}
+								onSelectType={onSelectType}
+								onToggleTag={onToggleTag}
+								search={search}
+							/>
+						) : (
+							<Skeleton className='rounded-tile h-24' />
+						)
 					}
-					mode={inspectorMode}
-					onClose={onCloseInspector}
-					open={inspectorOpen}
-				>
-					<InspectorTabs
-						filter={
-							facets.data ? (
-								<FacetChips
-									facets={facets.data}
-									folders={folders.data ?? []}
-									onSelectExt={onSelectExt}
-									onSelectFavorite={onSelectFavorite}
-									onSelectFolder={onSelectFolder}
-									onSelectShape={onSelectShape}
-									onSelectType={onSelectType}
-									onToggleTag={onToggleTag}
-									search={search}
-								/>
-							) : (
-								<Skeleton className='rounded-tile h-24' />
-							)
-						}
-						onTabChange={onTabChange}
-						properties={
+					onTabChange={onTabChange}
+					properties={
+						hasSelection ? (
 							<InspectorPanel
 								items={selectedItems}
-								onClearSelection={
-									effectiveSelectedIds.size > 0 ? onClearSelection : undefined
-								}
+								onClearSelection={onClearSelection}
 							/>
-						}
-						tab={inspectorTab}
-					/>
-				</InspectorHost>
-			</div>
-		</div>
+						) : (
+							<InspectorEmptyPanel
+								after={search.after}
+								jumpPending={jumpPending}
+								onDateChange={onDateChange}
+								onJump={onJumpClick}
+								statsEnabled={statsEnabled}
+								tagNames={tagNames}
+							/>
+						)
+					}
+					tab={inspectorTab}
+				/>
+			</InspectorHost>
+		</AppShell>
 	);
 }
