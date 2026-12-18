@@ -142,7 +142,7 @@ describe('ImportDialog (#60)', () => {
 		await flush();
 		const dialog = popup();
 		const select = dialog?.querySelector('#import-folder');
-		const footer = select?.parentElement;
+		const footer = select?.closest('.bg-muted');
 		expect(footer?.className).toContain('bg-muted');
 		expect(footer?.className).toContain('border-t');
 		const label = document.querySelector<HTMLLabelElement>(

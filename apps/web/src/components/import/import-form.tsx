@@ -2,7 +2,8 @@ import type { FolderResponse } from '@nagame/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
 import { useCallback, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import type { UploadProgress } from '@/lib/api';
 import { ImportUploadError, uploadFileWithProgress } from '@/lib/api';
 import { en } from '@/lib/en';
@@ -244,7 +245,10 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 			<div className='flex flex-col gap-3 px-4 pt-3 pb-4'>
 				<div className='flex flex-wrap items-center gap-3'>
 					<label
-						className='rounded-control border-border bg-background hover:bg-muted focus-within:border-ring inline-flex h-8 cursor-pointer items-center gap-1.5 border px-2.5 text-sm font-medium transition-colors'
+						className={buttonVariants({
+							className: 'focus-within:border-ring cursor-pointer',
+							variant: 'outline',
+						})}
 						htmlFor='import-files'
 					>
 						{en.importPage.choose}
@@ -299,8 +303,9 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 				>
 					{en.importPage.saveTo}
 				</label>
-				<select
-					className='rounded-control border-input focus-visible:border-ring h-8 w-[212px] max-w-full border bg-transparent px-2.5 text-sm outline-none'
+				<Select
+					className='w-[212px] max-w-full'
+					controlSize='lg'
 					disabled={running}
 					id='import-folder'
 					onChange={onFolderChange}
@@ -312,11 +317,12 @@ export function ImportForm({ folders, onSettled }: ImportFormProps) {
 							{candidate.path}
 						</option>
 					))}
-				</select>
+				</Select>
 				<Button
 					className='ml-auto'
 					disabled={running || files.length === 0}
 					onClick={onStart}
+					size='lg'
 					type='button'
 				>
 					{running ? en.importPage.importing : en.importPage.start}

@@ -8,6 +8,7 @@ import {
 	DialogDescription,
 	DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { en } from '@/lib/en';
 import { formatBytes } from '@/lib/inspector';
 import { canEmptyTrash, trashPreviewCounts } from '@/lib/trash';
@@ -102,9 +103,8 @@ export function EmptyTrashDialog({
 						<span className='text-meta text-muted-foreground'>
 							{en.trash.confirmLabel}
 						</span>
-						<input
+						<Input
 							autoComplete='off'
-							className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none'
 							id={CONFIRM_ID}
 							onChange={onChange}
 							placeholder={en.trash.confirmPlaceholder}
@@ -125,13 +125,18 @@ export function EmptyTrashDialog({
 						<Button
 							disabled={pending}
 							onClick={onCancel}
-							size='sm'
+							size='lg'
 							type='button'
-							variant='ghost'
+							variant='outline'
 						>
 							{en.search.cancel}
 						</Button>
-						<Button disabled={pending} size='sm' type='submit'>
+						<Button
+							disabled={pending}
+							size='lg'
+							type='submit'
+							variant='destructive'
+						>
 							{pending ? en.trash.emptying : en.trash.emptyTrash}
 						</Button>
 					</div>

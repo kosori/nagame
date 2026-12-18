@@ -138,6 +138,31 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+describe('EmptyTrashDialog controls on the shared scale (#70)', () => {
+	it('uses the vendored Input for the confirmation field', () => {
+		mount();
+		const field = confirmField();
+		expect(field.id).toBe('empty-trash-confirm');
+		expect(field.getAttribute('data-slot')).toBe('input');
+		expect(field.getAttribute('placeholder')).toBe('empty');
+		expect(field.getAttribute('autocomplete')).toBe('off');
+		expect(field.getAttribute('class')).toContain('h-8');
+		expect(field.getAttribute('class')).toContain('px-2.5');
+	});
+
+	it('gives Cancel and the destructive submit the same footer size', () => {
+		mount();
+		const cancel = [...(popup()?.querySelectorAll('button') ?? [])].find(
+			(candidate) => candidate.textContent === 'Cancel'
+		);
+		const submit = submitButton();
+		expect(cancel?.getAttribute('class')).toContain('border-border');
+		expect(cancel?.getAttribute('class')).toContain('h-9');
+		expect(submit?.getAttribute('class')).toContain('h-9');
+		expect(submit?.getAttribute('class')).toContain('text-destructive');
+	});
+});
+
 describe('EmptyTrashDialog (#62)', () => {
 	it('shows the preview counts inside the dialog', () => {
 		const mounted = mount();

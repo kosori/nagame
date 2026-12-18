@@ -150,12 +150,7 @@ function TrashItemPanel({
 			<div className='flex items-start justify-between gap-2'>
 				<h2 className='min-w-0 text-sm font-medium break-words'>{title}</h2>
 				{onClearSelection ? (
-					<Button
-						onClick={onClearSelection}
-						size='sm'
-						type='button'
-						variant='ghost'
-					>
+					<Button onClick={onClearSelection} type='button' variant='ghost'>
 						{en.inspector.clearSelection}
 					</Button>
 				) : null}
@@ -194,7 +189,6 @@ function TrashItemPanel({
 				<Button
 					disabled={restoring}
 					onClick={onRestore}
-					size='sm'
 					type='button'
 					variant='default'
 				>

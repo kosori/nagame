@@ -4,6 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { chipClass } from '@/components/ui/chip';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { tabsListClass, tabsTriggerClass } from '@/components/ui/tabs';
 import {
 	bulkTrashItems,
 	bulkUpdateItems,
@@ -39,9 +44,6 @@ const LIBRARY_TABS = LIBRARY_INSPECTOR_TABS;
 
 /** Favorite-is-true AST for the empty-inspector Favorites stat (#59). */
 const FAVORITE_COUNTS_SEARCH = parseLibrarySearch({ favorite: 'yes' });
-
-const inputClass =
-	'rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none';
 
 /** Live inspector mode from viewport width (docked/sheet/route breakpoints). */
 export function useInspectorMode(): InspectorMode {
@@ -305,7 +307,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				<Button
 					aria-pressed={item.favorite}
 					onClick={onToggleFavorite}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -328,11 +329,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					<span className='text-meta text-muted-foreground'>
 						{en.inspector.title}
 					</span>
-					<input
-						className={inputClass}
-						onChange={onTitleChange}
-						value={draft.title}
-					/>
+					<Input onChange={onTitleChange} value={draft.title} />
 				</label>
 
 				<div className='flex flex-col gap-1'>
@@ -346,9 +343,8 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 							))}
 						</div>
 					) : null}
-					<input
+					<Input
 						aria-label={en.inspector.tags}
-						className={inputClass}
 						list={tagListId}
 						onChange={onTagInputChange}
 						onKeyDown={onTagInputKeyDown}
@@ -395,7 +391,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 						{en.inspector.notes}
 					</span>
 					<textarea
-						className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring min-h-20 w-full border bg-transparent px-2.5 py-1.5 text-sm outline-none'
+						className='border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 rounded-control min-h-20 w-full min-w-0 border bg-transparent px-2.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 aria-invalid:ring-2'
 						onChange={onNotesChange}
 						value={draft.notes ?? ''}
 					/>
@@ -405,11 +401,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					<span className='text-meta text-muted-foreground'>
 						{en.inspector.sourceUrl}
 					</span>
-					<input
-						className={inputClass}
-						onChange={onSourceUrlChange}
-						value={draft.sourceUrl ?? ''}
-					/>
+					<Input onChange={onSourceUrlChange} value={draft.sourceUrl ?? ''} />
 				</label>
 
 				{saveError ? (
@@ -417,7 +409,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 						{en.inspector.saveFailed}
 					</p>
 				) : null}
-				<Button disabled={!canSave} size='sm' type='submit' variant='default'>
+				<Button disabled={!canSave} type='submit' variant='default'>
 					{saveMutation.isPending ? en.inspector.saving : en.inspector.save}
 				</Button>
 			</form>
@@ -426,7 +418,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				<Button
 					disabled={trashMutation.isPending}
 					onClick={onTrashItem}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -616,23 +607,13 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.selectedCount(items.length)}
 				</p>
 				{onClearSelection ? (
-					<Button
-						onClick={onClearSelection}
-						size='sm'
-						type='button'
-						variant='ghost'
-					>
+					<Button onClick={onClearSelection} type='button' variant='ghost'>
 						{en.inspector.clearSelection}
 					</Button>
 				) : null}
 			</div>
 
-			<Button
-				onClick={onBulkFavorite}
-				size='sm'
-				type='button'
-				variant='outline'
-			>
+			<Button onClick={onBulkFavorite} type='button' variant='outline'>
 				{aggregate.favorite === 'all'
 					? en.inspector.bulkUnfavorite
 					: en.inspector.bulkFavorite}
@@ -646,8 +627,8 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.bulkAddTag}
 				</label>
 				<div className='flex gap-1'>
-					<input
-						className={cn(inputClass, 'min-w-0 flex-1')}
+					<Input
+						className='min-w-0 flex-1'
 						id='bulk-add-tag'
 						onChange={onBulkTagChange}
 						value={bulkTag}
@@ -655,7 +636,6 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					<Button
 						disabled={!bulkTag.trim() || bulkMutation.isPending}
 						onClick={onBulkAddTag}
-						size='sm'
 						type='button'
 					>
 						{en.inspector.save}
@@ -671,8 +651,8 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.bulkAddFolder}
 				</label>
 				<div className='flex gap-1'>
-					<select
-						className='rounded-control border-input bg-background text-foreground h-8 min-w-0 flex-1 border px-1.5 text-sm'
+					<Select
+						className='min-w-0 flex-1'
 						id='bulk-add-folder'
 						onChange={onBulkFolderChange}
 						value={bulkFolderId}
@@ -683,11 +663,10 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 								{folder.path}
 							</option>
 						))}
-					</select>
+					</Select>
 					<Button
 						disabled={!bulkFolderId || bulkMutation.isPending}
 						onClick={onBulkAddFolder}
-						size='sm'
 						type='button'
 					>
 						{en.inspector.save}
@@ -711,7 +690,7 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 				<div className='flex flex-wrap gap-1.5'>
 					{aggregate.tags.map((tag) => (
 						<span
-							className='rounded-chip border-border text-meta border px-2 py-0.5'
+							className={cn(chipClass, 'border-border text-foreground')}
 							key={tag.name}
 						>
 							{tag.name} ×{tag.count}
@@ -736,7 +715,7 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					<div className='flex flex-wrap gap-1.5'>
 						{aggregate.folders.map((folder) => (
 							<span
-								className='rounded-chip border-border text-meta border px-2 py-0.5'
+								className={cn(chipClass, 'border-border text-foreground')}
 								key={folder.id}
 							>
 								{folder.path} ×{folder.count}
@@ -761,7 +740,6 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 				<Button
 					disabled={trashMutation.isPending || items.length === 0}
 					onClick={onBulkTrash}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -962,9 +940,8 @@ function InspectorEmptyPanel({
 				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
 					{en.inspector.dateFilter}
 				</h3>
-				<input
+				<Input
 					aria-label={en.search.dateLabel}
-					className='rounded-control border-input bg-background text-foreground h-8 border px-1.5 text-sm'
 					disabled={jumpPending}
 					onChange={onDateChange}
 					type='date'
@@ -973,7 +950,6 @@ function InspectorEmptyPanel({
 				<Button
 					disabled={!after || jumpPending}
 					onClick={onJump}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -1213,7 +1189,7 @@ function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
 	}, []);
 	return (
 		<div className='flex flex-col gap-3'>
-			<div className='flex gap-1' role='tablist'>
+			<div className={tabsListClass} role='tablist'>
 				<TabButton
 					controlsId={
 						activeTab === 'properties' ? panelId('properties') : undefined
@@ -1271,7 +1247,7 @@ function TagChip({
 		onRemove(tag);
 	}, [onRemove, tag]);
 	return (
-		<span className='rounded-chip border-border text-meta flex items-center gap-1 border px-2 py-0.5'>
+		<span className={cn(chipClass, 'border-border text-foreground')}>
 			{tag}
 			<button
 				aria-label={en.inspector.removeTag(tag)}
@@ -1300,7 +1276,7 @@ function SuggestionChip({
 	}, [name, onPick]);
 	return (
 		<button
-			className='rounded-chip border-border text-meta border px-2 py-0.5 hover:underline'
+			className={cn(chipClass, 'border-border text-foreground hover:bg-muted')}
 			onClick={onClick}
 			type='button'
 		>
@@ -1322,19 +1298,23 @@ function FolderCheckboxRow({
 	checked: boolean;
 	onToggle: (folderId: string, checked: boolean) => void;
 }) {
-	const onChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			onToggle(folderId, event.target.checked);
+	const id = useId().replace(/:/gu, '');
+	const onCheckedChange = useCallback(
+		(next: boolean) => {
+			onToggle(folderId, next);
 		},
 		[folderId, onToggle]
 	);
 	return (
-		<label className='text-meta flex items-center gap-2'>
-			<input
+		<label
+			className='text-meta text-foreground flex items-center gap-2'
+			htmlFor={id}
+		>
+			<Checkbox
+				aria-label={path}
 				checked={checked}
-				className='accent-primary'
-				onChange={onChange}
-				type='checkbox'
+				id={id}
+				onCheckedChange={onCheckedChange}
 			/>
 			{path}
 		</label>
@@ -1365,12 +1345,7 @@ function TabButton({
 		<button
 			aria-controls={controlsId}
 			aria-selected={selected}
-			className={cn(
-				'rounded-control text-meta px-2 py-1',
-				selected
-					? 'bg-primary text-primary-foreground'
-					: 'text-muted-foreground hover:underline'
-			)}
+			className={tabsTriggerClass}
 			id={id}
 			onClick={onSelect}
 			onKeyDown={onKeyDown}
