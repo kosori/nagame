@@ -20,6 +20,7 @@ import type * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandLockup, BrandMark } from '@/components/brand/brand-mark';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
 	Popover,
 	PopoverContent,
@@ -27,6 +28,11 @@ import {
 } from '@/components/ui/popover';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { createFolder } from '@/lib/api';
+import {
+	folderScopePillHeight,
+	sidebarControlHeight,
+	sidebarRowHeight,
+} from '@/lib/control';
 import { en } from '@/lib/en';
 import { wrapTabWithin } from '@/lib/focus-trap';
 import type {
@@ -126,7 +132,7 @@ function SidebarRowBody({
  */
 function rowClass(collapsed: boolean, active = false): string {
 	return cn(
-		'rounded-control flex h-9 min-w-0 shrink-0 items-center gap-2 px-2 text-sm md:h-8',
+		`rounded-control flex min-w-0 shrink-0 items-center gap-2 px-2 text-sm ${sidebarRowHeight}`,
 		active
 			? 'bg-accent text-accent-foreground'
 			: 'text-muted-foreground hover:bg-muted-strong hover:text-foreground',
@@ -185,7 +191,7 @@ function FolderScopeControl({
 			<Popover onOpenChange={setOpen} open={open}>
 				<PopoverTrigger
 					aria-label={`${en.search.folderScopeLabel}, ${scopeValueLabel(scope)}`}
-					className='rounded-chip border-border text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-9 items-center gap-1 border px-2 text-xs md:h-7'
+					className={`rounded-chip border-border text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex ${folderScopePillHeight} items-center gap-1 border px-2 text-xs`}
 				>
 					<span>{scopePillLabel(scope)}</span>
 					<IconChevronDown aria-hidden='true' className='size-3.5' />
@@ -352,17 +358,16 @@ function NewFolderForm({
 	}
 	return (
 		<form className='flex flex-col gap-1 px-2' onSubmit={onSubmit}>
-			<input
+			<Input
 				aria-label={en.search.folderNamePlaceholder}
-				className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-9 w-full border bg-transparent px-2 text-sm outline-none md:h-7'
+				className={sidebarControlHeight}
 				onChange={onChange}
 				placeholder={en.search.folderNamePlaceholder}
 				value={name}
 			/>
 			<Button
-				className='h-9 justify-start md:h-7'
+				className={cn(sidebarControlHeight, 'justify-start')}
 				disabled={!name.trim() || mutation.isPending}
-				size='sm'
 				type='submit'
 				variant='ghost'
 			>
@@ -510,10 +515,10 @@ export function LibrarySidebar({
 				{drawer ? (
 					<Button
 						aria-label={en.shell.closeSidebar}
-						className='ml-auto size-9'
+						className='ml-auto'
 						onClick={onClose}
 						ref={closeRef}
-						size='icon-sm'
+						size='icon-lg'
 						type='button'
 						variant='ghost'
 					>
@@ -716,11 +721,11 @@ export function LibrarySidebar({
 				<Button
 					aria-label={collapsed ? en.nav.logout : undefined}
 					className={cn(
-						'h-9 justify-start md:h-7',
+						sidebarControlHeight,
+						'justify-start',
 						collapsed && 'justify-center'
 					)}
 					onClick={onLogout}
-					size='sm'
 					title={collapsed ? en.nav.logout : undefined}
 					type='button'
 					variant='ghost'

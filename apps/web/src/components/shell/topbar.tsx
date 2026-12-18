@@ -13,6 +13,7 @@ import type { FacetChipsProps } from '@/components/gallery/facet-chips';
 import { FacetChips } from '@/components/gallery/facet-chips';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import {
 	Popover,
 	PopoverContent,
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/popover';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Skeleton } from '@/components/ui/skeleton';
+import { topbarControlHeight } from '@/lib/control';
 import { en } from '@/lib/en';
 import type { InspectorMode } from '@/lib/inspector';
 import type { LibrarySearch, LibrarySort } from '@/lib/search-params';
@@ -65,9 +67,8 @@ type LibraryTopbarProps = {
 
 const CAPTIONS_ID = 'gallery-captions';
 
-/** Quiet topbar control: 36 px hit area below md, 32 px above; muted until hover or open. */
-export const topbarControlClass =
-	'rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex h-9 items-center gap-1.5 px-2 text-sm md:h-8';
+/** Quiet topbar control: 36 px everywhere; muted until hover or open. */
+export const topbarControlClass = `rounded-control text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-expanded:bg-muted-strong aria-expanded:text-foreground flex ${topbarControlHeight} items-center gap-1.5 px-2 text-sm`;
 
 /** The 57 px topbar row both surfaces share. */
 export function TopbarFrame({ children }: { children: React.ReactNode }) {
@@ -104,9 +105,9 @@ export function SidebarToggle({
 			aria-controls={SIDEBAR_ID}
 			aria-expanded={sidebarExpanded}
 			aria-label={sidebarLabel}
-			className='text-muted-foreground hover:bg-muted-strong hover:text-foreground size-9 md:size-7'
+			className='text-muted-foreground hover:bg-muted-strong hover:text-foreground'
 			onClick={onToggleSidebar}
-			size='icon-sm'
+			size='icon-lg'
 			title={sidebarLabel}
 			type='button'
 			variant='ghost'
@@ -133,8 +134,8 @@ export function TopbarSearch({
 			<label className='sr-only' htmlFor={inputId}>
 				{en.search.label}
 			</label>
-			<input
-				className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-9 w-full min-w-0 border bg-transparent px-2.5 text-sm outline-none md:h-8'
+			<Input
+				className='h-9 pr-8'
 				id={inputId}
 				onChange={onQChange}
 				placeholder={en.search.placeholder}
@@ -390,7 +391,6 @@ export function FilterPopover({
 					<Button
 						disabled={constraintCount === 0}
 						onClick={onFilterClear}
-						size='sm'
 						type='button'
 						variant='ghost'
 					>
@@ -424,9 +424,9 @@ export function InspectorToggle({
 		<Button
 			aria-label={inspectorLabel}
 			aria-pressed={docked ? !inspectorCollapsed : inspectorOpen}
-			className='text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground size-9 md:size-7'
+			className='text-muted-foreground hover:bg-muted-strong hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground'
 			onClick={onToggleInspector}
-			size='icon-sm'
+			size='icon-lg'
 			title={inspectorLabel}
 			type='button'
 			variant='ghost'
@@ -504,9 +504,8 @@ export function LibraryTopbar({
 			<Button
 				aria-haspopup='dialog'
 				aria-label={en.nav.import}
-				className='h-9 gap-1.5 md:h-7'
 				onClick={onImport}
-				size='sm'
+				size='lg'
 				type='button'
 				variant='outline'
 			>

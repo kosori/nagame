@@ -389,6 +389,26 @@ describe('LibrarySidebar smart views, folders and tags (#57)', () => {
 		expect(byName(container, 'Folder scope, Whole subtree')).not.toBeNull();
 	});
 
+	it('keeps the scope pill 36 px on mobile and 24 px at desktop', async () => {
+		const { container } = await mountSidebar({ folders, counts });
+		const trigger = byName(container, 'Folder scope, Whole subtree');
+		expect(trigger?.getAttribute('class')).toContain('h-9');
+		expect(trigger?.getAttribute('class')).toContain('md:h-6');
+	});
+
+	it('sizes the new-Folder input and button to the sidebar scale', async () => {
+		const { container } = await mountSidebar({ folders, counts });
+		const input = container.querySelector<HTMLInputElement>(
+			'input[aria-label="Folder name"]'
+		);
+		expect(input?.getAttribute('class')).toContain('h-9');
+		expect(input?.getAttribute('class')).toContain('md:h-8');
+		const create = byName(container, 'Create folder');
+		expect(create?.getAttribute('class')).toContain('h-9');
+		expect(create?.getAttribute('class')).toContain('md:h-8');
+		expect(create?.getAttribute('class')).toContain('justify-start');
+	});
+
 	it('applies the picked Folder scope through the URL', async () => {
 		const { container } = await mountSidebar({
 			search: parseLibrarySearch({ folder: 'f1' }),
@@ -643,5 +663,13 @@ describe('LibrarySidebar footer (#56)', () => {
 			byName(container, 'Log out')?.click();
 		});
 		expect(onLogout).toHaveBeenCalledTimes(1);
+	});
+
+	it('matches Log out to the sidebar control height', async () => {
+		const { container } = await mountSidebar();
+		const logout = byName(container, 'Log out');
+		expect(logout?.getAttribute('class')).toContain('h-9');
+		expect(logout?.getAttribute('class')).toContain('md:h-8');
+		expect(logout?.getAttribute('class')).not.toContain('md:h-7');
 	});
 });

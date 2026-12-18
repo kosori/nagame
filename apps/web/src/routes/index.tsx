@@ -633,7 +633,6 @@ function LibraryPage() {
 							</span>
 							<Button
 								onClick={onClearSmartFolder}
-								size='sm'
 								type='button'
 								variant='ghost'
 							>
@@ -671,12 +670,7 @@ function LibraryPage() {
 				)}
 				{filtered && items.length > 0 ? (
 					<div className='shrink-0 px-4 pb-2'>
-						<Button
-							onClick={clearFilters}
-							size='sm'
-							type='button'
-							variant='ghost'
-						>
+						<Button onClick={clearFilters} type='button' variant='ghost'>
 							{en.search.clearFilters}
 						</Button>
 					</div>
