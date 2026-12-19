@@ -38,7 +38,7 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
       # Browser binaries only; apt deps are never cached — `playwright

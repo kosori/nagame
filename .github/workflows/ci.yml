@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
       - run: bun install --frozen-lockfile
       - run: bash scripts/check-api-drift.sh
 
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
       - run: bash scripts/check-pins.sh
       - run: bun install --frozen-lockfile
       - run: bunx ultracite check
@@ -56,7 +56,7 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://nagame:test-password@localhost:5432/nagame_test
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
       - run: bun run test
@@ -82,7 +82,7 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/apps/web/.e2e/browsers
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
       - run: bun install --frozen-lockfile
       - run: cd apps/api && uv sync --frozen
       - run: cd apps/web && bunx playwright install --with-deps chromium
