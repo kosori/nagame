@@ -36,3 +36,55 @@ export function trashPreviewCounts(
 export function canEmptyTrash(typed: string, trashedCount: number): boolean {
 	return typed === 'empty' && trashedCount > 0;
 }
+
+/** Trash page size: 50 Items per offset page (#62). */
+export const TRASH_PAGE_LIMIT = 50;
+
+/** Local date for a trash timestamp; a missing/invalid value reads as `—`. */
+export function trashDate(value: string | null | undefined): string {
+	if (!value) {
+		return '—';
+	}
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+}
+
+/**
+ * 1-based window shown by "Showing x–y of total": `{ start: 0, end: 0 }`
+ * for an empty trash, otherwise clipped to the page and the total.
+ */
+export function trashPageBounds(
+	offset: number,
+	total: number,
+	limit: number = TRASH_PAGE_LIMIT
+): { start: number; end: number } {
+	const safeTotal = Math.max(0, Math.trunc(total));
+	if (safeTotal === 0) {
+		return { start: 0, end: 0 };
+	}
+	const safeLimit = Math.max(1, Math.trunc(limit));
+	const safeOffset = Math.max(0, Math.trunc(offset));
+	return {
+		start: safeOffset + 1,
+		end: Math.min(safeOffset + safeLimit, safeTotal),
+	};
+}
+
+/**
+ * Clamp a trash offset after a restore or empty (#62): an offset past the
+ * remaining total falls back to the last page, and an empty trash resets
+ * to the first page.
+ */
+export function clampTrashOffset(
+	offset: number,
+	total: number,
+	limit: number = TRASH_PAGE_LIMIT
+): number {
+	const safeTotal = Math.max(0, Math.trunc(total));
+	if (safeTotal === 0) {
+		return 0;
+	}
+	const safeLimit = Math.max(1, Math.trunc(limit));
+	const lastPage = Math.floor((safeTotal - 1) / safeLimit) * safeLimit;
+	return Math.min(Math.max(0, Math.trunc(offset)), lastPage);
+}

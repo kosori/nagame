@@ -12,12 +12,13 @@ empty-trash additionally requires the exact typed confirmation
 import math
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, select
 
+from nagame import search as search_service
 from nagame import trash as trash_service
 from nagame.auth_api import (
     Principal,
@@ -26,10 +27,19 @@ from nagame.auth_api import (
     require_token_scope,
 )
 from nagame.deps import EngineDep, ensure_disk_not_critical, lock_http_error
-from nagame.search_api import ItemResponse, _item_response
+from nagame.search import SearchNotFoundError, SearchValidationError
+from nagame.search_api import (
+    FacetsResponse,
+    ItemResponse,
+    _facets_response,
+    _item_response,
+)
+from nagame.search_api import _http_error as _search_http_error
 from nagame.store import LockReentryError, LockTimeoutError
 from nagame.tables import items as items_table
 from nagame.trash import TrashError, TrashNotFoundError
+
+TrashSortName = Literal["deleted_desc", "deleted_asc", "title_asc", "title_desc"]
 
 
 def _library_path(request: Request) -> Path:
@@ -72,6 +82,36 @@ class TrashItemResponse(ItemResponse):
 
 class TrashListResponse(BaseModel):
     """GET /trash page: trashed Items (oldest first) + total."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TrashItemResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class TrashSearchRequest(BaseModel):
+    """POST /trash/search body: canonical AST + trash sort + offset page."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: dict[str, Any]
+    limit: int = Field(default=50, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
+    sort: TrashSortName = "deleted_desc"
+
+
+class TrashFacetsRequest(BaseModel):
+    """POST /trash/facets body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: dict[str, Any]
+
+
+class TrashSearchResponse(BaseModel):
+    """POST /trash/search page: trashed Items + filtered total."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -135,6 +175,16 @@ def _trash_item_response(row: dict, now: datetime) -> TrashItemResponse:
         **base.model_dump(),
         days_remaining=_days_remaining(deleted_at, now),
         purge_at=trash_service.purge_at_for(deleted_at),
+    )
+
+
+def _trash_page_response(page: search_service.TrashPage, now: datetime) -> TrashSearchResponse:
+    """Service trash page -> response (one purge boundary for every row)."""
+    return TrashSearchResponse(
+        items=[_trash_item_response(row, now) for row in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
     )
 
 
@@ -213,6 +263,46 @@ def bulk_trash_endpoint(
     except (LockReentryError, LockTimeoutError, TrashError) as exc:  # noqa: B904 - mapped below
         raise _trash_http_error(exc) from exc
     return BulkTrashResponse(item_ids=item_ids, count=len(item_ids))
+
+
+@router.post("/trash/search", response_model=TrashSearchResponse)
+def search_trash_endpoint(
+    body: TrashSearchRequest,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("read"))],
+) -> TrashSearchResponse:
+    """Query trashed Items with the shared AST: offset page + filtered total (read scope)."""
+    try:
+        page = search_service.search_trash(
+            engine, body.query, limit=body.limit, offset=body.offset, sort=body.sort
+        )
+    except (
+        LockReentryError,
+        LockTimeoutError,
+        SearchValidationError,
+        SearchNotFoundError,
+    ) as exc:  # noqa: B904 - mapped below
+        raise _search_http_error(exc) from exc
+    return _trash_page_response(page, datetime.now(UTC))
+
+
+@router.post("/trash/facets", response_model=FacetsResponse)
+def trash_facets_endpoint(
+    body: TrashFacetsRequest,
+    engine: EngineDep,
+    _principal: Annotated[Principal, Depends(require_token_scope("read"))],
+) -> FacetsResponse:
+    """Facet counts over trashed Items only, honouring the query (read scope)."""
+    try:
+        facets = search_service.facet_counts(engine, body.query, trash=True)
+    except (
+        LockReentryError,
+        LockTimeoutError,
+        SearchValidationError,
+        SearchNotFoundError,
+    ) as exc:  # noqa: B904 - mapped below
+        raise _search_http_error(exc) from exc
+    return _facets_response(facets)
 
 
 @router.get("/trash", response_model=TrashListResponse)

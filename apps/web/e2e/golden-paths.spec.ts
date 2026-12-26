@@ -33,7 +33,9 @@ test('golden 1: import -> search -> open detail', async ({ page }) => {
 	// #34: single selection + inspector tab live in the URL — select the
 	// tile, switch to Filter, reload, and the inspector is still on Filter.
 	await tile.focus();
-	const selectButton = page.getByRole('button', { name: 'golden-upload' });
+	const selectButton = page.getByRole('button', {
+		name: 'Select golden-upload',
+	});
 	await selectButton.focus();
 	await page.keyboard.press('Enter');
 	await expect(page).toHaveURL(/selectedItem=/u);

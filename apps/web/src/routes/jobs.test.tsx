@@ -29,3 +29,17 @@ describe('JobsLanes live region', () => {
 		);
 	});
 });
+
+describe('JobsLanes chips', () => {
+	it('renders a flag chip once when its value repeats the label', () => {
+		const html = render();
+		expect(html).toContain('>Paused<');
+		expect(html).not.toContain('Paused: Paused');
+		expect(html).not.toContain('Partial: Partial');
+	});
+
+	it('keeps label: count for count chips', () => {
+		const html = render();
+		expect(html).toContain('Queued: 2');
+	});
+});
