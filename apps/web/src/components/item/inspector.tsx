@@ -4,13 +4,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { chipClass } from '@/components/ui/chip';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { tabsListClass, tabsTriggerClass } from '@/components/ui/tabs';
 import {
 	bulkTrashItems,
 	bulkUpdateItems,
 	foldersQueryOptions,
+	libraryCountQueryOptions,
 	patchItem,
 	tagsQueryOptions,
 	trashItem,
+	untaggedCountQueryOptions,
 } from '@/lib/api';
 import { en } from '@/lib/en';
 import { wrapTabWithin } from '@/lib/focus-trap';
@@ -26,10 +33,17 @@ import {
 	technicalRows,
 } from '@/lib/inspector';
 import type { LibraryInspectorTab } from '@/lib/search-params';
+import {
+	LIBRARY_INSPECTOR_TABS,
+	parseLibrarySearch,
+	UNFILTERED_LIBRARY_SEARCH,
+} from '@/lib/search-params';
 import { cn } from '@/lib/utils';
 
-const inputClass =
-	'rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring h-8 w-full border bg-transparent px-2.5 text-sm outline-none';
+const LIBRARY_TABS = LIBRARY_INSPECTOR_TABS;
+
+/** Favorite-is-true AST for the empty-inspector Favorites stat (#59). */
+const FAVORITE_COUNTS_SEARCH = parseLibrarySearch({ favorite: 'yes' });
 
 /** Live inspector mode from viewport width (docked/sheet/route breakpoints). */
 export function useInspectorMode(): InspectorMode {
@@ -110,7 +124,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 		? tagOptionsQuery.data
 		: [];
 	const [draft, setDraft] = useState<ItemDraft>(() => draftFrom(item));
-	const tagListId = useId().replace(/:/gu, '');
 	const [tagInput, setTagInput] = useState('');
 	const [saveError, setSaveError] = useState(false);
 	const detailKey = ['items.detail', item.id] as const;
@@ -293,7 +306,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				<Button
 					aria-pressed={item.favorite}
 					onClick={onToggleFavorite}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -316,11 +328,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					<span className='text-meta text-muted-foreground'>
 						{en.inspector.title}
 					</span>
-					<input
-						className={inputClass}
-						onChange={onTitleChange}
-						value={draft.title}
-					/>
+					<Input onChange={onTitleChange} value={draft.title} />
 				</label>
 
 				<div className='flex flex-col gap-1'>
@@ -334,16 +342,13 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 							))}
 						</div>
 					) : null}
-					<input
+					<Input
 						aria-label={en.inspector.tags}
-						className={inputClass}
-						list={tagListId}
 						onChange={onTagInputChange}
 						onKeyDown={onTagInputKeyDown}
 						placeholder={en.inspector.tagsPlaceholder}
 						value={tagInput}
 					/>
-					<TagDatalist id={tagListId} tagOptions={tagOptions} />
 					{suggestions.length > 0 ? (
 						<div className='flex flex-wrap gap-1'>
 							{suggestions.map((suggestion) => (
@@ -383,7 +388,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 						{en.inspector.notes}
 					</span>
 					<textarea
-						className='rounded-control border-input placeholder:text-muted-foreground focus-visible:border-ring min-h-20 w-full border bg-transparent px-2.5 py-1.5 text-sm outline-none'
+						className='border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 rounded-control min-h-20 w-full min-w-0 border bg-transparent px-2.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 aria-invalid:ring-2'
 						onChange={onNotesChange}
 						value={draft.notes ?? ''}
 					/>
@@ -393,11 +398,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 					<span className='text-meta text-muted-foreground'>
 						{en.inspector.sourceUrl}
 					</span>
-					<input
-						className={inputClass}
-						onChange={onSourceUrlChange}
-						value={draft.sourceUrl ?? ''}
-					/>
+					<Input onChange={onSourceUrlChange} value={draft.sourceUrl ?? ''} />
 				</label>
 
 				{saveError ? (
@@ -405,7 +406,7 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 						{en.inspector.saveFailed}
 					</p>
 				) : null}
-				<Button disabled={!canSave} size='sm' type='submit' variant='default'>
+				<Button disabled={!canSave} type='submit' variant='default'>
 					{saveMutation.isPending ? en.inspector.saving : en.inspector.save}
 				</Button>
 			</form>
@@ -414,7 +415,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				<Button
 					disabled={trashMutation.isPending}
 					onClick={onTrashItem}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -473,29 +473,6 @@ function ItemInspector({ item, onItemTrashed }: ItemInspectorProps) {
 				)}
 			</section>
 		</div>
-	);
-}
-
-/** Hidden datalist of canonical tags + aliases for native input suggestions. */
-function TagDatalist({
-	id,
-	tagOptions,
-}: {
-	id: string;
-	tagOptions: TagOption[];
-}) {
-	const values = (Array.isArray(tagOptions) ? tagOptions : []).flatMap(
-		(tag) => [
-			typeof tag?.name === 'string' ? tag.name : '',
-			...(Array.isArray(tag?.aliases) ? tag.aliases : []),
-		]
-	);
-	return (
-		<datalist id={id}>
-			{values.map((value) => (
-				<option key={value} value={value} />
-			))}
-		</datalist>
 	);
 }
 
@@ -604,23 +581,13 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.selectedCount(items.length)}
 				</p>
 				{onClearSelection ? (
-					<Button
-						onClick={onClearSelection}
-						size='sm'
-						type='button'
-						variant='ghost'
-					>
+					<Button onClick={onClearSelection} type='button' variant='ghost'>
 						{en.inspector.clearSelection}
 					</Button>
 				) : null}
 			</div>
 
-			<Button
-				onClick={onBulkFavorite}
-				size='sm'
-				type='button'
-				variant='outline'
-			>
+			<Button onClick={onBulkFavorite} type='button' variant='outline'>
 				{aggregate.favorite === 'all'
 					? en.inspector.bulkUnfavorite
 					: en.inspector.bulkFavorite}
@@ -634,8 +601,8 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.bulkAddTag}
 				</label>
 				<div className='flex gap-1'>
-					<input
-						className={cn(inputClass, 'min-w-0 flex-1')}
+					<Input
+						className='min-w-0 flex-1'
 						id='bulk-add-tag'
 						onChange={onBulkTagChange}
 						value={bulkTag}
@@ -643,7 +610,6 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					<Button
 						disabled={!bulkTag.trim() || bulkMutation.isPending}
 						onClick={onBulkAddTag}
-						size='sm'
 						type='button'
 					>
 						{en.inspector.save}
@@ -659,8 +625,8 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					{en.inspector.bulkAddFolder}
 				</label>
 				<div className='flex gap-1'>
-					<select
-						className='rounded-control border-input bg-background text-foreground h-8 min-w-0 flex-1 border px-1.5 text-sm'
+					<Select
+						className='min-w-0 flex-1'
 						id='bulk-add-folder'
 						onChange={onBulkFolderChange}
 						value={bulkFolderId}
@@ -671,11 +637,10 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 								{folder.path}
 							</option>
 						))}
-					</select>
+					</Select>
 					<Button
 						disabled={!bulkFolderId || bulkMutation.isPending}
 						onClick={onBulkAddFolder}
-						size='sm'
 						type='button'
 					>
 						{en.inspector.save}
@@ -699,7 +664,7 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 				<div className='flex flex-wrap gap-1.5'>
 					{aggregate.tags.map((tag) => (
 						<span
-							className='rounded-chip border-border text-meta border px-2 py-0.5'
+							className={cn(chipClass, 'border-border text-foreground')}
 							key={tag.name}
 						>
 							{tag.name} ×{tag.count}
@@ -724,7 +689,7 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					<div className='flex flex-wrap gap-1.5'>
 						{aggregate.folders.map((folder) => (
 							<span
-								className='rounded-chip border-border text-meta border px-2 py-0.5'
+								className={cn(chipClass, 'border-border text-foreground')}
 								key={folder.id}
 							>
 								{folder.path} ×{folder.count}
@@ -749,7 +714,6 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 				<Button
 					disabled={trashMutation.isPending || items.length === 0}
 					onClick={onBulkTrash}
-					size='sm'
 					type='button'
 					variant='outline'
 				>
@@ -761,6 +725,211 @@ function AggregateInspector({ items, onClearSelection }: AggregateProps) {
 					</p>
 				) : null}
 			</div>
+		</div>
+	);
+}
+
+type EmptyPanelProps = {
+	/** Added-after date (URL `after`), shared with the library filter. */
+	after?: string;
+	jumpPending: boolean;
+	onDateChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+	onJump: () => void;
+	/** Counts fetch only while the docked empty Properties pane is visible. */
+	statsEnabled: boolean;
+	/** Known tag names; `undefined` = tag list still unknown, `[]` = none. */
+	tagNames?: readonly string[];
+};
+
+/** Dash shown while a stat is pending, failed or not fetched (#59). */
+const STAT_PENDING = '—';
+
+/** Format one stat, or the dash while pending/failed/disabled. */
+function statValue(
+	enabled: boolean,
+	query: { isPending: boolean; isError: boolean; data: unknown }
+): string {
+	if (
+		!enabled ||
+		query.isPending ||
+		query.isError ||
+		query.data === undefined
+	) {
+		return STAT_PENDING;
+	}
+	return String(query.data);
+}
+
+/** One 2×2 empty-inspector stat card. */
+function StatCard({
+	label,
+	name,
+	value,
+}: {
+	label: string;
+	name: string;
+	value: string;
+}) {
+	return (
+		<div
+			className='rounded-control border-border flex flex-col gap-0.5 border p-2'
+			data-stat={name}
+		>
+			<dt className='text-meta text-muted-foreground'>{label}</dt>
+			<dd className='text-lg font-medium tabular-nums'>{value}</dd>
+		</div>
+	);
+}
+
+/** The seven shortcuts that actually exist in the library gallery (#59). */
+const LIBRARY_SHORTCUTS = [
+	{
+		label: en.inspector.shortcuts.quickLook,
+		keys: en.inspector.shortcuts.quickLookKey,
+	},
+	{
+		label: en.inspector.shortcuts.search,
+		keys: en.inspector.shortcuts.searchKey,
+	},
+	{
+		label: en.inspector.shortcuts.toggleSelect,
+		keys: en.inspector.shortcuts.toggleSelectKey,
+	},
+	{
+		label: en.inspector.shortcuts.moveFocus,
+		keys: en.inspector.shortcuts.moveFocusKey,
+	},
+	{
+		label: en.inspector.shortcuts.rowStartEnd,
+		keys: en.inspector.shortcuts.rowStartEndKey,
+	},
+	{
+		label: en.inspector.shortcuts.jumpRows,
+		keys: en.inspector.shortcuts.jumpRowsKey,
+	},
+	{
+		label: en.inspector.shortcuts.close,
+		keys: en.inspector.shortcuts.closeKey,
+	},
+] as const;
+
+/**
+ * Properties panel with nothing selected (#56/#59): 2×2 library stats
+ * from limit-1 counts plus the Folder list, the seven real shortcuts,
+ * and the date filter where the metadata lives.
+ */
+function InspectorEmptyPanel({
+	after,
+	jumpPending,
+	onDateChange,
+	onJump,
+	statsEnabled,
+	tagNames,
+}: EmptyPanelProps) {
+	const itemsCount = useQuery({
+		...libraryCountQueryOptions(UNFILTERED_LIBRARY_SEARCH),
+		enabled: statsEnabled,
+	});
+	const favoritesCount = useQuery({
+		...libraryCountQueryOptions(FAVORITE_COUNTS_SEARCH),
+		enabled: statsEnabled,
+	});
+	const untaggedCount = useQuery({
+		...untaggedCountQueryOptions(tagNames ?? []),
+		enabled: statsEnabled && (tagNames?.length ?? 0) > 0,
+	});
+	const folders = useQuery({ ...foldersQueryOptions(), enabled: statsEnabled });
+	const untaggedValue =
+		tagNames?.length === 0
+			? statValue(statsEnabled, itemsCount)
+			: statValue(statsEnabled, untaggedCount);
+	const foldersValue =
+		statsEnabled && !folders.isPending && !folders.isError
+			? String(folders.data?.length ?? STAT_PENDING)
+			: STAT_PENDING;
+	return (
+		<div className='flex flex-col gap-4'>
+			<p className='text-muted-foreground text-sm'>
+				{en.inspector.noSelection}
+			</p>
+			<section
+				aria-label={en.inspector.stats.title}
+				className='flex flex-col gap-2'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.stats.title}
+				</h3>
+				<dl className='grid grid-cols-2 gap-2'>
+					<StatCard
+						label={en.inspector.stats.items}
+						name='items'
+						value={statValue(statsEnabled, itemsCount)}
+					/>
+					<StatCard
+						label={en.inspector.stats.folders}
+						name='folders'
+						value={foldersValue}
+					/>
+					<StatCard
+						label={en.inspector.stats.favorites}
+						name='favorites'
+						value={statValue(statsEnabled, favoritesCount)}
+					/>
+					<StatCard
+						label={en.inspector.stats.untagged}
+						name='untagged'
+						value={untaggedValue}
+					/>
+				</dl>
+			</section>
+			<section
+				aria-label={en.inspector.shortcuts.title}
+				className='flex flex-col gap-1'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.shortcuts.title}
+				</h3>
+				<dl className='flex flex-col gap-1'>
+					{LIBRARY_SHORTCUTS.map((shortcut) => (
+						<div
+							className='flex items-center justify-between gap-2'
+							key={shortcut.label}
+						>
+							<dt className='text-meta text-muted-foreground'>
+								{shortcut.label}
+							</dt>
+							<dd>
+								<kbd className='rounded-chip border-border text-meta border px-1.5 py-0.5'>
+									{shortcut.keys}
+								</kbd>
+							</dd>
+						</div>
+					))}
+				</dl>
+			</section>
+			<section
+				aria-label={en.inspector.dateFilter}
+				className='flex flex-col gap-2'
+			>
+				<h3 className='text-meta text-muted-foreground font-medium tracking-[0.08em] uppercase'>
+					{en.inspector.dateFilter}
+				</h3>
+				<Input
+					aria-label={en.search.dateLabel}
+					disabled={jumpPending}
+					onChange={onDateChange}
+					type='date'
+					value={after ?? ''}
+				/>
+				<Button
+					disabled={!after || jumpPending}
+					onClick={onJump}
+					type='button'
+					variant='outline'
+				>
+					{en.search.jumpToDate}
+				</Button>
+			</section>
 		</div>
 	);
 }
@@ -804,25 +973,31 @@ type HostProps = {
 	mode: InspectorMode;
 	open: boolean;
 	onClose: () => void;
+	/** Docked-only: hide the 296 px pane (#56). Sheets ignore it. */
+	collapsed?: boolean;
 	/** Sheet dialog label; follows the active tab in the gallery. */
 	ariaLabel?: string;
+	/** Jump status/notices: rendered in the shell, outside the tab panels. */
+	status?: React.ReactNode;
 	children: React.ReactNode;
 };
 
 /**
- * Responsive inspector host (#12): docked aside at ≥1280 (always rendered),
- * right Sheet at 768–1279, bottom Sheet below 768. Sheet close (Esc,
- * backdrop, or the close button) returns focus to the element that had it
- * when the sheet opened — e.g. the originating gallery tile. While a sheet
- * is open Tab is trapped inside it (shared helper #25; the backdrop sits
- * outside the dialog and carries tabIndex -1 so it is never tabbable);
+ * Responsive inspector host (#12): docked aside at ≥1280 (rendered unless
+ * collapsed), right Sheet at 768–1279, bottom Sheet below 768. Sheet close
+ * (Esc, backdrop, or the close button) returns focus to the element that
+ * had it when the sheet opened — e.g. the originating gallery tile. While a
+ * sheet is open Tab is trapped inside it (shared helper #25; the backdrop
+ * sits outside the dialog and carries tabIndex -1 so it is never tabbable);
  * switching to docked mode removes the keydown listener, releasing the trap.
  */
 function InspectorHost({
 	mode,
 	open,
 	onClose,
+	collapsed = false,
 	ariaLabel,
+	status,
 	children,
 }: HostProps) {
 	const closeRef = useRef<HTMLButtonElement>(null);
@@ -858,8 +1033,15 @@ function InspectorHost({
 	}, [mode, open]);
 
 	if (mode === 'docked') {
+		if (collapsed) {
+			return null;
+		}
 		return (
-			<aside className='border-border w-80 shrink-0 overflow-y-auto border-l p-4'>
+			<aside
+				aria-label={ariaLabel}
+				className='border-border w-[296px] shrink-0 overflow-y-auto border-l p-4'
+			>
+				{status}
 				{children}
 			</aside>
 		);
@@ -869,13 +1051,13 @@ function InspectorHost({
 	}
 	const sheetClass =
 		mode === 'sheet'
-			? 'inset-y-0 right-0 h-full w-80 max-w-[90vw] border-l'
+			? 'inset-y-0 right-0 h-full w-[296px] max-w-[90vw] border-l'
 			: 'inset-x-0 bottom-0 max-h-[80dvh] w-full border-t';
 	return (
 		<div className='fixed inset-0 z-40'>
 			<button
 				aria-label={en.inspector.close}
-				className='absolute inset-0 bg-black/25'
+				className='bg-scrim absolute inset-0'
 				onClick={onClose}
 				tabIndex={-1}
 				type='button'
@@ -902,6 +1084,7 @@ function InspectorHost({
 						<IconX aria-hidden='true' className='size-4' />
 					</Button>
 				</div>
+				{status}
 				{children}
 			</section>
 		</div>
@@ -926,36 +1109,82 @@ function InspectorTabs({ properties, filter, tab, onTabChange }: TabsProps) {
 	const [localTab, setLocalTab] = useState<LibraryInspectorTab>('properties');
 	const activeTab = tab ?? localTab;
 	const baseId = useId().replace(/:/gu, '');
+	const tabRefs = useRef<
+		Partial<Record<LibraryInspectorTab, HTMLButtonElement | null>>
+	>({});
 	const tabId = (value: LibraryInspectorTab) => `${baseId}-${value}-tab`;
 	const panelId = (value: LibraryInspectorTab) => `${baseId}-${value}-panel`;
+	const selectTab = useCallback(
+		(next: LibraryInspectorTab, focus: boolean) => {
+			onTabChange?.(next);
+			if (tab === undefined) {
+				setLocalTab(next);
+			}
+			if (focus) {
+				tabRefs.current[next]?.focus();
+			}
+		},
+		[onTabChange, tab]
+	);
+	const onTabKeyDown = useCallback(
+		(event: React.KeyboardEvent<HTMLButtonElement>) => {
+			const order = LIBRARY_TABS;
+			const index = order.indexOf(activeTab);
+			let nextIndex: number | undefined;
+			if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+				nextIndex = (index + 1) % order.length;
+			} else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+				nextIndex = (index - 1 + order.length) % order.length;
+			} else if (event.key === 'Home') {
+				nextIndex = 0;
+			} else if (event.key === 'End') {
+				nextIndex = order.length - 1;
+			}
+			const next = nextIndex === undefined ? undefined : order[nextIndex];
+			if (!next) {
+				return;
+			}
+			event.preventDefault();
+			selectTab(next, true);
+		},
+		[activeTab, selectTab]
+	);
 	const onSelectProperties = useCallback(() => {
-		onTabChange?.('properties');
-		if (tab === undefined) {
-			setLocalTab('properties');
-		}
-	}, [onTabChange, tab]);
+		selectTab('properties', false);
+	}, [selectTab]);
 	const onSelectFilter = useCallback(() => {
-		onTabChange?.('filter');
-		if (tab === undefined) {
-			setLocalTab('filter');
-		}
-	}, [onTabChange, tab]);
+		selectTab('filter', false);
+	}, [selectTab]);
+	const propertiesRef = useCallback((element: HTMLButtonElement | null) => {
+		tabRefs.current.properties = element;
+	}, []);
+	const filterRef = useCallback((element: HTMLButtonElement | null) => {
+		tabRefs.current.filter = element;
+	}, []);
 	return (
 		<div className='flex flex-col gap-3'>
-			<div className='flex gap-1' role='tablist'>
+			<div className={tabsListClass} role='tablist'>
 				<TabButton
-					controlsId={panelId('properties')}
+					controlsId={
+						activeTab === 'properties' ? panelId('properties') : undefined
+					}
 					id={tabId('properties')}
 					label={en.inspector.properties}
+					onKeyDown={onTabKeyDown}
 					onSelect={onSelectProperties}
 					selected={activeTab === 'properties'}
+					tabIndex={activeTab === 'properties' ? 0 : -1}
+					tabRef={propertiesRef}
 				/>
 				<TabButton
-					controlsId={panelId('filter')}
+					controlsId={activeTab === 'filter' ? panelId('filter') : undefined}
 					id={tabId('filter')}
 					label={en.inspector.filter}
+					onKeyDown={onTabKeyDown}
 					onSelect={onSelectFilter}
 					selected={activeTab === 'filter'}
+					tabIndex={activeTab === 'filter' ? 0 : -1}
+					tabRef={filterRef}
 				/>
 			</div>
 			{activeTab === 'properties' ? (
@@ -992,11 +1221,11 @@ function TagChip({
 		onRemove(tag);
 	}, [onRemove, tag]);
 	return (
-		<span className='rounded-chip border-border text-meta flex items-center gap-1 border px-2 py-0.5'>
+		<span className={cn(chipClass, 'border-border text-foreground')}>
 			{tag}
 			<button
 				aria-label={en.inspector.removeTag(tag)}
-				className='rounded-chip focus-visible:ring-ring focus-visible:ring-2'
+				className='rounded-chip focus-visible:ring-ring -my-1 -mr-1 inline-flex size-5 items-center justify-center focus-visible:ring-2'
 				onClick={onClick}
 				type='button'
 			>
@@ -1021,7 +1250,7 @@ function SuggestionChip({
 	}, [name, onPick]);
 	return (
 		<button
-			className='rounded-chip border-border text-meta border px-2 py-0.5 hover:underline'
+			className={cn(chipClass, 'border-border text-foreground hover:bg-muted')}
 			onClick={onClick}
 			type='button'
 		>
@@ -1043,19 +1272,23 @@ function FolderCheckboxRow({
 	checked: boolean;
 	onToggle: (folderId: string, checked: boolean) => void;
 }) {
-	const onChange = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			onToggle(folderId, event.target.checked);
+	const id = useId().replace(/:/gu, '');
+	const onCheckedChange = useCallback(
+		(next: boolean) => {
+			onToggle(folderId, next);
 		},
 		[folderId, onToggle]
 	);
 	return (
-		<label className='text-meta flex items-center gap-2'>
-			<input
+		<label
+			className='text-meta text-foreground flex items-center gap-2'
+			htmlFor={id}
+		>
+			<Checkbox
+				aria-label={path}
 				checked={checked}
-				className='accent-primary'
-				onChange={onChange}
-				type='checkbox'
+				id={id}
+				onCheckedChange={onCheckedChange}
 			/>
 			{path}
 		</label>
@@ -1069,26 +1302,30 @@ function TabButton({
 	label,
 	selected,
 	onSelect,
+	onKeyDown,
+	tabIndex,
+	tabRef,
 }: {
-	controlsId: string;
+	controlsId?: string;
 	id: string;
 	label: string;
 	selected: boolean;
 	onSelect: () => void;
+	onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+	tabIndex: number;
+	tabRef: (element: HTMLButtonElement | null) => void;
 }) {
 	return (
 		<button
 			aria-controls={controlsId}
 			aria-selected={selected}
-			className={cn(
-				'rounded-control text-meta px-2 py-1',
-				selected
-					? 'bg-primary text-primary-foreground'
-					: 'text-muted-foreground hover:underline'
-			)}
+			className={tabsTriggerClass}
 			id={id}
 			onClick={onSelect}
+			onKeyDown={onKeyDown}
+			ref={tabRef}
 			role='tab'
+			tabIndex={tabIndex}
 			type='button'
 		>
 			{label}
@@ -1096,4 +1333,4 @@ function TabButton({
 	);
 }
 
-export { InspectorHost, InspectorPanel, InspectorTabs };
+export { InspectorEmptyPanel, InspectorHost, InspectorPanel, InspectorTabs };

@@ -131,6 +131,60 @@ describe('planJumpResolve / resolveJumpTarget', () => {
 		});
 	});
 
+	it('plan carries the active Smart view conditions (#57)', () => {
+		const uncategorized = planJumpResolve(
+			parseLibrarySearch({ view: 'uncategorized', sort: 'created_asc' }),
+			'2026-02-01',
+			() => 0,
+			{ folderIds: ['f2', 'f1'] }
+		);
+		expect(uncategorized.ok).toBe(true);
+		if (!uncategorized.ok) {
+			throw new Error('unreachable');
+		}
+		expect(uncategorized.plan.query.all).toContainEqual({
+			field: 'folder',
+			op: 'not_in',
+			value: ['f1', 'f2'],
+		});
+
+		const untagged = planJumpResolve(
+			parseLibrarySearch({ view: 'untagged', sort: 'created_asc' }),
+			'2026-02-01',
+			() => 0,
+			{ tagNames: ['sun'] }
+		);
+		expect(untagged.ok).toBe(true);
+		if (!untagged.ok) {
+			throw new Error('unreachable');
+		}
+		expect(untagged.plan.query.all).toContainEqual({
+			field: 'tags',
+			op: 'lacks',
+			value: ['sun'],
+		});
+	});
+
+	it('resolve fetches with the same Smart view conditions as the gallery', async () => {
+		const fetchFirstItemId = vi.fn(
+			async (_query: QueryAST, _sort: string): Promise<string | null> =>
+				'target-1'
+		);
+		await resolveJumpTarget({
+			search: parseLibrarySearch({ sort: 'created_desc', view: 'untagged' }),
+			localDate: '2026-02-01',
+			timezoneOffsetMinutes: () => 360,
+			smart: { tagNames: ['sun'] },
+			fetchFirstItemId,
+		});
+		const [query] = fetchFirstItemId.mock.calls[0] as [QueryAST, string];
+		expect(query.all).toContainEqual({
+			field: 'tags',
+			op: 'lacks',
+			value: ['sun'],
+		});
+	});
+
 	it('title sorts plan no resolve (notice no-op at the UI layer)', () => {
 		for (const sort of ['title_asc', 'title_desc'] as const) {
 			const search = parseLibrarySearch({ sort });

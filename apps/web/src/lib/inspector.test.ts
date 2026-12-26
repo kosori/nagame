@@ -8,6 +8,7 @@ import {
 	formatDuration,
 	inspectorModeForWidth,
 	inspectorPanelItems,
+	itemMetaLine,
 	parseTagInput,
 	previewKindFor,
 	provenanceOrigins,
@@ -456,6 +457,16 @@ describe('formatting + sprite scrub', () => {
 		expect(formatBytes(512)).toBe('512 B');
 		expect(formatBytes(2048)).toBe('2.0 KB');
 		expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MB');
+		expect(itemMetaLine(item())).toBe('800 × 400 · JPG · 2.0 KB');
+		expect(itemMetaLine(item({ width: null, height: null }))).toBe(
+			'JPG · 2.0 KB'
+		);
+		expect(itemMetaLine(item({ ext: '' }))).toBe('800 × 400 · 2.0 KB');
+		expect(
+			itemMetaLine(
+				item({ width: 0, height: 0, ext: '', size_bytes: Number.NaN })
+			)
+		).toBe('0 B');
 		expect(formatDuration(0)).toBe('0:00');
 		expect(formatDuration(59_000)).toBe('0:59');
 		expect(formatDuration(65_000)).toBe('1:05');

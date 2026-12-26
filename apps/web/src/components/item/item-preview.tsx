@@ -130,7 +130,7 @@ function ItemPreview({ item, className }: PreviewProps) {
 		>
 			<IconFile aria-hidden='true' className='size-10' />
 			<p className='max-w-prose text-sm'>{en.detail.unsupportedPreview}</p>
-			<a className={buttonVariants()} href={downloadUrl(item.id)}>
+			<a className={cn(buttonVariants())} href={downloadUrl(item.id)}>
 				{en.detail.downloadOriginal}
 			</a>
 		</div>

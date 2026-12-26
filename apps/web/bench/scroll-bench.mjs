@@ -8,14 +8,15 @@
  *
  * Usage:
  *   bun apps/web/bench/scroll-bench.mjs --density 180 --seconds 30
+ *   bun apps/web/bench/scroll-bench.mjs --captions off      # captions band off (#58)
  *   NAGAME_USER=owner NAGAME_PASS=... bun apps/web/bench/scroll-bench.mjs
  *
  * Env: BASE_URL (default http://127.0.0.1:5173), CHROMIUM_PATH,
  *      NAGAME_USER / NAGAME_PASS (login credentials; already-authed browser
  *      profiles are not reused — login happens in-page via /auth/login).
  * Prints one JSON document: fps mean/median, frame-gap p50/p95/max,
- * long-frame (>50ms) count, items/tile counts seen, load caveats are the
- * caller's (record host loadavg alongside).
+ * long-frame (>50ms) count, items/tile counts seen, the captions flag,
+ * load caveats are the caller's (record host loadavg alongside).
  */
 import { execSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -27,6 +28,7 @@ const opt = (name, fallback) => {
 };
 const BASE_URL = opt('base', process.env.BASE_URL ?? 'http://127.0.0.1:5173');
 const DENSITY = Number(opt('density', '180'));
+const CAPTIONS = opt('captions', 'on') === 'off' ? 'off' : 'on';
 const MAX_SECONDS = Number(opt('seconds', '45'));
 const CDP_PORT = 9223;
 
@@ -169,6 +171,15 @@ async function main() {
 					'.then(r=>r.text()).then(()=>location.reload())'
 			);
 		}
+		// Captions are local view state (#58): write the flag before the
+		// measured load so on/off is the same script with one switch.
+		if (CAPTIONS === 'off') {
+			await waitFor(cdp, 'document.readyState !== "loading"', 'page load');
+			await cdp.evaluate(
+				`localStorage.setItem('nagame.gallery-captions','false')`
+			);
+			await cdp.send('Page.navigate', { url: `${BASE_URL}/` });
+		}
 		await waitFor(
 			cdp,
 			`document.querySelectorAll('a[href^="/items/"]').length > 0`,
@@ -228,7 +239,13 @@ async function main() {
 		ws.close();
 		console.log(
 			JSON.stringify(
-				{ density: DENSITY, base: BASE_URL, hostLoadavg: loadavg, ...result },
+				{
+					density: DENSITY,
+					captions: CAPTIONS,
+					base: BASE_URL,
+					hostLoadavg: loadavg,
+					...result,
+				},
 				null,
 				2
 			)
