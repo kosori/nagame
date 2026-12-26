@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,8 @@ type Harness = {
 		mode?: InspectorMode;
 		open?: boolean;
 		onClose?: () => void;
+		collapsed?: boolean;
+		status?: React.ReactNode;
 	}) => void;
 	unmount: () => void;
 };
@@ -26,12 +29,24 @@ function mountSheet(onClose: () => void): Harness {
 	const container = document.createElement('div');
 	document.body.appendChild(container);
 	const root = createRoot(container);
-	const render = (mode: InspectorMode, open: boolean, close: () => void) =>
+	const render = (
+		mode: InspectorMode,
+		open: boolean,
+		close: () => void,
+		collapsed = false,
+		status?: React.ReactNode
+	) =>
 		act(() => {
 			root.render(
 				<div>
 					<button type='button'>origin tile</button>
-					<InspectorHost mode={mode} onClose={close} open={open}>
+					<InspectorHost
+						collapsed={collapsed}
+						mode={mode}
+						onClose={close}
+						open={open}
+						status={status}
+					>
 						<button type='button'>child one</button>
 						<button type='button'>child two</button>
 					</InspectorHost>
@@ -44,8 +59,14 @@ function mountSheet(onClose: () => void): Harness {
 	render('sheet', true, onClose);
 	const mounted: Harness = {
 		container,
-		rerender: ({ mode = 'sheet', open = true, onClose: close = onClose }) => {
-			render(mode, open, close);
+		rerender: ({
+			mode = 'sheet',
+			open = true,
+			onClose: close = onClose,
+			collapsed = false,
+			status,
+		}) => {
+			render(mode, open, close, collapsed, status);
 		},
 		unmount: () => {
 			act(() => {
@@ -174,5 +195,69 @@ describe('InspectorHost sheet Tab trap (#25)', () => {
 		const event = press('Tab');
 		expect(event.defaultPrevented).toBe(true);
 		expect(document.activeElement).toBe(buttons.at(0));
+	});
+});
+
+describe('InspectorHost shell status (#59)', () => {
+	it('renders jump status in the docked shell before the panels', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({
+			mode: 'docked',
+			status: <p data-status='jump'>Jumping…</p>,
+		});
+		const aside = container.querySelector('aside');
+		const status = aside?.querySelector('[data-status="jump"]');
+		expect(status).not.toBeNull();
+		expect(status?.nextElementSibling).not.toBeNull();
+	});
+
+	it('renders jump status in the sheet shell so tab switches cannot swallow it', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({
+			mode: 'sheet',
+			status: <p data-status='jump'>No item on or after that date.</p>,
+		});
+		const dialog = container.querySelector('[role="dialog"]');
+		expect(
+			dialog?.querySelector('[data-status="jump"]')?.textContent
+		).toContain('No item on or after that date.');
+	});
+});
+
+describe('InspectorHost docked collapse (#56)', () => {
+	it('renders the docked aside at 296px, expanded by default', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({ mode: 'docked' });
+		const aside = container.querySelector('aside');
+		expect(aside).not.toBeNull();
+		expect(aside?.className).toContain('w-[296px]');
+		expect(container.textContent).toContain('child one');
+	});
+
+	it('renders the right sheet at the same 296px width as the docked pane', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		const sheet = container.querySelector('[role="dialog"]');
+		expect(sheet?.className).toContain('w-[296px]');
+		rerender({ mode: 'route' });
+		expect(container.querySelector('[role="dialog"]')?.className).toContain(
+			'w-full'
+		);
+	});
+
+	it('hides only the docked pane when collapsed', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({ mode: 'docked', collapsed: true });
+		expect(container.querySelector('aside')).toBeNull();
+		expect(container.querySelector('[role="dialog"]')).toBeNull();
+		rerender({ mode: 'docked', collapsed: false });
+		expect(container.querySelector('aside')).not.toBeNull();
+	});
+
+	it('leaves the sheet behaviour alone when collapsed', () => {
+		const { container, rerender } = mountSheet(vi.fn());
+		rerender({ mode: 'sheet', open: true, collapsed: true });
+		expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+		rerender({ mode: 'route', open: true, collapsed: true });
+		expect(container.querySelector('[role="dialog"]')).not.toBeNull();
 	});
 });

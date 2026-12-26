@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { QueryAST } from './search-params';
 import {
 	buildQueryAST,
 	clearFiltersPatch,
@@ -372,6 +373,122 @@ describe('detail carried gallery search (#37)', () => {
 			patchedGallerySearchParams(search, { q: '', tags: [] }).q
 		).toBeUndefined();
 		expect(patchedGallerySearchParams(search, { q: '' }).tags).toBe('cabin');
+	});
+});
+
+describe('smart view URL state (#57)', () => {
+	it('parses gallery, uncategorized and untagged; defaults to gallery', () => {
+		expect(parseLibrarySearch({}).view).toBe('gallery');
+		expect(parseLibrarySearch({ view: 'gallery' }).view).toBe('gallery');
+		expect(parseLibrarySearch({ view: 'uncategorized' }).view).toBe(
+			'uncategorized'
+		);
+		expect(parseLibrarySearch({ view: 'untagged' }).view).toBe('untagged');
+		expect(parseLibrarySearch({ view: 'masonry' }).view).toBe('gallery');
+	});
+
+	it('raw search copies a non-gallery view and omits gallery', () => {
+		expect(rawLibrarySearch({ view: 'uncategorized', q: 'lake' })).toEqual({
+			q: 'lake',
+			view: 'uncategorized',
+		});
+		expect(rawLibrarySearch({ view: 'gallery' })).toEqual({});
+	});
+
+	it('serializes smart views and omits gallery', () => {
+		expect(toSearchParams(parseLibrarySearch({ view: 'untagged' }))).toEqual({
+			view: 'untagged',
+		});
+		expect(toSearchParams(parseLibrarySearch({ view: 'gallery' }))).toEqual({});
+	});
+
+	it('survives a sort, filter or selection action', () => {
+		const search = parseLibrarySearch({ view: 'untagged', q: 'lake' });
+		expect(toSearchParams({ ...search, sort: 'title_asc' }).view).toBe(
+			'untagged'
+		);
+		expect(toSearchParams({ ...search, tags: ['sun'] }).view).toBe('untagged');
+		expect(
+			toSearchParams({
+				...search,
+				...selectionTogglePatch(search, new Set(), ITEM_A),
+			}).view
+		).toBe('untagged');
+	});
+
+	it('is stripped from the detail-route carried search', () => {
+		const carried = gallerySearchFromState({
+			gallerySearch: { view: 'uncategorized', q: 'lake' },
+		});
+		expect(carried.search.view).toBe('gallery');
+		expect(carried.search.q).toBe('lake');
+		expect(toSearchParams(carried.search).view).toBeUndefined();
+	});
+});
+
+describe('smart view AST guards (#57)', () => {
+	it('Uncategorized adds folder not_in for the known Folder ids', () => {
+		const search = parseLibrarySearch({ view: 'uncategorized' });
+		expect(buildQueryAST(search, { folderIds: ['f2', 'f1'] })).toEqual({
+			schema_version: 1,
+			scope: { kind: 'library' },
+			all: [{ field: 'folder', op: 'not_in', value: ['f1', 'f2'] }],
+			any: [],
+			none: [],
+		});
+	});
+
+	it('Uncategorized skips the condition when the Folder list is empty or unknown', () => {
+		const search = parseLibrarySearch({ view: 'uncategorized' });
+		const bare = buildQueryAST(parseLibrarySearch({}));
+		expect(buildQueryAST(search, { folderIds: [] })).toEqual(bare);
+		expect(buildQueryAST(search, {})).toEqual(bare);
+	});
+
+	it('Untagged adds tags lacks for the known tag names', () => {
+		const search = parseLibrarySearch({ view: 'untagged' });
+		expect(buildQueryAST(search, { tagNames: ['winter', 'cabin'] })).toEqual({
+			schema_version: 1,
+			scope: { kind: 'library' },
+			all: [{ field: 'tags', op: 'lacks', value: ['cabin', 'winter'] }],
+			any: [],
+			none: [],
+		});
+	});
+
+	it('Untagged skips the condition when the tag list is empty or not yet loaded', () => {
+		const search = parseLibrarySearch({ view: 'untagged' });
+		const bare = buildQueryAST(parseLibrarySearch({}));
+		expect(buildQueryAST(search, { tagNames: [] })).toEqual(bare);
+		expect(buildQueryAST(search, {})).toEqual(bare);
+	});
+
+	it('appends smart conditions to the items key alongside the other conds', () => {
+		const search = parseLibrarySearch({ view: 'untagged', q: 'lake' });
+		const smart = itemsQueryKey(search, { tagNames: ['sun'] });
+		const plain = itemsQueryKey(parseLibrarySearch({ q: 'lake' }));
+		expect(smart).not.toEqual(plain);
+		const ast = smart[1] as QueryAST;
+		expect(ast.all).toEqual([
+			{ field: 'keyword', op: 'contains', value: 'lake' },
+			{ field: 'tags', op: 'lacks', value: ['sun'] },
+		]);
+	});
+
+	it('a non-gallery view counts as an active filter; gallery does not', () => {
+		expect(hasActiveFilters(parseLibrarySearch({ view: 'untagged' }))).toBe(
+			true
+		);
+		expect(
+			hasActiveFilters(parseLibrarySearch({ view: 'uncategorized' }))
+		).toBe(true);
+		expect(hasActiveFilters(parseLibrarySearch({ view: 'gallery' }))).toBe(
+			false
+		);
+	});
+
+	it('clearing every filter returns to the gallery view', () => {
+		expect(clearFiltersPatch().view).toBe('gallery');
 	});
 });
 

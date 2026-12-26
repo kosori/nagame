@@ -114,7 +114,7 @@ export function OfflineBanner() {
 	}
 	return (
 		<div
-			className='bg-primary text-primary-foreground px-4 py-2 text-center text-sm'
+			className='bg-accent text-accent-foreground border-border border-b px-4 py-2 text-center text-sm'
 			role='status'
 		>
 			<span className='font-semibold'>{en.offline.title}.</span>{' '}
