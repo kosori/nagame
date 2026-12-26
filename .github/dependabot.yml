@@ -16,3 +16,8 @@ updates:
     directory: /infra
     schedule:
       interval: weekly
+    ignore:
+      # Python is owned by apps/api/.python-version + requires-python;
+      # bun is owned by mise.toml and mirrored in package.json/Dockerfile.web.
+      - dependency-name: "python"
+      - dependency-name: "oven/bun"
