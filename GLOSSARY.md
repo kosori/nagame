@@ -44,6 +44,10 @@ _Avoid_: name (unqualified — say **Title** or submitted filename)
 A persisted query whose member **Items** are computed live from the query, never hand-curated. Saving a search creates a **SmartFolder**; there is no separate saved-search entity.
 _Avoid_: saved search (the UI act, not an entity)
 
+**Smart view**:
+A built-in browsing selection of **Items** defined by a property: All, Uncategorized (an **Item** in no **Folder**), Untagged (an **Item** with no tag). A **Smart view** is chosen, never saved, and is not a **SmartFolder**.
+_Avoid_: saved view, filter (a filter narrows a view; it does not define one)
+
 **Stack**:
 An ordered set of **Items** presented as one, with an explicit cover **Item**. A presentation grouping only — it asserts nothing about lineage or similarity.
 _Avoid_: version group, duplicate group

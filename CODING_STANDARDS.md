@@ -15,8 +15,9 @@
   no async variant).
 - Tests: service layer is the primary seam (real Postgres + temp library
   filesystem, never sqlite); browser smoke is the secondary seam — thin
-  Playwright only, exactly the 3 golden paths
-  (`apps/web/e2e/golden-paths.spec.ts`, `mise run e2e` / CI smoke job).
+  Playwright only: the 3 golden paths (`apps/web/e2e/golden-paths.spec.ts`)
+  plus the v1.1 state/theme/trash/mobile/gallery browser specs (`mise run
+  e2e` / CI smoke job).
 - Python version: 3.13 (ticket #3 Phase-0 gate: RapidOCR stack passes on
   CPython 3.13.18/aarch64; see `docs/evidence-phase0.md`). Flip
   `requires-python`, `.python-version`, Dockerfile base, and Ruff/Pyright
