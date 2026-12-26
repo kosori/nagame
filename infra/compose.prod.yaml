@@ -41,22 +41,22 @@ services:
     profiles: !reset [ "prod", "tunnel" ]
 
   api:
-    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    image: ghcr.io/kosori/nagame-api@sha256:d9b2d8264ae28bbf3054f9d00e651356c1bdb285062d2d5710259ae36f379d25
     build: !reset []
     environment:
       COOKIE_HOST_LOCKED: "true"
 
   worker:
-    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    image: ghcr.io/kosori/nagame-api@sha256:d9b2d8264ae28bbf3054f9d00e651356c1bdb285062d2d5710259ae36f379d25
     build: !reset []
 
   worker-ai:
-    image: ghcr.io/kosori/nagame-api@sha256:REPLACE_WITH_RELEASE_DIGEST
+    image: ghcr.io/kosori/nagame-api@sha256:d9b2d8264ae28bbf3054f9d00e651356c1bdb285062d2d5710259ae36f379d25
     build: !reset []
 
   web-init:
     profiles: [ "prod" ]
-    image: ghcr.io/kosori/nagame-web@sha256:REPLACE_WITH_RELEASE_DIGEST
+    image: ghcr.io/kosori/nagame-web@sha256:da3c3ef01f48c9d19d0c7acad8c6f20ed65e0e6fbf09303afe4e496e2ba0aeb3
     build: !reset []
     restart: "no"
     entrypoint: [ "sh", "-c" ]
