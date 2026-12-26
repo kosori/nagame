@@ -43,7 +43,7 @@ jobs:
       - run: cd apps/api && uv sync --frozen
       # Browser binaries only; apt deps are never cached — `playwright
       # install --with-deps` below still installs them every run.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: apps/web/.e2e/browsers
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/web/package.json') }}
